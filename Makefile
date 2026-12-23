@@ -27,8 +27,11 @@ test: ## course test of every *_test.star
 	@$(SIDERA) course test .
 
 .PHONY: shellcheck
-shellcheck: ## the scripts are POSIX sh, as targets run them
-	@shellcheck -s sh $(SCRIPTS)
+shellcheck: ## the scripts are POSIX sh, checked as sidera runs them (after set -eu; check and apply called for cmd.ensure)
+	@for f in $(SCRIPTS); do \
+		{ echo 'set -eu'; cat "$$f"; grep -q '^apply() {' "$$f" && printf '\ncheck "$$@"\napply "$$@"\n'; true; } | \
+			shellcheck -s sh - || { echo "shellcheck: $$f"; exit 1; }; \
+	done
 	@echo "shellcheck: $(words $(SCRIPTS)) scripts ok"
 
 .PHONY: secrets
