@@ -1,0 +1,37 @@
+"""A Patroni cluster on the fleet's hosts (patroni/cluster.star).
+
+sidera course apply -f fleet.star -p tls=pki -p hosts=group:db patroni/site.star
+
+tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
+each host.
+"""
+
+load("@op//local", "local")
+load("//patroni/cluster.star", "PGDG_FINGERPRINT", "cluster", "settings")
+
+PARAMS = params(
+    hosts = param.string(default = "group:db", doc = "the members: 3 or 5 hosts; the first bootstraps"),
+    tls = param.string(doc = "directory of the project with ca.crt, NAME.crt and NAME.key"),
+    postgres_password = param.secret(doc = "password of the superuser postgres"),
+    replicator_password = param.secret(doc = "password of the replication user"),
+    scope = param.string(default = "pg", doc = "the name of the cluster"),
+    pg_major = param.string(default = "17", doc = "PostgreSQL's major version"),
+    patroni_version = param.string(default = "", doc = "Patroni's version; empty for PGDG's latest"),
+    etcd_version = param.string(default = "3.6.5", doc = "etcd's version"),
+    pgdg_fingerprint = param.string(default = PGDG_FINGERPRINT, doc = "fingerprint of PGDG's signing key"),
+    clients = param.list(of = "string", default = [], doc = "CIDRs that may connect, besides the members"),
+)
+
+def main(ctx):
+    p = ctx.params
+    hosts = [h for h in ctx.fleet.select(p.hosts)]
+    read = lambda f: local.read(src = p.tls + "/" + f).out.content
+    return cluster(hosts, settings(
+        ca = read("ca.crt"),
+        certs = {h.name: read(h.name + ".crt") for h in hosts},
+        keys = {h.name: secret("file:%s/%s.key" % (p.tls, h.name)) for h in hosts},
+        postgres_password = p.postgres_password,
+        replicator_password = p.replicator_password,
+        scope = p.scope, pg_major = p.pg_major, patroni_version = p.patroni_version,
+        etcd_version = p.etcd_version, pgdg_fingerprint = p.pgdg_fingerprint, clients = p.clients,
+    ))

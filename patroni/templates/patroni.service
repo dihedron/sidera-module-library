@@ -1,0 +1,16 @@
+[Unit]
+Description=Patroni, member of {{.scope}}
+After=network-online.target patroni-etcd.service
+Wants=network-online.target
+
+[Service]
+User=postgres
+Group=postgres
+ExecStart=/usr/bin/patroni /etc/patroni/{{.scope}}.yml
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=process
+TimeoutSec=30
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
