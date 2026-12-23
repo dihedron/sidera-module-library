@@ -1,0 +1,10 @@
+# Gitleaks: the default rules, and the git-ignored run records that
+# "make secrets" still sees in the working tree.
+title = "sidera-module-library"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "git-ignored run records"
+paths = ['''(^|/)\.sidera/''']

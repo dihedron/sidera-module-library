@@ -1,0 +1,39 @@
+# The library's checks: every course loads and passes its static checks, every
+# test passes, every script passes shellcheck, and no secret is committed.
+
+SIDERA ?= sidera
+CONTAINER ?= docker
+GITLEAKS_IMAGE := zricethezav/gitleaks:latest
+TRUFFLEHOG_IMAGE := ghcr.io/trufflesecurity/trufflehog:latest
+
+# the modules with a main(ctx): the courses a project can apply as they are
+COURSES := $(shell grep -rl --include='*.star' '^def main(ctx)' . | grep -v '/\.sidera/' | sort)
+SCRIPTS := $(shell find . -name '*.sh' -not -path './.sidera/*' | sort)
+
+.PHONY: help
+help: ## list the targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+
+.PHONY: check
+check: preflight test shellcheck ## everything CI checks
+
+.PHONY: preflight
+preflight: ## course preflight of every course
+	@for c in $(COURSES); do $(SIDERA) course preflight "$$c" >/dev/null || { echo "preflight failed: $$c"; exit 1; }; done
+	@echo "preflight: $(words $(COURSES)) courses ok"
+
+.PHONY: test
+test: ## course test of every *_test.star
+	@$(SIDERA) course test .
+
+.PHONY: shellcheck
+shellcheck: ## the scripts are POSIX sh, as targets run them
+	@shellcheck -s sh $(SCRIPTS)
+	@echo "shellcheck: $(words $(SCRIPTS)) scripts ok"
+
+.PHONY: secrets
+secrets: ## scan the history and the working tree for secrets (run before every commit)
+	@$(CONTAINER) run --rm -v "$(CURDIR)":/repo:ro $(GITLEAKS_IMAGE) git /repo --config /repo/.gitleaks.toml --no-banner --redact
+	@$(CONTAINER) run --rm -v "$(CURDIR)":/repo:ro $(GITLEAKS_IMAGE) dir /repo --config /repo/.gitleaks.toml --no-banner --redact
+	@$(CONTAINER) run --rm -v "$(CURDIR)":/repo:ro $(TRUFFLEHOG_IMAGE) git file:///repo --results=verified,unknown --fail --no-update
+	@$(CONTAINER) run --rm -v "$(CURDIR)":/repo:ro $(TRUFFLEHOG_IMAGE) filesystem /repo --exclude-paths=/repo/.trufflehog-exclude --results=verified,unknown --fail --no-update
