@@ -39,16 +39,7 @@ def query(fingerprint, patronictl):
         return {"returns": {"stdout": ""}}
     return answer
 
-# stand-ins for the templates: course test reads no file of the project
-TEMPLATES = {
-    "patroni/templates/pgdg.sources": "Suites: {{.codename}}-pgdg",
-    "patroni/templates/etcd.service": "--name {{.name}} {{.ip}} --initial-cluster {{.cluster}} --initial-cluster-token {{.scope}} {{.heartbeat}} {{.election}}",
-    "patroni/templates/patroni.service": "{{.scope}}",
-    "patroni/templates/patroni.yml": "{{.scope}} {{.name}} {{.ip}} {{.etcd_hosts}} {{.peers}} {{.priority}} {{.postgres}}",
-}
-
 def installed(fingerprint = PGDG_FINGERPRINT, patronictl = READY):
-    mock.op("local.read", answer = lambda c: {"returns": {"content": TEMPLATES[c.args["src"]]}})
     mock.op("http.get", answer = lambda c: {"returns": {"body": SUMS if c.args["url"].endswith("SHA256SUMS") else "KEY"}})
     mock.op("cmd.query", answer = query(fingerprint, patronictl))
     for op in ["file.content", "file.download", "file.unpack", "file.link", "file.directory", "pkg.package", "service.service"]:
@@ -70,6 +61,8 @@ def test_cluster(ctx):
     assert.contains(units["db2"], "--initial-cluster-token main")
     sources = [c.args["data"] for c in mock.calls("file.content") if c.args["path"].endswith("pgdg.sources")]
     assert.contains(sources[0], "Suites: noble-pgdg")
+    patroni = [c.args["data"] for c in mock.calls("file.content") if c.args["path"] == "/etc/systemd/system/patroni.service"]
+    assert.contains(patroni[0], "ExecStart=/usr/bin/patroni /etc/patroni/main.yml")
     # the bootstrap member starts first, alone
     started = [c.host for c in mock.calls("service.service") if c.args["name"] == "patroni" and c.args["state"] == "started"]
     assert.eq(started[0], "db1")
