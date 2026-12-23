@@ -1,0 +1,65 @@
+"""An OpenBao cluster on the fleet's hosts (openbao/cluster.star), from a
+checkout of this library. Two steps, as the key shares go through people:
+
+1. Install, start and initialize; the encrypted result is written to the
+   project, at init (default openbao-init.json):
+
+   sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
+       -p pgp_keys=pgp openbao/site.star
+
+   pgp is a directory of the project with root.b64, the key that the root
+   token is encrypted for, and share-1.b64 ... share-N.b64, one for each
+   holder of a key share (gpg --export KEYID | base64 -w0).
+
+2. Each holder decrypts their share; then unseal and wait for the cluster:
+
+   sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
+       -p unseal_keys=env:K1,env:K2,env:K3 openbao/site.star:open
+
+tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
+each member. A member's certificate names its address and 127.0.0.1.
+"""
+
+load("@op//local", "local")
+load("//openbao/cluster.star", "cluster", "init", "ready", "settings", "unseal")
+
+PARAMS = params(
+    hosts = param.string(default = "group:bao", doc = "the members: 3 or 5 hosts; the first is initialized"),
+    tls = param.string(doc = "directory of the project with ca.crt, NAME.crt and NAME.key"),
+    version = param.string(default = "2.7.1", doc = "OpenBao's release"),
+    pgp_keys = param.string(default = "", doc = "directory of the project with root.b64 and share-N.b64; empty: no init"),
+    shares = param.int(default = 5, doc = "the number of key shares, of share-N.b64 files"),
+    threshold = param.int(default = 3, doc = "the key shares that unseal"),
+    init = param.string(default = "openbao-init.json", doc = "file of the project for the encrypted result of init"),
+    unseal_keys = param.list(of = "string", default = [], doc = "references of the key shares, such as env:K1, for the entry open"),
+)
+
+def members(ctx):
+    p = ctx.params
+    hosts = [h for h in ctx.fleet.select(p.hosts)]
+    read = lambda f: local.read(src = p.tls + "/" + f).out.content
+    return hosts, settings(
+        ca = read("ca.crt"),
+        certs = {h.name: read(h.name + ".crt") for h in hosts},
+        keys = {h.name: secret("file:%s/%s.key" % (p.tls, h.name)) for h in hosts},
+        version = p.version,
+    )
+
+def main(ctx):
+    p = ctx.params
+    hosts, s = members(ctx)
+    cluster(hosts, s)
+    if not p.pgp_keys:
+        return None
+    read = lambda f: local.read(src = p.pgp_keys + "/" + f).out.content.strip()
+    result = init(hosts[0], [read("share-%d.b64" % i) for i in range(1, p.shares + 1)], read("root.b64"), threshold = p.threshold)
+    local.write(dest = p.init, content = result, mode = "0600")
+    return p.init
+
+def open(ctx):
+    p = ctx.params
+    hosts, _ = members(ctx)
+    if not p.unseal_keys:
+        fail("openbao: give the key shares with -p unseal_keys=REF,REF,...")
+    unseal(hosts, [secret(r) for r in p.unseal_keys])
+    return retry(lambda: ready(hosts), attempts = 60, delay = "2s")

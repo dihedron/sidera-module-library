@@ -1,0 +1,148 @@
+"""An OpenBao cluster on integrated storage (Raft), over TLS, and its
+management: initialization, unsealing, policies, secrets engines and auth
+methods. Debian and Ubuntu hosts; three or five members.
+
+    cluster(hosts, settings(...))
+    result = init(hosts[0], pgp_keys = [...], root_token_pgp_key = "...")
+    unseal(hosts, [secret("..."), ...])
+    active = ready(hosts)
+    policy(hosts[0], token, "app", hcl)
+
+Certificates and keys are given as their contents (keys as secrets), not as
+paths: a module from Git reads the files of its own repository, not those of
+the project that loads it. Nothing secret is written in the clear: init
+encrypts the key shares and the root token for PGP keys.
+"""
+
+load("@op//cmd", "cmd")
+load("@op//file", "file")
+load("@op//http", "http")
+load("@op//local", "local")
+load("@op//service", "service")
+load("@op//pkg", "pkg")
+
+HOME = "/opt/openbao"
+ETC = "/etc/openbao"
+INIT = ETC + "/init"
+
+def settings(ca, certs, keys, version = "2.7.1", cluster_name = "openbao", api_port = 8200, cluster_port = 8201, ui = False):
+    """What a cluster needs.
+
+    ca: the PEM of the CA that signed the members' certificates.
+    certs, keys: by host name, the PEM of each member's certificate (for its
+      address and 127.0.0.1) and its key, a secret.
+    version: OpenBao's release, checked against its published checksums.
+    """
+    return struct(ca = ca, certs = certs, keys = keys, version = version, cluster_name = cluster_name,
+                  api_port = api_port, cluster_port = cluster_port, ui = ui)
+
+def sha256_of(sums, file):
+    """The hash of file in a checksums listing; fails without one."""
+    for line in sums.splitlines():
+        f = line.split()
+        if len(f) == 2 and f[1] == file:
+            return f[0]
+    fail("no published SHA-256 for %s" % file)
+
+def cluster(hosts, s):
+    """Installs and starts OpenBao on each host, each joining the others.
+    The members start sealed: init, then unseal."""
+    if len(hosts) not in [3, 5]:
+        fail("openbao: %d hosts: a cluster has 3 or 5" % len(hosts))
+    for h in hosts:
+        if h.name not in s.certs or h.name not in s.keys:
+            fail("openbao: no certificate or key for %s" % h.name)
+    base = "https://github.com/openbao/openbao/releases/download/v" + s.version
+    deb = "openbao_%s_linux_amd64.deb" % s.version
+    sha = sha256_of(http.get(url = base + "/checksums.txt").out.body, deb)
+    hcl = local.read(src = "openbao/templates/openbao.hcl").out.content
+    for h in hosts:
+        member(h, s, base + "/" + deb, sha, hcl, [p.address for p in hosts if p.name != h.name])
+
+def member(h, s, url, sha, hcl, peers):
+    pkg.package(h, name = "curl", _become = True)
+    file.directory(h, path = "/var/cache/openbao", mode = "0755", _become = True)
+    deb = "/var/cache/openbao/" + url.split("/")[-1]
+    file.download(h, url = url, sha256 = sha, dest = deb, mode = "0644", _become = True)
+    cmd.ensure(h, src = "openbao/scripts/deb.sh", args = ["openbao", s.version, deb], _become = True)
+    for d in [HOME + "/data", HOME + "/tls"]:
+        file.directory(h, path = d, owner = "openbao", group = "openbao", mode = "0700", _become = True)
+    changed = [
+        file.content(h, path = HOME + "/tls/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
+        file.content(h, path = HOME + "/tls/tls.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
+        file.content(h, path = HOME + "/tls/tls.key", secret_data = s.keys[h.name], mode = "0600", owner = "openbao", _become = True).changed,
+        file.content(h, path = ETC + "/openbao.hcl", mode = "0640", group = "openbao", _become = True, data = template.render(
+            hcl, name = h.name, address = h.address, peers = peers, cluster_name = s.cluster_name,
+            api_port = s.api_port, cluster_port = s.cluster_port, ui = "true" if s.ui else "false")).changed,
+        file.content(h, path = ETC + "/openbao.env", mode = "0644", _become = True,
+                     data = "BAO_ADDR=https://127.0.0.1:%d\nBAO_CACERT=%s/tls/ca.crt\n" % (s.api_port, HOME)).changed,
+    ]
+    service.service(h, name = "openbao", state = "started", enabled = True, daemon_reload = True, _become = True)
+    if any(changed):
+        service.restart(h, name = "openbao", _become = True)
+    retry(lambda: status(h, s.api_port), attempts = 60, delay = "1s")
+
+def status(h, port = 8200):
+    """The server's status on h (bao status), as a dict: initialized,
+    sealed, ha_enabled, is_self... It needs no token."""
+    r = cmd.query(h, script = "BAO_ADDR=https://127.0.0.1:$1 BAO_CACERT=/opt/openbao/tls/ca.crt bao status -format=json",
+                  args = [str(port)], ok_codes = [0, 2])
+    return json.decode(r.out.stdout)
+
+def init(h, pgp_keys, root_token_pgp_key, threshold = 3, port = 8200):
+    """Initializes the cluster on h, once, and returns bao operator init's
+    JSON: the key shares, each encrypted for one of pgp_keys, and the root
+    token, encrypted for root_token_pgp_key. The keys are base64-encoded
+    public keys (gpg --export KEYID | base64 -w0). A copy stays on h, in
+    /etc/openbao/init/result.json, readable by root only. Write the result
+    in the project with local.write: none of it is in the clear."""
+    if threshold < 1 or threshold > len(pgp_keys):
+        fail("openbao: a threshold of %d with %d key shares" % (threshold, len(pgp_keys)))
+    file.directory(h, path = INIT, mode = "0700", _become = True)
+    files = []
+    for i, k in enumerate(pgp_keys):
+        f = "%s/share-%d.b64" % (INIT, i + 1)
+        file.content(h, path = f, data = k, mode = "0600", _become = True)
+        files.append(f)
+    root = INIT + "/root.b64"
+    file.content(h, path = root, data = root_token_pgp_key, mode = "0600", _become = True)
+    result = INIT + "/result.json"
+    cmd.ensure(h, src = "openbao/scripts/init.sh", env = {"PORT": str(port)},
+               args = [str(len(pgp_keys)), str(threshold), result, ",".join(files), root], _become = True)
+    return cmd.query(h, script = "cat \"$1\"", args = [result], _become = True).out.stdout
+
+def unseal(hosts, keys, port = 8200):
+    """Unseals each host in turn with the key shares, secrets in the clear
+    (decrypted by their holders): at least the threshold of them."""
+    env = {"KEY_%d" % (i + 1): k for i, k in enumerate(keys)}
+    for h in hosts:
+        cmd.ensure(h, src = "openbao/scripts/unseal.sh", args = [str(len(keys))], env = {"PORT": str(port)}, secret_env = env, _become = True)
+
+def ready(hosts, port = 8200):
+    """The name of the active member once every member is initialized,
+    unsealed and in the cluster; fails before. Retry it."""
+    active = []
+    for h in hosts:
+        st = status(h, port)
+        if not st.get("initialized") or st.get("sealed"):
+            fail("openbao: %s is not initialized and unsealed yet" % h.name)
+        if st.get("is_self"):
+            active.append(h.name)
+    if len(active) != 1:
+        fail("openbao: %d active members" % len(active))
+    return active[0]
+
+def policy(h, token, name, hcl, port = 8200):
+    """Writes the ACL policy name, when its text differs."""
+    cmd.ensure(h, src = "openbao/scripts/policy.sh", args = [name], env = {"POLICY": hcl, "PORT": str(port)},
+               secret_env = {"BAO_TOKEN": token}, _become = True)
+
+def secrets_engine(h, token, path, type, port = 8200):
+    """Enables a secrets engine (kv-v2, transit, pki...) at path, once."""
+    cmd.ensure(h, src = "openbao/scripts/enable.sh", args = ["secrets", path, type], env = {"PORT": str(port)},
+               secret_env = {"BAO_TOKEN": token}, _become = True)
+
+def auth_method(h, token, path, type, port = 8200):
+    """Enables an auth method (approle, jwt, ldap, userpass...) at path, once."""
+    cmd.ensure(h, src = "openbao/scripts/enable.sh", args = ["auth", path, type], env = {"PORT": str(port)},
+               secret_env = {"BAO_TOKEN": token}, _become = True)
