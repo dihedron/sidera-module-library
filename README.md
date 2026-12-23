@@ -6,6 +6,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | --- | --- |
 | [`cis/ubuntu-24.04`](cis/ubuntu-24.04) | CIS hardening of Ubuntu 24.04, level 1 or 2, and its score with OpenSCAP |
 | [`cis/rocky-9`](cis/rocky-9) | CIS hardening of Rocky Linux 9, level 1 or 2, and its score with OpenSCAP |
+| [`iam`](iam) | OpenLDAP with a tree of people, groups and service accounts, and Keycloak with its realms, over TLS |
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG and etcd, over TLS |
 
 Coming: Keycloak with OpenLDAP, an OpenBao or Vault cluster and its management, and a Kafka cluster.
