@@ -1,0 +1,13 @@
+version: 2
+
+updates:
+  # the workflows' actions, pinned by commit SHA with the version in a comment
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions-minor:
+        update-types:
+          - "minor"
+          - "patch"

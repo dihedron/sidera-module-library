@@ -1,0 +1,17 @@
+# AGENTS.md - Project Guidelines
+
+A library of modules for sidera (`github.com/dihedron/sidera`). Its design is the spec `.specs/sidera-git-modules.md` of sidera, §10.
+
+## Commands
+* **Check:** `make check` (course preflight, course test, shellcheck), as CI does
+* **Tests of one module:** `sidera course test cis/ubuntu-24.04`
+* **Before committing:** `make secrets` (gitleaks and TruffleHog)
+
+## Rules
+1. **One directory per module**; paths in `load` and in `src` start at the library's root.
+2. **Tests first:** every module has `_test.star` tests of its logic against mocked operations (`mock.op`, `assert`), run with no host.
+3. **Target-side shell:** scripts are POSIX `sh`, in files of their own next to the code (never built by string concatenation), checked with `shellcheck -s sh`.
+4. **Parameters:** a course declares its parameters with `params()`, with defaults and a doc for each; secrets come from `secret()`, never as literals.
+5. **Lab:** a module that installs a service is applied for real on an LXD lab before its release; long runs are overnight runs.
+6. **Releases:** tags with semantic versions; a change of a module's parameters or behaviour is described in the release notes.
+7. **Commits and PRs:** Conventional Commits; no secrets (`make secrets`).

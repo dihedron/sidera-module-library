@@ -1,0 +1,3 @@
+# Paths TruffleHog skips in the working-tree scan (git-ignored).
+^/repo/\.git/
+^/repo/\.sidera/
