@@ -1,0 +1,74 @@
+# Patroni (patroni/cluster.star): one member of the cluster {{.scope}}
+scope: {{.scope}}
+name: {{.name}}
+restapi:
+  listen: 0.0.0.0:8008
+  connect_address: {{.ip}}:8008
+etcd3:
+  hosts: {{.etcd_hosts}}
+bootstrap:
+  dcs:
+    ttl: {{.ttl}}
+    loop_wait: {{.loop_wait}}
+    retry_timeout: {{.retry_timeout}}
+    synchronous_mode: quorum
+    synchronous_node_count: 1
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        wal_level: replica
+        hot_standby: "on"
+        wal_log_hints: "on"
+        max_connections: {{.max_connections}}
+        max_wal_senders: 10
+        max_replication_slots: 10
+        wal_keep_size: 256MB
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+postgresql:
+  listen: 0.0.0.0:5432
+  connect_address: {{.ip}}:5432
+  use_unix_socket: true
+  data_dir: /var/lib/postgresql/{{.pg_major}}/{{.scope}}
+  bin_dir: /usr/lib/postgresql/{{.pg_major}}/bin
+  authentication:
+    superuser:
+      username: postgres
+      password: {{.postgres}}
+      sslmode: verify-full
+      sslrootcert: /etc/patroni/tls/ca.crt
+    replication:
+      username: replicator
+      password: {{.replicator}}
+      sslmode: verify-full
+      sslrootcert: /etc/patroni/tls/ca.crt
+    rewind:
+      username: postgres
+      password: {{.postgres}}
+      sslmode: verify-full
+      sslrootcert: /etc/patroni/tls/ca.crt
+  parameters:
+    unix_socket_directories: /var/run/postgresql
+    ssl: "on"
+    ssl_cert_file: /etc/patroni/tls/server.crt
+    ssl_key_file: /etc/patroni/tls/server.key
+    ssl_ca_file: /etc/patroni/tls/ca.crt
+    ssl_min_protocol_version: TLSv1.3
+    password_encryption: scram-sha-256
+    tcp_keepalives_idle: 60
+    tcp_keepalives_interval: 10
+    tcp_keepalives_count: 6
+  pg_hba:
+    - local all postgres peer
+{{range .peers}}    - hostssl replication replicator {{.}}/32 scram-sha-256
+{{end}}    # Patroni reads the member's own timeline over localhost: its certificate names 127.0.0.1
+    - hostssl replication replicator 127.0.0.1/32 scram-sha-256
+{{range .peers}}    - hostssl all postgres {{.}}/32 scram-sha-256
+{{end}}    - hostssl all postgres 0.0.0.0/0 reject
+{{range .peers}}    - hostssl all all {{.}}/32 scram-sha-256
+{{end}}{{range .clients}}    - hostssl all all {{.}} scram-sha-256
+{{end}}
+tags:
+  failover_priority: {{.priority}}
