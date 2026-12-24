@@ -1,0 +1,86 @@
+"""Tests of openbao/cluster.star against mocked operations.
+
+sidera course test openbao
+"""
+
+load("//openbao/cluster.star", "auth_method", "cluster", "init", "policy", "ready", "secrets_engine", "settings", "sha256_of", "unseal")
+
+SUMS = "%s  openbao_2.7.1_linux_amd64.deb\n%s  openbao_2.7.1_linux_arm64.deb\n" % ("a" * 64, "b" * 64)
+
+def nodes(n = 3):
+    return [host("bao%d" % i, address = "10.0.0.%d" % i) for i in range(1, n + 1)]
+
+def config(hosts, **kw):
+    return settings(ca = "CA", certs = {h.name: "CERT " + h.name for h in hosts}, keys = {h.name: secret("env:KEY_" + h.name) for h in hosts}, **kw)
+
+def statuses(states):
+    """bao status of each host: (initialized, sealed, is_self)."""
+    def answer(c):
+        i, s, a = states[c.host]
+        return {"returns": {"stdout": json.encode({"initialized": i, "sealed": s, "is_self": a}), "exit_code": 2 if s else 0}}
+    return answer
+
+def installed(states = {}):
+    mock.op("http.get", returns = {"body": SUMS})
+    mock.op("cmd.query", answer = statuses(states) if states else lambda c: {"returns": {"stdout": "{\"initialized\": false, \"sealed\": true}"}})
+    for op in ["cmd.ensure", "file.content", "file.directory", "file.download", "pkg.package", "service.service", "service.restart"]:
+        mock.op(op)
+
+def test_sha256_of(ctx):
+    assert.eq(sha256_of(SUMS, "openbao_2.7.1_linux_amd64.deb"), "a" * 64)
+    assert.fails(lambda: sha256_of(SUMS, "nope.deb"), "no published SHA-256")
+
+def test_cluster(ctx):
+    installed()
+    mock.op("file.content", changed = True)
+    hosts = nodes()
+    cluster(hosts, config(hosts, cluster_name = "vault"))
+    assert.eq([c.args["sha256"] for c in mock.calls("file.download")], ["a" * 64] * 3)
+    hcl = {c.host: c.args["data"] for c in mock.calls("file.content") if c.args["path"] == "/etc/openbao/openbao.hcl"}
+    assert.contains(hcl["bao2"], 'node_id = "bao2"')
+    assert.contains(hcl["bao2"], 'api_addr      = "https://10.0.0.2:8200"')
+    assert.contains(hcl["bao2"], 'leader_api_addr     = "https://10.0.0.1:8200"')
+    assert.contains(hcl["bao2"], 'leader_api_addr     = "https://10.0.0.3:8200"')
+    assert.true("https://10.0.0.2:8200\"\n    leader_ca" not in hcl["bao2"])
+    assert.contains(hcl["bao1"], 'cluster_name  = "vault"')
+    assert.eq(len(mock.calls("service.restart")), 3)
+    assert.fails(lambda: cluster(nodes(2), config(nodes(2))), "a cluster has 3 or 5")
+    assert.fails(lambda: cluster(nodes(), config(nodes(1))), "no certificate or key")
+
+def test_init(ctx):
+    installed()
+    mock.op("cmd.query", returns = {"stdout": "{\"unseal_keys_b64\": [\"enc\"]}"})
+    out = init(host("bao1"), ["k1", "k2", "k3"], "root", threshold = 2)
+    assert.eq(json.decode(out)["unseal_keys_b64"], ["enc"])
+    e = mock.calls("cmd.ensure")[0]
+    assert.eq(e.args["args"], ["3", "2", "/etc/openbao/init/result.json",
+                               "/etc/openbao/init/share-1.b64,/etc/openbao/init/share-2.b64,/etc/openbao/init/share-3.b64", "/etc/openbao/init/root.b64"])
+    assert.fails(lambda: init(host("bao1"), ["k1"], "root", threshold = 2), "a threshold of 2 with 1 key shares")
+
+def test_unseal(ctx):
+    installed()
+    unseal(nodes(), [secret("env:K1"), secret("env:K2")])
+    calls = mock.calls("cmd.ensure")
+    assert.eq([c.host for c in calls], ["bao1", "bao2", "bao3"])
+    assert.eq(sorted(calls[0].args["secret_env"].keys()), ["KEY_1", "KEY_2"])
+    assert.eq(calls[0].args["args"], ["2"])
+
+def test_ready(ctx):
+    installed({"bao1": (True, False, False), "bao2": (True, False, True), "bao3": (True, False, False)})
+    assert.eq(ready(nodes()), "bao2")
+
+def test_not_ready(ctx):
+    installed({"bao1": (True, False, True), "bao2": (True, True, False), "bao3": (True, False, False)})
+    assert.fails(lambda: ready(nodes()), "bao2 is not initialized and unsealed")
+
+def test_management(ctx):
+    installed()
+    t = secret("env:TOKEN")
+    policy(host("bao1"), t, "app", "path \"kv/*\" { capabilities = [\"read\"] }")
+    secrets_engine(host("bao1"), t, "kv", "kv-v2")
+    auth_method(host("bao1"), t, "approle", "approle")
+    calls = mock.calls("cmd.ensure")
+    assert.eq([c.args["src"] for c in calls], ["openbao/scripts/policy.sh", "openbao/scripts/enable.sh", "openbao/scripts/enable.sh"])
+    assert.eq(calls[0].args["env"]["POLICY"], "path \"kv/*\" { capabilities = [\"read\"] }")
+    assert.eq([c.args["args"] for c in calls[1:]], [["secrets", "kv", "kv-v2"], ["auth", "approle", "approle"]])
+    assert.eq(sorted(calls[2].args["secret_env"].keys()), ["BAO_TOKEN"])
