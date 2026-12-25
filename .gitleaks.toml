@@ -1,10 +1,11 @@
 # Gitleaks: the default rules, and the git-ignored run records that
-# "make secrets" still sees in the working tree.
+# "make secrets" still sees in the working tree, and the lab's keys and
+# passwords (lab/.state, git-ignored, removed by lab/run.sh down).
 title = "sidera-module-library"
 
 [extend]
 useDefault = true
 
 [allowlist]
-description = "git-ignored run records"
-paths = ['''(^|/)\.sidera/''']
+description = "git-ignored run records, and the lab's throwaway keys"
+paths = ['''(^|/)\.sidera/''', '''(^|/)lab/\.state/''']
