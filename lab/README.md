@@ -15,12 +15,12 @@ Each has 2 CPUs, 2 GiB and 8 GiB of disk, in the LXD project `sidera-modules-lab
 ```bash
 SIDERA=sidera lab/run.sh up       # the machines, .state/fleet.star with their host keys, the CA, the PGP keys
 SIDERA=sidera lab/run.sh apply    # patroni, openbao (init, then open with three shares), iam
-SIDERA=sidera lab/run.sh verify   # each service answers, over TLS
+SIDERA=sidera lab/run.sh verify   # each service answers, over TLS, and a KV secret reads back through vault:
 SIDERA=sidera lab/run.sh again    # apply again: it fails if any operation changes something
 SIDERA=sidera lab/run.sh down     # destroy the lab and .state
 ```
 
-The plugin: `sidera plugin install lxd@VERSION FILE` here, with the binary of a checked release of sidera-lxd-plugin.
+The plugin: `sidera plugin install lxd@VERSION FILE` here, with the binary of a checked release of sidera-lxd-plugin. `verify` also needs `sidera plugin install vault@VERSION FILE` in `vault/`, with sidera-vault-plugin's, and sidera 0.10.2 or later. `vault/` is a project apart because a pinned plugin starts, with its settings, on every command of its project, and OpenBao's CA and token do not exist before `apply`.
 
 ## What `.state` holds
 

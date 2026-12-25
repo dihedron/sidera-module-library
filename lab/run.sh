@@ -4,13 +4,15 @@
 #
 #   lab/run.sh up       the machines, .state/fleet.star, the keys, the passwords
 #   lab/run.sh apply    patroni, openbao (init, then open) and iam
-#   lab/run.sh verify   verify.star: every service answers, over TLS
+#   lab/run.sh verify   verify.star: every service answers, over TLS; and
+#                       vault/verify.star: a secret read back through vault:
 #   lab/run.sh again    apply again: no operation may change anything
 #   lab/run.sh down     destroy the lab and .state
 #
 # SIDERA names the sidera to use (default: sidera on the PATH). The courses of
 # the modules run from the library's root, as a project would; the lab's own
-# (up, down, verify) run here, where sidera.lock pins the LXD plugin.
+# (up, down, verify) run here, where sidera.lock pins the LXD plugin; vault/ is
+# a project of its own, which pins the vault plugin.
 set -eu
 
 lab="$(cd "$(dirname "$0")" && pwd)"
@@ -32,7 +34,7 @@ hosts() { sed -n 's/^host("\([^"]*\)", address = "\([^"]*\)".*/\1=\2/p' "$state/
 secrets() {
 	[ -f "$state/secrets.env" ] || {
 		umask 077
-		for v in PG_PASSWORD REPL_PASSWORD LDAP_ADMIN KC_ADMIN; do
+		for v in PG_PASSWORD REPL_PASSWORD LDAP_ADMIN KC_ADMIN KV_VALUE; do
 			printf '%s=%s\n' "$v" "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
 		done >"$state/secrets.env"
 	}
@@ -105,13 +107,15 @@ verify)
 	shares
 	(cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p postgres_password=env:PG_PASSWORD \
 		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN -p bao_token=env:BAO_TOKEN verify.star)
+	(cd "$lab/vault" && agent "$SIDERA" course apply -o plain -f ../.state/fleet.star -p bao_token=env:BAO_TOKEN \
+		-p value=env:KV_VALUE verify.star)
 	;;
 down)
 	(cd "$lab" && "$SIDERA" course apply -o plain down.star -p destroy="$PROJECT")
 	rm -rf "$state"
 	;;
 *)
-	sed -n '2,15s/^# \{0,1\}//p' "$0"
+	sed -n '2,17s/^# \{0,1\}//p' "$0"
 	exit 2
 	;;
 esac
