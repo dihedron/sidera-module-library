@@ -21,7 +21,7 @@ Nothing secret is written in the clear, neither on the hosts nor in the project:
 sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki -p pgp_keys=pgp openbao/site.star
 # 2. each holder decrypts a share; then unseal and wait for the active member
 sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
-  -p unseal_keys=env:K1,env:K2,env:K3 openbao/site.star:open
+  -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/site.star:open
 ```
 
 - `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`.
@@ -60,7 +60,7 @@ Certificates and policies are given as their contents, and keys, shares and toke
 - the active member, and a member still sealed;
 - the management helpers.
 
-The recipe has not been applied to a lab of the library yet.
+Applied to the library's lab on 2026-12-25 (three Debian 12 machines): 55 s and 13 s to unseal, then 2.8 s and 1.4 s with no change; see the manual.
 
 ## Manual
 

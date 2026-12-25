@@ -34,6 +34,7 @@ load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star
 - A module's scripts are POSIX `sh`, next to the code that runs them, and pass `shellcheck -s sh`.
 - Every module has tests in `*_test.star`, run by `sidera course test` against mocked operations, with no host.
 - Every module has a manual, `MODULE/manual.adoc`: `make docs` builds them, and each release attaches them as PDFs, `sidera-module-NAME-manual-VERSION.pdf`, with their `checksums.txt`.
+- [`lab/`](lab) applies the modules that install services to LXD virtual machines before a release, and checks that a second run changes nothing.
 - Releases are tags (`v0.1.0`); a project pins one.
 
 ```bash
