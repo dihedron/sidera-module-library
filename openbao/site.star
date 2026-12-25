@@ -14,7 +14,7 @@ checkout of this library. Two steps, as the key shares go through people:
 2. Each holder decrypts their share; then unseal and wait for the cluster:
 
    sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
-       -p unseal_keys=env:K1,env:K2,env:K3 openbao/site.star:open
+       -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/site.star:open
 
 tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
 each member. A member's certificate names its address and 127.0.0.1.
@@ -60,6 +60,6 @@ def open(ctx):
     p = ctx.params
     hosts, _ = members(ctx)
     if not p.unseal_keys:
-        fail("openbao: give the key shares with -p unseal_keys=REF,REF,...")
+        fail("openbao: give the key shares with -p 'unseal_keys=[\"REF\", \"REF\", ...]'")
     unseal(hosts, [secret(r) for r in p.unseal_keys])
     return retry(lambda: ready(hosts), attempts = 60, delay = "2s")
