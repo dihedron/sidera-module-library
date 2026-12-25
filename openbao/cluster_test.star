@@ -47,6 +47,18 @@ def test_cluster(ctx):
     assert.fails(lambda: cluster(nodes(2), config(nodes(2))), "a cluster has 3 or 5")
     assert.fails(lambda: cluster(nodes(), config(nodes(1))), "no certificate or key")
 
+def test_directories_of_root(ctx):
+    installed()
+    hosts = nodes()
+    cluster(hosts, config(hosts))
+    # the package gives them to openbao; root writes in them only once they are root's
+    dirs = {c.args["path"]: c.args for c in mock.calls("file.directory") if c.host == "bao1"}
+    for d in ["/opt/openbao", "/opt/openbao/tls", "/etc/openbao"]:
+        assert.eq(dirs[d].get("owner"), "root", d)
+    assert.eq(dirs["/opt/openbao/tls"]["mode"], "0755")  # the CA, for status() as any user
+    assert.eq(dirs["/etc/openbao"]["group"], "openbao")
+    assert.eq(dirs["/opt/openbao/data"]["owner"], "openbao")
+
 def test_init(ctx):
     installed()
     mock.op("cmd.query", returns = {"stdout": "{\"unseal_keys_b64\": [\"enc\"]}"})
@@ -58,12 +70,18 @@ def test_init(ctx):
     assert.fails(lambda: init(host("bao1"), ["k1"], "root", threshold = 2), "a threshold of 2 with 1 key shares")
 
 def test_unseal(ctx):
-    installed()
+    installed({"bao1": (True, True, False), "bao2": (True, True, False), "bao3": (True, True, False)})
     unseal(nodes(), [secret("env:K1"), secret("env:K2")])
     calls = mock.calls("cmd.ensure")
     assert.eq([c.host for c in calls], ["bao1", "bao2", "bao3"])
     assert.eq(sorted(calls[0].args["secret_env"].keys()), ["KEY_1", "KEY_2"])
     assert.eq(calls[0].args["args"], ["2"])
+
+def test_unseal_waits_for_the_join(ctx):
+    # a member joins once the first is unsealed; until then it refuses the shares
+    installed({"bao1": (True, True, False), "bao2": (False, True, False), "bao3": (True, True, False)})
+    assert.fails(lambda: unseal(nodes(), [secret("env:K1")]), "bao2 has not joined the cluster yet")
+    assert.eq([c.host for c in mock.calls("cmd.ensure")], ["bao1"])
 
 def test_ready(ctx):
     installed({"bao1": (True, False, False), "bao2": (True, False, True), "bao3": (True, False, False)})

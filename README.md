@@ -12,6 +12,10 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 Coming: a Kafka cluster.
 
+## Status
+
+0.1.0, the first release: the five modules above, each with its manual, attached to the release as a PDF. The CIS modules are scored with OpenSCAP on sidera's lab; iam, openbao and patroni were applied to the library's lab on 2026-12-25, and a second run changed nothing. Needs sidera 0.7 or later.
+
 ## Using a module
 
 From a clone, on your fleet:
@@ -34,6 +38,7 @@ load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star
 - A module's scripts are POSIX `sh`, next to the code that runs them, and pass `shellcheck -s sh`.
 - Every module has tests in `*_test.star`, run by `sidera course test` against mocked operations, with no host.
 - Every module has a manual, `MODULE/manual.adoc`: `make docs` builds them, and each release attaches them as PDFs, `sidera-module-NAME-manual-VERSION.pdf`, with their `checksums.txt`.
+- [`lab/`](lab) applies the modules that install services to LXD virtual machines before a release, and checks that a second run changes nothing.
 - Releases are tags (`v0.1.0`); a project pins one.
 
 ```bash

@@ -103,11 +103,17 @@ def member(s, hosts, h, key, etcd):
     codename = cmd.query(h, script = '. /etc/os-release && echo "$VERSION_CODENAME"').out.stdout.strip()
     file.content(h, path = "/etc/apt/sources.list.d/pgdg.sources", mode = "0644", _become = True,
         data = template.render(local.read(src = "patroni/templates/pgdg.sources").out.content, codename = codename))
-    pkg.package(h, name = "postgresql-" + s.pg_major, update_cache = True, _become = True)
+    # the server package makes a cluster, main, and starts it on 5432, unless
+    # postgresql-common says not to: Patroni makes its own
+    pkg.package(h, name = "postgresql-common", update_cache = True, _become = True)
+    file.line(h, path = "/etc/postgresql-common/createcluster.conf", line = "create_main_cluster = false",
+              match = "^#?\\s*create_main_cluster", _become = True)
+    pkg.package(h, name = "postgresql-" + s.pg_major, _become = True)
     pkg.package(h, name = "patroni", version = s.patroni_version, _become = True)
     pkg.package(h, name = "python3-psycopg2", _become = True)
-    # the package's own unit and cluster are not used
-    service.service(h, name = "patroni", state = "stopped", enabled = False, _become = True)
+    # a cluster made before stays on disk, never started. The unit patroni is
+    # the module's own, which takes the place of the package's (below)
+    service.service(h, name = "postgresql", state = "stopped", enabled = False, _become = True)
 
     # etcd, upstream, checked against the release's SHA256SUMS
     opt = "/opt/etcd-v" + s.etcd_version

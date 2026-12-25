@@ -1,0 +1,16 @@
+#cloud-config
+ssh_pwauth: false
+package_update: true
+packages: [sudo, openssh-server]
+users:
+  - name: deploy
+    shell: /bin/sh
+    lock_passwd: false
+    passwd: "*"
+    ssh_authorized_keys: ["{{.key}}"]
+runcmd:
+  - |
+    mkdir -p /etc/sudoers.d
+    echo 'deploy ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/deploy
+    chmod 440 /etc/sudoers.d/deploy
+    systemctl enable --now ssh

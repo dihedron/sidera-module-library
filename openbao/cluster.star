@@ -65,8 +65,13 @@ def member(h, s, url, sha, hcl, peers):
     deb = "/var/cache/openbao/" + url.split("/")[-1]
     file.download(h, url = url, sha256 = sha, dest = deb, mode = "0644", _become = True)
     cmd.ensure(h, src = "openbao/scripts/deb.sh", args = ["openbao", s.version, deb], _become = True)
-    for d in [HOME + "/data", HOME + "/tls"]:
-        file.directory(h, path = d, owner = "openbao", group = "openbao", mode = "0700", _become = True)
+    # the package gives these to openbao; root writes in them, so they are
+    # root's. tls is open to all, for the CA that status() reads: the key
+    # keeps a mode of its own
+    for d in [HOME, HOME + "/tls"]:
+        file.directory(h, path = d, owner = "root", group = "root", mode = "0755", _become = True)
+    file.directory(h, path = ETC, owner = "root", group = "openbao", mode = "0750", _become = True)
+    file.directory(h, path = HOME + "/data", owner = "openbao", group = "openbao", mode = "0700", _become = True)
     changed = [
         file.content(h, path = HOME + "/tls/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
         file.content(h, path = HOME + "/tls/tls.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
@@ -116,7 +121,15 @@ def unseal(hosts, keys, port = 8200):
     (decrypted by their holders): at least the threshold of them."""
     env = {"KEY_%d" % (i + 1): k for i, k in enumerate(keys)}
     for h in hosts:
+        # a member joins the cluster once the first one is unsealed: until
+        # then it is not initialized, and refuses the shares
+        retry(lambda: joined(h, port), attempts = 60, delay = "2s")
         cmd.ensure(h, src = "openbao/scripts/unseal.sh", args = [str(len(keys))], env = {"PORT": str(port)}, secret_env = env, _become = True)
+
+def joined(h, port = 8200):
+    """Fails until h is initialized: for a member that joins, once it has."""
+    if not status(h, port).get("initialized"):
+        fail("openbao: %s has not joined the cluster yet" % h.name)
 
 def ready(hosts, port = 8200):
     """The name of the active member once every member is initialized,

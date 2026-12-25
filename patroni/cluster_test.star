@@ -42,7 +42,7 @@ def query(fingerprint, patronictl):
 def installed(fingerprint = PGDG_FINGERPRINT, patronictl = READY):
     mock.op("http.get", answer = lambda c: {"returns": {"body": SUMS if c.args["url"].endswith("SHA256SUMS") else "KEY"}})
     mock.op("cmd.query", answer = query(fingerprint, patronictl))
-    for op in ["file.content", "file.download", "file.unpack", "file.link", "file.directory", "pkg.package", "service.service"]:
+    for op in ["file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.service"]:
         mock.op(op)
 
 def test_sha256_of(ctx):
@@ -67,6 +67,31 @@ def test_cluster(ctx):
     started = [c.host for c in mock.calls("service.service") if c.args["name"] == "patroni" and c.args["state"] == "started"]
     assert.eq(started[0], "db1")
     assert.eq(len(started), 4)
+
+def test_no_cluster_of_the_package(ctx):
+    installed()
+    hosts = nodes()
+    cluster(hosts, config(hosts))
+    # the server package makes and starts a cluster on 5432 unless told not to
+    lines = [c for c in mock.calls("file.line") if c.args["path"] == "/etc/postgresql-common/createcluster.conf"]
+    assert.eq(sorted([c.host for c in lines]), ["db1", "db2", "db3"])
+    assert.eq(lines[0].args["line"], "create_main_cluster = false")
+    for h in hosts:
+        names = [c.args["name"] for c in mock.calls("pkg.package") if c.host == h.name]
+        assert.true(names.index("postgresql-common") < names.index("postgresql-17"), "postgresql-common first on " + h.name)
+    # one made earlier is kept, and never started
+    stopped = [c for c in mock.calls("service.service") if c.args["name"] == "postgresql"]
+    assert.eq(sorted([c.host for c in stopped]), ["db1", "db2", "db3"])
+    assert.eq([(c.args["state"], c.args["enabled"]) for c in stopped], [("stopped", False)] * 3)
+
+def test_patroni_never_stopped(ctx):
+    installed()
+    hosts = nodes()
+    cluster(hosts, config(hosts))
+    # its unit takes the place of the package's, under the same name: stopping
+    # "the package's" would stop the cluster at every run
+    stopped = [c.host for c in mock.calls("service.service") if c.args["name"] == "patroni" and c.args.get("state") == "stopped"]
+    assert.eq(stopped, [])
 
 def test_pgdg_key_pinned(ctx):
     installed(fingerprint = "0" * 40)
