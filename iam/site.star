@@ -15,8 +15,8 @@ load("//iam/keycloak.star", "keycloak", "keycloak_settings")
 load("//iam/openldap.star", "base_of", "directory", "ldap_settings", "tree")
 
 PARAMS = params(
-    ldap = param.string(default = "ldap1", doc = "the host of OpenLDAP"),
-    keycloak = param.string(default = "kc1", doc = "the host of Keycloak"),
+    ldap = param.string(default = "host:ldap1", doc = "the host of OpenLDAP, a selection of one host"),
+    keycloak = param.string(default = "host:kc1", doc = "the host of Keycloak, a selection of one host"),
     tls = param.string(doc = "directory of the project with ca.crt, NAME.crt and NAME.key"),
     domain = param.string(doc = "the DNS domain of the directory, which gives its base DN"),
     ldap_admin_password = param.secret(doc = "password of cn=admin"),
