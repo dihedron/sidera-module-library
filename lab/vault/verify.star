@@ -14,7 +14,8 @@ PARAMS = params(
 def main(ctx):
     p = ctx.params
     h = [h for h in ctx.fleet.select("group:bao")][0]
-    cmd.sh(h, src = "put.sh", secret_env = {"BAO_TOKEN": p.bao_token, "VALUE": p.value})
+    # an engine just enabled refuses writes for a moment
+    retry(lambda: cmd.sh(h, src = "put.sh", secret_env = {"BAO_TOKEN": p.bao_token, "VALUE": p.value}), attempts = 10, delay = "1s")
     # resolved only now, when the operation needs it: the secret is there
     cmd.sh(h, script = 'test "$GOT" = "$VALUE"', secret_env = {"GOT": secret("vault:kv/lab#value"), "VALUE": p.value})
     return "vault:kv/lab#value reads back"
