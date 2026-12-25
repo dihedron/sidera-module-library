@@ -36,6 +36,17 @@ Secrets:: The password of `cn=admin` of the directory, the password of Keycloak'
 
 OpenLDAP's certificates are in `/etc/ldap/tls`. Keycloak lives in `/opt/keycloak`, with its settings in `/etc/keycloak`.
 
+=== What it runs and installs
+
+Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools, and what it installs; sidera checks the declarations before the course runs (`course preflight`) and probes the hosts for the required tools once per run. `sidera module show FILE` prints a file's declaration.
+
+[cols="2,3,2,3,2",options="header"]
+|===
+| File | Required on the hosts | Used when present | Packages it installs | Tools it installs
+| `keycloak.star` | `grep` | - | `openjdk-21-jre-headless`, `curl` | `curl`
+| `openldap.star` | `apt-get`, `debconf-set-selections`, `grep`, `head`, `mktemp`, `sleep`, `ss`, `systemctl` | - | `slapd`, `ldap-utils` | `ldapadd`, `ldapmodify`, `ldapsearch`
+|===
+
 == Settings
 
 === The course's parameters
@@ -127,9 +138,9 @@ sidera course apply -f fleet.star -p ldap=host:ldap1 -p keycloak=host:kc1 \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:iam/openldap.star@v0.1.0",
+load("@git//github.com/dihedron/sidera-module-library:iam/openldap.star@v0.2.0",
      "base_of", "directory", "ldap_settings", "tree")
-load("@git//github.com/dihedron/sidera-module-library:iam/keycloak.star@v0.1.0",
+load("@git//github.com/dihedron/sidera-module-library:iam/keycloak.star@v0.2.0",
      "keycloak", "keycloak_settings")
 
 def main(ctx):

@@ -14,7 +14,17 @@ Coming: a Kafka cluster.
 
 ## Status
 
-0.1.0, the first release: the five modules above, each with its manual, attached to the release as a PDF. The CIS modules are scored with OpenSCAP on sidera's lab; iam, openbao and patroni were applied to the library's lab on 2026-12-25, and a second run changed nothing. Needs sidera 0.7 or later.
+0.2.0: every module declares in `TOOLS` what it runs beyond `sh` and the base tools, and what it installs (sidera's B-35); each manual lists the declarations, and `sidera module show FILE` prints one. Needs sidera 0.8 or later.
+
+New in 0.2.0:
+
+- `TOOLS` in every module file that runs commands or installs packages.
+- Scripts that sidera cannot read are rewritten: no `eval` (OpenBao's unseal, AppArmor's patterns), no `sh -c` (the OpenSCAP scan), no `find -exec`, no `runuser` (patronictl runs as `postgres` with `_become`), no `.` of `/etc/os-release`.
+- The manuals are set by aldvs 0.21.1.
+
+Before upgrading: a project that loads the library at 0.2.0 needs sidera 0.8; its own modules need their `TOOLS` too.
+
+Known limits: the rewritten scripts passed `course preflight`, the course tests and shellcheck; they were not applied again on a lab. 0.1.0's CIS modules were scored with OpenSCAP on sidera's lab, and iam, openbao and patroni were applied to the library's lab on 2026-12-25.
 
 ## Using a module
 
@@ -27,7 +37,7 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/site.star
 From your own project, once sidera has modules from Git (sidera 0.6):
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.1.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.2.0", "harden")
 ```
 
 `sidera module lock` pins the library to a commit and a hash of its files, and every run checks them: nothing changes under you until you run `sidera module lock --update`.

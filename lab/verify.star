@@ -5,7 +5,8 @@ ldaps://; Keycloak's issuer and an admin token over https."""
 
 load("@op//cmd", "cmd")
 
-BAO = "BAO_ADDR=https://127.0.0.1:8200 BAO_CACERT=/opt/openbao/tls/ca.crt "
+# each tool runs on some hosts only: optional, so no host is probed for all
+TOOLS = tools(optional = ["bao", "curl", "grep", "ldapsearch", "ldapwhoami", "patronictl", "psql"])
 
 PARAMS = params(
     domain = param.string(default = "example.org"),
@@ -25,7 +26,7 @@ def main(ctx):
     }
 
 def patroni(hosts, p):
-    out = cmd.query(hosts[0], script = "runuser -u postgres -- patronictl -c /etc/patroni/pg.yml list -f json", _become = True).out.stdout
+    out = cmd.query(hosts[0], script = "patronictl -c /etc/patroni/pg.yml list -f json", _become = "postgres").out.stdout
     members = json.decode(out)
     leader = [m["Member"] for m in members if m["Role"] == "Leader" and m["State"] == "running"]
     streaming = [m["Member"] for m in members if m["Role"] != "Leader" and m["State"] == "streaming"]
@@ -41,14 +42,14 @@ def patroni(hosts, p):
 def openbao(hosts, p):
     active = []
     for h in hosts:
-        st = json.decode(cmd.query(h, script = BAO + "bao status -format=json", ok_codes = [0, 2]).out.stdout)
+        st = json.decode(cmd.query(h, script = "BAO_ADDR=https://127.0.0.1:8200 BAO_CACERT=/opt/openbao/tls/ca.crt bao status -format=json", ok_codes = [0, 2]).out.stdout)
         if not st["initialized"] or st["sealed"]:
             fail("openbao: %s: %s" % (h.name, st))
         if st.get("is_self"):
             active.append(h)
     if len(active) != 1:
         fail("openbao: %d active members" % len(active))
-    peers = json.decode(cmd.sh(active[0], script = BAO + "bao operator raft list-peers -format=json",
+    peers = json.decode(cmd.sh(active[0], script = "BAO_ADDR=https://127.0.0.1:8200 BAO_CACERT=/opt/openbao/tls/ca.crt bao operator raft list-peers -format=json",
                                   secret_env = {"BAO_TOKEN": p.bao_token}).out.stdout)
     voters = [s["node_id"] for s in peers["data"]["config"]["servers"] if s["voter"]]
     if len(voters) != len(hosts):

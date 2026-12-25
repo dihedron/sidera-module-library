@@ -173,6 +173,34 @@ func TestSettingsNamed(t *testing.T) {
 	}
 }
 
+// Every tool and package of a TOOLS = tools(...) declaration is named in its
+// module's manual, and so is the file that declares it.
+func TestToolsNamed(t *testing.T) {
+	for m, files := range modules(t) {
+		var names []string
+		for _, f := range files {
+			for _, s := range parse(t, f).Stmts {
+				a, ok := s.(*syntax.AssignStmt)
+				if !ok {
+					continue
+				}
+				if id, ok := a.LHS.(*syntax.Ident); !ok || id.Name != "TOOLS" {
+					continue
+				}
+				rel, _ := filepath.Rel(filepath.Join(root, filepath.FromSlash(m)), f)
+				names = append(names, filepath.ToSlash(rel))
+				syntax.Walk(a.RHS, func(n syntax.Node) bool {
+					if l, ok := n.(*syntax.Literal); ok && l.Token == syntax.STRING {
+						names = append(names, l.Value.(string))
+					}
+					return true
+				})
+			}
+		}
+		named(t, m, "tool or package", names)
+	}
+}
+
 // label is a load of a module of the library from Git, at a version.
 var label = regexp.MustCompile(`@git//github\.com/dihedron/sidera-module-library:([^@"\s]+)@v\d+\.\d+\.\d+`)
 

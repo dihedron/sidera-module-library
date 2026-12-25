@@ -14,6 +14,10 @@ load("//cis/rocky-9/rules/services.star", "services")
 load("//cis/rocky-9/rules/setup.star", "setup")
 load("//cis/rocky-9/rules/storage.star", "storage")
 
+TOOLS = tools(
+    required = ["getenforce"],
+)
+
 PARAMS = params(
     hosts = param.string(default = "host:*", doc = "the hosts to harden"),
     level = param.int(default = 1, doc = "CIS level: 1, or 2 for both"),

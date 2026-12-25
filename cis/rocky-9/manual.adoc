@@ -41,6 +41,25 @@ Level 2, in full:: An empty disk for `/home` and `/var`, with `reboot`; a passwo
 
 Try it on a copy of the host first. At level 2 a host **stops** when the disk of its audit logs is full, as CIS asks, and SSH forwarding is off.
 
+=== What it runs and installs
+
+Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools, and what it installs; sidera checks the declarations before the course runs (`course preflight`) and probes the hosts for the required tools once per run. `sidera module show FILE` prints a file's declaration.
+
+[cols="2,3,2,3,2",options="header"]
+|===
+| File | Required on the hosts | Used when present | Packages it installs | Tools it installs
+| `audit.star` | `mount`, `tr`, `unshare` | - | `openscap-scanner`, `scap-security-guide` | `oscap`
+| `rules/access.star` | `chage`, `grep`, `sshd`, `systemctl`, `systemd-run`, `tar`, `visudo` | - | `pam`, `authselect`, `libpwquality` | `authselect`
+| `rules/common.star` | `systemctl` | - | - | -
+| `rules/logging.star` | `find`, `findmnt`, `grep`, `sort` | - | `aide`, `systemd-journal-remote`, `audit`, `audispd-plugins` | `aide`, `auditctl`, `augenrules`
+| `rules/maintenance.star` | `find`, `findmnt`, `grep`, `ps`, `sort`, `uniq` | - | - | -
+| `rules/network.star` | `grep`, `sysctl` | - | `nftables`, `firewalld` | `firewall-offline-cmd`
+| `rules/services.star` | - | - | `chrony`, `postfix` | -
+| `rules/setup.star` | `findmnt`, `getenforce`, `grep`, `grubby`, `mktemp`, `modprobe`, `mount`, `setenforce`, `systemctl`, `tr`, `update-crypto-policies` | - | `libselinux`, `selinux-policy-targeted` | -
+| `rules/storage.star` | `blkid`, `journalctl`, `lsblk`, `mkfs.ext4`, `mktemp`, `mount`, `sync`, `systemctl`, `tar`, `tr`, `umount`, `wipefs` | - | `lvm2` | `lvcreate`, `pvcreate`, `vgcreate`, `vgs`
+| `site.star` | `getenforce` | - | - | -
+|===
+
 == Settings
 
 === The parameters of `site.star`
@@ -181,7 +200,7 @@ sidera course apply -f fleet.star -p level=2 -p reboot=true \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/site.star@v0.1.0",
+load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/site.star@v0.2.0",
      "harden")
 ----
 

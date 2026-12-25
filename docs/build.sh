@@ -12,7 +12,7 @@
 # build/tools, and the theme pack is downloaded into build/themes.
 set -euo pipefail
 
-readonly ALDVS_VERSION=v0.21.0
+readonly ALDVS_VERSION=v0.21.1
 readonly THEME=sidera THEME_VERSION=1.0.0
 readonly THEME_SHA256=85ca4902d7959758bcbe15045754d692675e57a7ba84f0bee66f70619c8275bb
 readonly THEME_URL="https://raw.githubusercontent.com/dihedron/aldvs-themes/main/themes/$THEME-$THEME_VERSION.zip"

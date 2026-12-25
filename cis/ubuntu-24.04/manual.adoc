@@ -42,6 +42,23 @@ The audit:: The hosts reach `github.com`, for ComplianceAsCode's content, checke
 
 Try it on a copy of the host first. Two effects of level 2 are easy to miss: a host **stops** when the disk of its audit logs is full, as CIS asks, and SSH forwarding is off, which ends its use as a jump host.
 
+=== What it runs and installs
+
+Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools, and what it installs; sidera checks the declarations before the course runs (`course preflight`) and probes the hosts for the required tools once per run. `sidera module show FILE` prints a file's declaration.
+
+[cols="2,3,2,3,2",options="header"]
+|===
+| File | Required on the hosts | Used when present | Packages it installs | Tools it installs
+| `audit.star` | `mount`, `tr`, `unshare` | - | `openscap-scanner`, `unzip` | `oscap`, `unzip`
+| `rules/access.star` | `chage`, `grep`, `sshd`, `systemctl`, `systemd-run`, `tar`, `visudo` | - | `libpam-runtime`, `libpam-modules`, `libpam-pwquality` | `pam-auth-update`
+| `rules/logging.star` | `find`, `findmnt`, `grep`, `sort` | - | `rsyslog`, `aide`, `aide-common`, `auditd`, `audispd-plugins` | `aideinit`, `auditctl`, `augenrules`
+| `rules/maintenance.star` | `aa-status`, `find`, `findmnt`, `grep`, `sort`, `uniq`, `wc` | - | - | -
+| `rules/network.star` | `grep`, `sysctl` | - | `nftables` | `nft`
+| `rules/services.star` | - | - | `postfix`, `systemd-timesyncd` | -
+| `rules/setup.star` | `bash`, `findmnt`, `grep`, `ln`, `modprobe`, `mount`, `tr`, `update-grub` | - | `apparmor`, `apparmor-utils` | `aa-enforce`, `aa-status`, `apparmor_parser`
+| `rules/storage.star` | `blkid`, `journalctl`, `lsblk`, `mkfs.ext4`, `mktemp`, `mount`, `sync`, `systemctl`, `tar`, `tr`, `umount`, `wipefs` | - | `lvm2` | `lvcreate`, `pvcreate`, `vgcreate`, `vgs`
+|===
+
 == Settings
 
 === The parameters of `site.star`
@@ -175,7 +192,7 @@ sidera course apply -f fleet.star -p level=2 -p reboot=true \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.1.0",
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.2.0",
      "harden")
 ----
 

@@ -44,6 +44,16 @@ Secrets:: The decrypted key shares, for `unseal`, and a token, for the managemen
 
 OpenBao lives in `/opt/openbao` (its data and certificates) and `/etc/openbao` (its configuration).
 
+=== What it runs and installs
+
+Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools, and what it installs; sidera checks the declarations before the course runs (`course preflight`) and probes the hosts for the required tools once per run. `sidera module show FILE` prints a file's declaration.
+
+[cols="2,3,2,3,2",options="header"]
+|===
+| File | Required on the hosts | Used when present | Packages it installs | Tools it installs
+| `cluster.star` | `apt-get`, `dpkg-query`, `grep`, `sleep` | - | `curl`, `openbao` | `bao`, `curl`
+|===
+
 == Settings
 
 === The course's parameters
@@ -120,7 +130,7 @@ sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.1.0",
+load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.2.0",
      "auth_method", "cluster", "policy", "ready", "secrets_engine",
      "settings", "unseal")
 

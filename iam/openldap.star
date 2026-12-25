@@ -14,6 +14,11 @@ load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 
+TOOLS = tools(
+    required = ["apt-get", "debconf-set-selections", "grep", "head", "mktemp", "sleep", "ss", "systemctl"],
+    provides = provides(packages = ["slapd", "ldap-utils"], tools = ["ldapadd", "ldapmodify", "ldapsearch"]),
+)
+
 TLS = "/etc/ldap/tls"
 
 def base_of(domain):

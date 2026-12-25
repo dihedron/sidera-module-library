@@ -21,6 +21,11 @@ load("@op//local", "local")
 load("@op//service", "service")
 load("@op//pkg", "pkg")
 
+TOOLS = tools(
+    required = ["apt-get", "dpkg-query", "grep", "sleep"],
+    provides = provides(packages = ["curl", "openbao"], tools = ["bao", "curl"]),
+)
+
 HOME = "/opt/openbao"
 ETC = "/etc/openbao"
 INIT = ETC + "/init"
