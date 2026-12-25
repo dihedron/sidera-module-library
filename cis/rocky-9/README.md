@@ -77,3 +77,7 @@ It leaves the same things to people as the Ubuntu course, and lists services tha
 Fixed because of it: a file that an operation replaced lost its SELinux label and got the one of its directory, so `/etc/shadow`, for one, could lose the protection of its own label. Files now keep their label, or get the one of the policy if they are new. Long scripts in Starlark strings were easy to escape wrongly; they are files now.
 
 Missing, as on Ubuntu: `service.service` cannot mask a unit (B-21).
+
+## Manual
+
+The module's manual, [`manual.adoc`](manual.adoc), holds every setting and function. Each release of the library attaches it as a PDF.

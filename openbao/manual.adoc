@@ -1,0 +1,160 @@
+= The openbao Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The openbao module of sidera-module-library: an OpenBao cluster on Raft, over TLS, and its management
+
+[preface]
+== About this manual
+
+It describes the `openbao` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+The module installs an OpenBao cluster of three or five members on integrated storage (Raft), over TLS, and manages it.
+
+* The package comes from OpenBao's release, checked against the published `checksums.txt`.
+* Each member joins the others with `retry_join`, trusting the cluster's CA.
+* The API (8200) and the cluster port (8201) are served over TLS 1.2 or later.
+* The members start sealed. `init` initializes the cluster once; `unseal` unseals each member with the key shares.
+* `policy`, `secrets_engine` and `auth_method` manage the cluster. Each changes only what differs.
+
+=== Key shares and the root token
+
+Nothing secret is written in the clear, neither on the hosts nor in the project:
+
+* `init` encrypts each key share for the PGP key of one holder, and the root token for one more key. It returns the JSON of `bao operator init`, which the project can keep with `local.write`. A copy stays on the first member, in `/etc/openbao/init/result.json`, readable by root only.
+* `unseal` takes the decrypted shares as secrets, such as `env:K1`. The shares go to OpenBao's API on standard input, never in a command line.
+* `policy`, `secrets_engine` and `auth_method` take the token as a secret.
+
+== What it needs
+
+Hosts:: Three or five Debian or Ubuntu hosts, on x86-64: the package is the `linux_amd64` one. Any other number of hosts is refused before anything changes. The module installs `curl`.
+Network:: The members reach each other on 8200 and 8201. They reach `github.com`, for the release.
+TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`.
+PGP keys:: For `init`: one public key for the root token, and one for each holder of a key share, each made with `gpg --export KEYID | base64 -w0`.
+Secrets:: The decrypted key shares, for `unseal`, and a token, for the management functions.
+
+OpenBao lives in `/opt/openbao` (its data and certificates) and `/etc/openbao` (its configuration).
+
+== Settings
+
+=== The course's parameters
+
+`openbao/site.star` takes these parameters (`-p NAME=VALUE`):
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`hosts` |`group:bao` |The members: 3 or 5 hosts. The first one is initialized.
+|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member.
+|`version` |`2.7.1` |OpenBao's release.
+|`pgp_keys` |(empty) |A directory of the project with `root.b64` and `share-1.b64` to `share-N.b64`. Empty: no init.
+|`shares` |`5` |The number of key shares, and of `share-N.b64` files.
+|`threshold` |`3` |The number of key shares that unseal.
+|`init` |`openbao-init.json` |The file of the project for the encrypted result of init, written with mode 0600.
+|`unseal_keys` |`[]` |The references of the key shares, such as `env:K1`, for the entry `open`.
+|===
+
+=== The fields of `settings()`
+
+[cols="3,2,5"]
+|===
+|Field |Default |What it is
+
+|`ca` |(required) |The PEM of the CA that signed the members' certificates.
+|`certs` |(required) |By host name, the PEM of each member's certificate.
+|`keys` |(required) |By host name, each member's key, a secret.
+|`version` |`2.7.1` |OpenBao's release, checked against its published checksums.
+|`cluster_name` |`openbao` |The name of the cluster.
+|`api_port` |`8200` |The port of the API.
+|`cluster_port` |`8201` |The port the members talk to each other on.
+|`ui` |`False` |Serve OpenBao's web interface.
+|===
+
+== Functions
+
+`openbao/cluster.star` holds the module; `openbao/site.star` is the course that applies it from a checkout.
+
+`settings(ca, certs, keys, ...)`:: What a cluster needs: see the table above.
+`cluster(hosts, s)`:: Installs and starts OpenBao on each host, each joining the others. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key. The members start sealed.
+`member(h, s, url, sha, hcl, peers)`:: The package, the certificates, the configuration and the service of one member. `cluster()` calls it for each host.
+`sha256_of(sums, file)`:: The hash of `file` in a checksums listing. It fails when the file is not listed.
+`status(h, port = 8200)`:: The server's status on `h`, from `bao status`, as a dict: `initialized`, `sealed`, `ha_enabled`, `is_self` and the others. It needs no token.
+`init(h, pgp_keys, root_token_pgp_key, threshold = 3, port = 8200)`:: Initializes the cluster on `h`, once, and returns the JSON of `bao operator init`, encrypted as above. It refuses a threshold larger than the number of keys.
+`unseal(hosts, keys, port = 8200)`:: Unseals each host in turn with the key shares, secrets in the clear: at least the threshold of them.
+`ready(hosts, port = 8200)`:: The name of the active member, once every member is initialized, unsealed and in the cluster. It fails before; retry it.
+`policy(h, token, name, hcl, port = 8200)`:: Writes the ACL policy `name`, when its text differs.
+`secrets_engine(h, token, path, type, port = 8200)`:: Enables a secrets engine (`kv-v2`, `transit`, `pki` and others) at `path`, once.
+`auth_method(h, token, path, type, port = 8200)`:: Enables an auth method (`approle`, `jwt`, `ldap`, `userpass` and others) at `path`, once.
+`members(ctx)`:: In `site.star`: the hosts of `hosts`, and their settings read from `tls`.
+`main(ctx)`:: The first entry of `site.star`: `cluster()`, then `init()` when `pgp_keys` is set, writing the result to `init`.
+`open(ctx)`:: The entry `open` of `site.star`: `unseal()` with `unseal_keys`, then `ready()`, retried for two minutes.
+
+== A course
+
+=== From a checkout
+
+Two steps, as the key shares go through people:
+
+[source,bash]
+----
+# 1. install, start and initialize: the encrypted result goes to openbao-init.json
+sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
+  -p pgp_keys=pgp openbao/site.star
+# 2. each holder decrypts a share; then unseal and wait for the active member
+sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
+  -p unseal_keys=env:K1,env:K2,env:K3 openbao/site.star:open
+----
+
+=== From a project
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.1.0",
+     "auth_method", "cluster", "policy", "ready", "secrets_engine",
+     "settings", "unseal")
+
+def main(ctx):
+    bao = [h for h in ctx.fleet.select("group:bao")]
+    cluster(bao, settings(
+        ca = ca_pem,
+        certs = {h.name: cert_pem[h.name] for h in bao},
+        keys = {h.name: secret("file:pki/%s.key" % h.name) for h in bao},
+    ))
+    unseal(bao, [secret("env:K1"), secret("env:K2"), secret("env:K3")])
+    active = retry(lambda: ready(bao), attempts = 60, delay = "2s")
+    token = secret("env:BAO_TOKEN")
+    leader = [h for h in bao if h.name == active][0]
+    secrets_engine(leader, token, "kv", "kv-v2")
+    auth_method(leader, token, "approle", "approle")
+    policy(leader, token, "app", local.read(src = "policies/app.hcl").out.content)
+----
+
+Certificates and policies are given as their contents, and keys, shares and tokens as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+
+== Tests
+
+`sidera course test openbao` runs `openbao/cluster_test.star` against mocked operations, with no host. It covers:
+
+* the package's hash;
+* the configuration of each member and its peers;
+* the restart when the configuration changes;
+* init's arguments and its refusals;
+* the order of the unseal;
+* the active member, and a member still sealed;
+* the management helpers.
+
+== Limits
+
+* x86-64 only, as the package is.
+* `disable_mlock` is on: OpenBao's memory can go to swap. Run the members without swap, or with encrypted swap.
+* The module has not been applied to a lab of the library yet.

@@ -7,15 +7,15 @@ GITLEAKS_IMAGE := zricethezav/gitleaks:latest
 TRUFFLEHOG_IMAGE := ghcr.io/trufflesecurity/trufflehog:latest
 
 # the modules with a main(ctx): the courses a project can apply as they are
-COURSES := $(shell grep -rl --include='*.star' '^def main(ctx)' . | grep -v '/\.sidera/' | sort)
-SCRIPTS := $(shell find . -name '*.sh' -not -path './.sidera/*' | sort)
+COURSES := $(shell grep -rl --include='*.star' '^def main(ctx)' . | grep -v -e '/\.sidera/' -e '^\./lab/' | sort)
+SCRIPTS := $(shell find . -name '*.sh' -not -path './.sidera/*' -not -path './build/*' -not -path './docs/*' | sort)
 
 .PHONY: help
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 .PHONY: check
-check: preflight test shellcheck ## everything CI checks
+check: preflight test shellcheck docs-test ## everything CI checks
 
 .PHONY: preflight
 preflight: ## course preflight of every course
@@ -33,6 +33,14 @@ shellcheck: ## the scripts are POSIX sh, checked as sidera runs them (after set 
 			shellcheck -s sh - || { echo "shellcheck: $$f"; exit 1; }; \
 	done
 	@echo "shellcheck: $(words $(SCRIPTS)) scripts ok"
+
+.PHONY: docs-test
+docs-test: ## every module has a manual that names its functions and settings
+	@cd docs && go test -count=1 ./... # the manuals are outside the module: no cached result
+
+.PHONY: docs
+docs: ## the manual of every module, into build/docs
+	@docs/build.sh
 
 .PHONY: secrets
 secrets: ## scan the history and the working tree for secrets (run before every commit)

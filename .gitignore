@@ -1,2 +1,9 @@
 # runs, and the cache of modules
 .sidera/
+
+# the manuals and their tools (docs/build.sh), and the logo it unpacks
+/build/
+/docs/common/artwork/logo.png
+
+# the lab's fleet, keys and certificates
+/lab/.state/

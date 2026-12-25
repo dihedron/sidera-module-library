@@ -1,0 +1,225 @@
+= The cis/rocky-9 Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The cis/rocky-9 module of sidera-module-library: CIS hardening of Rocky Linux 9, level 1 or 2, and its score with OpenSCAP
+
+[preface]
+== About this manual
+
+It describes the `cis/rocky-9` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+This is not a CIS product and has no certification. The checks that score it follow the CIS Red Hat Enterprise Linux 9 Benchmark v2.0.0, so the course does too, and it cites the numbers of its recommendations; their text is in the document that CIS publishes. CIS also publishes a benchmark for Rocky Linux 9; its numbering was not compared.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+Two courses, the sisters of those of `cis/ubuntu-24.04`, with the same structure and parameters:
+
+`cis/rocky-9/site.star`:: Hardens Rocky Linux 9 after the benchmark, server profile, level 1 or 2, on every host of the fleet at once. It returns, for each host, the reasons to restart that are left (`restart_for`) and what is left to people (`left_to_people`).
+`cis/rocky-9/audit.star`:: Scores the hosts against the CIS profile of ComplianceAsCode, with OpenSCAP and the content that Rocky Linux packages. The judge shares nothing with the hardening course. The full report goes to the record of the run.
+
+=== Choices
+
+* **One logger.** CIS wants journald or rsyslog, not both. The course keeps journald, with its logs on disk, and turns rsyslog off.
+* **firewalld**, with the port of SSH and those of `tcp_ports`; the service of nftables is masked.
+* **Cryptography** comes from the system-wide policy, with modules that take out weak algorithms, and not from the settings of `sshd`.
+* **PAM** goes through a profile of `authselect` made for the host, a copy of the one in use. A copy does not follow later changes of its original.
+* **SELinux** must be on, enforcing or permissive. A host without it has files without labels, and the policy would lock everybody out, so the course stops before it changes anything.
+* **Packages** of section 2 that the hosts do not need are **removed**, unless `keep` names them.
+
+== What it needs
+
+Hosts:: Rocky Linux 9; any other system is refused before anything changes. SELinux on. The course connects as a user with `sudo`, not as root: it closes SSH to root.
+Level 2, in full:: An empty disk for `/home` and `/var`, with `reboot`; a password for `sudo`, as the hash of `sudo_password_hash` and the fleet's `become_password`; a password for root; and a password for GRUB.
+
+Try it on a copy of the host first. At level 2 a host **stops** when the disk of its audit logs is full, as CIS asks, and SSH forwarding is off.
+
+== Settings
+
+=== The parameters of `site.star`
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`hosts` |`host:*` |The hosts to harden.
+|`level` |`1` |The CIS level: 1, or 2 for both.
+|`ssh_users` |`[]` |Users let in by SSH, besides the one that connects.
+|`tcp_ports` |`[]` |Ports to open, besides the one of SSH.
+|`keep` |`[]` |Packages of section 2 that the hosts need, such as `nginx`; the course removes the others.
+|`containers` |`False` |The hosts run containers: keep forwarding and, at level 2, overlayfs.
+|`ntp` |`0.rocky.pool.ntp.org` to `3.` |The time servers.
+|`grub_password_hash` |(empty) |What `grub2-mkpasswd-pbkdf2` prints; empty sets no password. It protects the editing of boot entries, not a plain start.
+|`disk` |(empty) |An empty disk for `/home` and `/var` (1.1.2). It needs `reboot`. A disk with anything on it is refused.
+|`sudo_password_hash` |(empty) |A reference to the hash of a password for the user that connects, such as `env:SUDO_HASH`. `sudo` then asks for it, and the fleet needs `become_password`.
+|`root_password_hash` |(empty) |A reference to the hash of a password for root, such as `env:ROOT_HASH`, for the console. SSH stays closed to root.
+|`reboot` |`False` |Restart the hosts whose changes need it.
+|===
+
+If the fleet's `become_password` does not match `sudo_password_hash`, the old rules of `sudo` come back by themselves, or nobody could undo the change.
+
+=== The parameters of `audit.star`
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`hosts` |`host:*` |The hosts to score.
+|`level` |`2` |The CIS level: 1 or 2.
+|===
+
+=== Drop-in settings
+
+`settings(values, sep = " ")`, in `rules/common.star`, turns the dict `values` into the lines of a settings file: each key, then `sep`, then its value.
+
+== Functions
+
+The functions are in `site.star`, `audit.star` and the files of `rules/`, one for each part of the benchmark. Each section's function calls the others of its file.
+
+=== The courses
+
+`harden(h, p)`:: Hardens one host with the parameters `p`, in order: `storage`, `setup`, `services`, `network`, `access`, `logging`, `maintenance`, `integrity`, then a restart if `reboot` is set and a change needs it. It returns `restart_for` and `left_to_people`.
+`main(ctx)`:: In `site.star`: `harden()` on every host of `hosts`, in parallel. In `audit.star`: `audit()` on every host.
+`audit(h, level)`:: In `audit.star`: installs OpenSCAP and `scap-security-guide`, scores the host and fetches the report. It returns the passed and failed rules and the score.
+
+=== `rules/common.star`
+
+`put(h, path, data, mode = "0644")`:: Writes a file of root; true if it changed.
+`directory(h, path, mode = "0755")`:: Makes a directory of root; true if it changed.
+`masked(h, unit)`:: Stops a unit and keeps anything from starting it.
+`conf(title, lines)`:: The text of a settings file, with the heading all of them have.
+`settings(values, sep = " ")`:: See above.
+
+=== `rules/storage.star`
+
+`storage(h, disk, mounted)`:: Moves `/home` and `/var` to volumes of `disk`, and restarts; true if it did.
+
+=== `rules/setup.star`: section 1
+
+`setup(h, p, mounted)`:: Section 1; it returns the reasons to restart.
+`filesystems(h, p, mounted)`:: 1.1: kernel modules of file systems, and mount options.
+`block_modules(h, title, names)`:: Keeps kernel modules out, and unloads those that nothing uses.
+`selinux(h, level)`:: 1.3: SELinux.
+`bootloader(h, p)`:: 1.4 and 6.3.1: the password of GRUB and the command line of the kernel.
+`crypto(h)`:: The system-wide policy of cryptography, `DEFAULT:NO-SHA1` and the modules of the course; `sshd` restarts when it changes.
+`target(h)`:: 2.1: no graphical login.
+`processes(h)`:: 1.5: address randomisation, ptrace, core dumps.
+`banners(h)`:: 1.7: no name or version of the system before login.
+
+=== `rules/services.star`: section 2
+
+`services(h, p, installed)`:: Section 2.
+`packages(h, keep, installed)`:: Removes the servers and clients of section 2, but those of `keep`.
+`clock(h, servers)`:: 2.3: one time daemon, with servers of its own.
+`jobs(h)`:: 2.4: only root reads the tables of cron, and says who may use it.
+`mail(h)`:: 2.1.22, level 2: AIDE and auditd write mail to root; nobody writes to this host.
+
+=== `rules/network.star`: sections 3 and 4
+
+`network(h, p)`:: Sections 3 and 4: at level 2, the protocols `dccp`, `tipc`, `rds` and `sctp` blocked; then the kernel parameters and the firewall.
+`sysctl(h, p)`:: The kernel's network settings; forwarding stays on with `containers`.
+`firewall(h, p)`:: 4: firewalld, on top of nftables, and not the service of nftables too.
+
+=== `rules/access.star`: section 5
+
+`access(h, p)`:: Section 5, and the password of root.
+`sshd(h, p)`:: 5.1: the SSH server.
+`sudo(h)`:: 5.2: `sudo` logged, on a terminal of its own, asking again after 15 minutes.
+`sudo_password(h, ref)`:: 5.2.4: `sudo` asks for a password, as above.
+`pam(h, level)`:: 5.3: PAM, through `authselect`.
+`accounts(h, level)`:: 5.4: ages of passwords, idle shells, masks.
+
+=== `rules/logging.star`: section 6
+
+`logging(h, p)`:: Section 6: the packages, the logs and, at level 2, the audit; it returns the reasons to restart.
+`logs(h)`:: 6.2: journald keeps the logs on disk, and rsyslog goes off.
+`audit(h)`:: 6.3, level 2: auditd and its rules; it returns the reasons to restart.
+`watches()`:: The rules of auditd that watch files and directories, for both architectures.
+`integrity(h)`:: 6.1: AIDE knows every file, and checks them every night.
+
+=== `rules/maintenance.star`: section 7
+
+`maintenance(h)`:: Section 7: the owners and modes of system files.
+`findings(h, p, mounted)`:: What is left to people, one line each: see Limits.
+
+== A course
+
+=== From a checkout
+
+[source,bash]
+----
+# level 1
+sidera course apply -f fleet.star -p level=1 cis/rocky-9/site.star
+# both levels, restarting if needed
+sidera course apply -f fleet.star -p level=2 -p reboot=true cis/rocky-9/site.star
+# the score, with OpenSCAP
+sidera course apply -f fleet.star -p level=2 cis/rocky-9/audit.star
+----
+
+For every rule of level 2:
+
+[source,bash]
+----
+export SUDO_PASSWORD=...   # at least 14 characters of 4 classes
+export SUDO_HASH="$(openssl passwd -6 "$SUDO_PASSWORD")"
+export ROOT_HASH="$(openssl passwd -6)"   # it asks for the password of root
+sidera course apply -f fleet.star -p level=2 -p reboot=true \
+  -p disk=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lxd_data \
+  -p sudo_password_hash=env:SUDO_HASH \
+  -p root_password_hash=env:ROOT_HASH \
+  -p grub_password_hash="$(cat grub.hash)" cis/rocky-9/site.star
+----
+
+=== From a project
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/site.star@v0.1.0",
+     "harden")
+----
+
+A project calls `harden(h, p)` on its own hosts, with `p` holding the fields of the table above. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+
+== Tests
+
+`sidera course test cis/rocky-9` runs `audit_test.star` against mocked operations, with no host. It covers the score read from OpenSCAP's output, the profiles of both levels, and the packages installed as root. The hardening itself is checked by the audit, on a real host: see Result.
+
+== Result
+
+Measured on the Rocky Linux 9.9 virtual machine of sidera's lab (2 virtual CPUs, 1 GiB), with OpenSCAP 1.3.16 and the CIS profiles for Rocky Linux 9 in the package `scap-security-guide` 0.1.83, as distributed:
+
+[cols="3,2,2"]
+|===
+| |Before |After, with all options
+
+|Level 1 rules passed |149 of 261 |**279 of 279**
+|Level 2 rules passed (they include level 1) |156 of 290 |**384 of 384**
+|===
+
+The first column was measured before the lab turned SELinux on, which accounts for two rules of level 1 and three of level 2. The totals differ because some rules apply only once a package, such as `audit`, is installed.
+
+[cols="1,3"]
+|===
+|First run, all options |75 s. The two restarts take 29 s.
+|Second run |10.0 s: 146 operations, 0 changes.
+|===
+
+== Limits
+
+The course returns these for each host, under `left_to_people`, if they apply:
+
+* Directories without a file system of their own (1.1.2), without `disk`.
+* No boot loader password (1.4.1), without `grub_password_hash`.
+* No password for root (5.4.2.4), without `root_password_hash`.
+* `sudo` without a password (5.2.4).
+* Services that run without an SELinux policy of their own (1.3.1.6).
+* World-writable files and directories, files without an owner, accounts without a password, and numbers or names used twice: listed, not changed.
+
+`disk` is for new hosts: what services write to `/var` during the copy can be lost. The hash for GRUB is a plain parameter, as a secret cannot be part of a text yet (sidera's backlog, B-20).

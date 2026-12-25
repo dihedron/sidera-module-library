@@ -37,3 +37,7 @@ def main(ctx):
 ## Tests
 
 `sidera course test patroni` covers the hash of etcd's release, the pinned PGDG key, the units (rendered from the real templates) and the order of the start, and the cluster's readiness. `patroni.yml` holds the passwords, so it is rendered only when a run reveals them, never in a test. The recipe has not been applied to a lab of the library yet.
+
+## Manual
+
+The module's manual, [`manual.adoc`](manual.adoc), holds every setting and function. Each release of the library attaches it as a PDF.

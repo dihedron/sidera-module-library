@@ -98,3 +98,7 @@ Still missing, in the backlog:
 - A file that can lock people out (sudoers, sshd, nftables) is checked after it is written. It should be checked before it takes the place of the old one (B-19).
 - A secret cannot be part of a text, so the hash for GRUB is a plain parameter (B-20).
 - `service.service` cannot mask a unit, `pkg.package` takes one package at a time, and `facts.gather` gives no mount options (B-21).
+
+## Manual
+
+The module's manual, [`manual.adoc`](manual.adoc), holds every setting and function. Each release of the library attaches it as a PDF.

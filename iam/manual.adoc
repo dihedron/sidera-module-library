@@ -1,0 +1,171 @@
+= The iam Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The iam module of sidera-module-library: OpenLDAP with a tree of people, groups and service accounts, and Keycloak with its realms, over TLS
+
+[preface]
+== About this manual
+
+It describes the `iam` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+The module is two, used together or apart.
+
+`iam/openldap.star`:: Installs slapd from the distribution's archive and serves `ldaps://` with the certificate it is given. It can add a tree once: `ou=people`, `ou=groups` and `ou=services`, with people (`inetOrgPerson`), groups (`groupOfNames`) and the service accounts that applications bind as (`simpleSecurityObject`). `tree()` builds the LDIF, as a secret when it holds passwords.
+`iam/keycloak.star`:: Installs Keycloak from its release archive, checked against the SHA-256 it is given. It runs Keycloak as the `keycloak` user, over https only, with its own certificate, and imports the realms it is given at the first start. Readiness is checked on the management port, 9000. The database is the embedded one, unless `db_url` names a PostgreSQL database, such as the `patroni` module of this library.
+
+=== Realms are imported once
+
+Keycloak imports a realm only if the realm does not exist yet. With the embedded database, `reimport = True` wipes the database when a realm or the server's settings change, so that the realms are imported again. That deletes every change made in Keycloak since, so it is off by default, and it is refused with a PostgreSQL database.
+
+== What it needs
+
+Hosts:: For OpenLDAP, a Debian or Ubuntu host. For Keycloak, one whose archive has `openjdk-21-jre-headless`, such as Ubuntu 24.04 or Debian 13. The module installs `ldap-utils`, the Java runtime and `curl`.
+Network:: Clients reach OpenLDAP on 636 (`ldaps://`) and Keycloak on its `port`, 8443 by default. The Keycloak host reaches `github.com`, for the release.
+TLS:: A CA, and a certificate and key for each host, naming the names clients use.
+Secrets:: The password of `cn=admin` of the directory, the password of Keycloak's bootstrap admin, `admin`, and the passwords of the tree's people and service accounts. None of them reaches the logbook.
+
+OpenLDAP's certificates are in `/etc/ldap/tls`. Keycloak lives in `/opt/keycloak`, with its settings in `/etc/keycloak`.
+
+== Settings
+
+=== The course's parameters
+
+`iam/site.star` takes these parameters (`-p NAME=VALUE`):
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`ldap` |`ldap1` |The host of OpenLDAP.
+|`keycloak` |`kc1` |The host of Keycloak.
+|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for the two hosts.
+|`domain` |(required) |The DNS domain of the directory, such as `example.org`, which gives its base DN.
+|`ldap_admin_password` |(required) |The password of `cn=admin`, a secret reference such as `env:LDAP_ADMIN`.
+|`keycloak_admin_password` |(required) |The password of Keycloak's admin, a secret reference.
+|`keycloak_version` |`26.8.2` |Keycloak's release.
+|`keycloak_sha256` |(26.8.2's) |The SHA-256 of `keycloak-VERSION.tar.gz`.
+|`keycloak_url` |(empty) |The URL clients reach Keycloak at; empty is `+https://HOST:8443+`.
+|`realm` |(empty) |A realm export of the project, `NAME.json`, to import as the realm `NAME`.
+|===
+
+=== The fields of `ldap_settings()`
+
+[cols="3,2,5"]
+|===
+|Field |Default |What it is
+
+|`domain` |(required) |The directory's DNS domain, which gives the base DN (`base_of`).
+|`admin_password` |(required) |The password of `cn=admin,BASE`, a secret.
+|`ca` |(required) |The PEM of the CA.
+|`cert` |(required) |The PEM of the server's certificate, for the names clients use.
+|`key` |(required) |The server's key, a secret.
+|`organization` |`""` |The `o` of the base entry; empty is the domain.
+|`tree` |`None` |The entries to add once, as LDIF (a secret if it holds passwords), such as `tree()` makes. `None` adds nothing.
+|===
+
+=== The fields of `keycloak_settings()`
+
+[cols="3,2,5"]
+|===
+|Field |Default |What it is
+
+|`version` |(required) |Keycloak's release.
+|`sha256` |(required) |The SHA-256 of `keycloak-VERSION.tar.gz`.
+|`admin_password` |(required) |The password of the bootstrap admin, `admin`, a secret.
+|`cert` |(required) |The PEM of the server's certificate.
+|`key` |(required) |The server's key, a secret.
+|`hostname` |(required) |The URL clients reach it at, such as `+https://id.example.org+`.
+|`ca` |`""` |The PEM of CAs to trust for outgoing TLS, such as back-channel logout and LDAP.
+|`realms` |`{}` |Name to the realm's JSON export (a secret if it holds secrets), imported at the first start.
+|`port` |`8443` |The https port.
+|`heap` |`768m` |The Java heap.
+|`db_url` |`""` |A PostgreSQL database, as a `+jdbc:postgresql://+` URL. Empty: the embedded one.
+|`db_username` |`""` |The database's user.
+|`db_password` |`None` |The database's password, a secret; needed with `db_url`.
+|`reimport` |`False` |With the embedded database, wipe it when the realms or the settings change: see above.
+|===
+
+== Functions
+
+`base_of(domain)`:: The base DN of a DNS domain: `example.org` is `dc=example,dc=org`. It refuses a domain that is not one.
+`ldap_settings(domain, admin_password, ca, cert, key, ...)`:: What a directory needs: see the table above.
+`tree(base, people = {}, groups = {}, services = {}, mail_domain = "")`:: The LDIF of `ou=people`, `ou=groups` and `ou=services` under `base`, as a secret. `people` maps a uid to its password, a secret; each gets the mail `uid@mail_domain` when `mail_domain` is set. `groups` maps a cn to the uids of its members; it refuses an empty group and a member who is not a person. `services` maps a cn to its password.
+`directory(h, s)`:: Installs slapd on `h`, with TLS and the tree of `s`. slapd serves `ldap:///`, `ldaps:///` and `ldapi:///`.
+`keycloak_settings(version, sha256, admin_password, cert, key, hostname, ...)`:: What a Keycloak server needs: see the table above. It refuses a `db_url` that is not PostgreSQL's, and `reimport` with one.
+`environment(s)`:: The environment file of Keycloak's service, a secret: the bootstrap admin and the database (`KC_DB` is `dev-file` or `postgres`). It refuses `db_url` without `db_password`.
+`keycloak(h, s)`:: Installs and starts Keycloak on `h`, and returns when it is ready.
+`ready(h)`:: Fails until the server answers ready on its management port, from `h`.
+`one(ctx, sel)`:: In `site.star`: the one host that `sel` selects; it fails on none or more.
+`main(ctx)`:: The course of `site.star`: the directory, with its three empty branches, on `ldap`, and Keycloak on `keycloak`, with the realm of `realm` if it is set.
+
+== A course
+
+=== From a checkout
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p ldap=ldap1 -p keycloak=kc1 \
+  -p tls=pki -p domain=example.org \
+  -p ldap_admin_password=env:LDAP_ADMIN \
+  -p keycloak_admin_password=env:KC_ADMIN \
+  iam/site.star
+----
+
+`-p realm=realms/acme.json` imports a realm export of the project. `sidera course preflight iam/site.star` lists the parameters.
+
+=== From a project
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:iam/openldap.star@v0.1.0",
+     "base_of", "directory", "ldap_settings", "tree")
+load("@git//github.com/dihedron/sidera-module-library:iam/keycloak.star@v0.1.0",
+     "keycloak", "keycloak_settings")
+
+def main(ctx):
+    base = base_of("example.org")
+    directory(ldap_host, ldap_settings(
+        domain = "example.org", admin_password = secret("vault:ldap/admin"),
+        ca = ca_pem, cert = ldap_cert_pem, key = secret("vault:pki/ldap"),
+        tree = tree(base,
+            people = {"alice": secret("vault:ldap/alice")},
+            groups = {"admins": ["alice"]},
+            services = {"keycloak": secret("vault:ldap/keycloak")}),
+    ))
+    keycloak(kc_host, keycloak_settings(
+        version = "26.8.2", sha256 = kc_sha256,
+        admin_password = secret("vault:kc/admin"),
+        cert = kc_cert_pem, key = secret("vault:pki/kc"), ca = ca_pem,
+        hostname = "https://id.example.org",
+        realms = {"acme": local.read(src = "realms/acme.json").out.content},
+    ))
+----
+
+Certificates and realms are given as their contents, and keys and passwords as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+
+== Tests
+
+`sidera course test iam` runs `iam/iam_test.star` against mocked operations, with no host. It covers:
+
+* the base DN;
+* the LDIF of a tree, and its refusals;
+* the order of slapd's set-up, and its files, also with a tree without secrets;
+* Keycloak's download, unit and realms;
+* the reimport, which runs only when asked;
+* the database settings.
+
+== Limits
+
+* slapd also serves plain `ldap://` on 389. Close it with a firewall if clients must not use it.
+* A realm is imported once: later changes of its export reach Keycloak only with `reimport`, which wipes the embedded database.
+* The module has not been applied to a lab of the library yet.

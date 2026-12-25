@@ -1,0 +1,49 @@
+name: Release
+
+# A tag vX.Y.Z publishes a release with the manual of every module and
+# their checksums.
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release and its files
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go compiler
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "docs/go.mod"
+          cache-dependency-path: "docs/go.sum"
+
+      - name: Check that the manuals are complete
+        run: make docs-test
+
+      - name: Build the manuals
+        env:
+          DOCS_VERSION: ${{ github.ref_name }}
+        run: docs/build.sh
+
+      - name: Checksums
+        working-directory: build/docs
+        run: sha256sum -- *.pdf >checksums.txt
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          modules="$(find . -name manual.adoc -not -path './build/*' | sed 's|^\./||; s|/manual\.adoc$||' | sort | sed 's/^/- `/; s/$/`/')"
+          printf 'Modules, each with its manual:\n\n%s\n\nThe manuals are attached as PDFs; `checksums.txt` holds their SHA-256.\n' "$modules" >notes.md
+          gh release create "$TAG" --title "$TAG" --notes-file notes.md build/docs/*.pdf build/docs/checksums.txt
