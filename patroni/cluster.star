@@ -15,6 +15,11 @@ load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 
+TOOLS = tools(
+    required = ["gpg"],
+    provides = provides(packages = ["postgresql-common", "postgresql-*", "patroni", "python3-psycopg2"], tools = ["etcd", "etcdctl", "patronictl"]),
+)
+
 # the key that signs PGDG's packages, by its fingerprint
 PGDG_KEY = "https://www.postgresql.org/media/keys/ACCC4CF8.asc"
 PGDG_FINGERPRINT = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
@@ -100,7 +105,7 @@ def member(s, hosts, h, key, etcd):
     fpr = cmd.query(h, script = "gpg --show-keys --with-colons /etc/apt/keyrings/pgdg.asc | awk -F: '$1 == \"fpr\" {print $10; exit}'").out.stdout.strip()
     if fpr != s.pgdg_fingerprint:
         fail("%s: the PGDG signing key is %s, not the pinned %s" % (name, fpr, s.pgdg_fingerprint))
-    codename = cmd.query(h, script = '. /etc/os-release && echo "$VERSION_CODENAME"').out.stdout.strip()
+    codename = cmd.query(h, script = """awk -F= '$1 == "VERSION_CODENAME" { gsub(/"/, "", $2); print $2 }' /etc/os-release""").out.stdout.strip()
     file.content(h, path = "/etc/apt/sources.list.d/pgdg.sources", mode = "0644", _become = True,
         data = template.render(local.read(src = "patroni/templates/pgdg.sources").out.content, codename = codename))
     # the server package makes a cluster, main, and starts it on 5432, unless
@@ -152,7 +157,7 @@ def etcdctl(hosts, h, args):
 
 def members(s, h):
     """The members as patronictl lists them."""
-    out = cmd.query(h, script = 'runuser -u postgres -- patronictl -c "$1" list -f json', args = ["/etc/patroni/%s.yml" % s.scope], _become = True).out.stdout
+    out = cmd.query(h, script = 'patronictl -c "$1" list -f json', args = ["/etc/patroni/%s.yml" % s.scope], _become = "postgres").out.stdout
     return json.decode(out or "[]")
 
 def leader(s, h):

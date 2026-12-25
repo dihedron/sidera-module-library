@@ -19,7 +19,7 @@ sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.1.0", "cluster", "settings")
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.2.0", "cluster", "settings")
 
 def main(ctx):
     db = [h for h in ctx.fleet.select("group:db")]

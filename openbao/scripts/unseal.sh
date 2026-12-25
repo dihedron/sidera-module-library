@@ -11,8 +11,7 @@ check() {
 apply() {
 	i=1
 	while [ "$i" -le "$1" ]; do
-		eval "k=\${KEY_$i}"
-		# shellcheck disable=SC2154 # set by the eval
+		k="$(awk -v n="KEY_$i" 'BEGIN { print ENVIRON[n] }')"
 		r="$(printf '{"key": "%s"}' "$k" | curl -fsS --cacert /opt/openbao/tls/ca.crt -X PUT --data-binary @- \
 			"https://127.0.0.1:${PORT:-8200}/v1/sys/unseal")"
 		# the progress starts again from 0 once the threshold is reached

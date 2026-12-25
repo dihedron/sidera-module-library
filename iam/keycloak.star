@@ -17,6 +17,11 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
 
+TOOLS = tools(
+    required = ["grep"],
+    provides = provides(packages = ["openjdk-21-jre-headless", "curl"], tools = ["curl"]),
+)
+
 HOME = "/opt/keycloak"
 ETC = "/etc/keycloak"
 

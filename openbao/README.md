@@ -30,7 +30,7 @@ sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.1.0",
+load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.2.0",
      "auth_method", "cluster", "policy", "ready", "secrets_engine", "settings", "unseal")
 
 def main(ctx):

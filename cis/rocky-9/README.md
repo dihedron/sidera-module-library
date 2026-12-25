@@ -42,7 +42,7 @@ Try it on a copy of the host first. At level 2 a host **stops** when the disk of
 A project loads the course's functions and calls them on its own hosts, once sidera has modules from Git (sidera 0.6):
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/site.star@v0.1.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/site.star@v0.2.0", "harden")
 ```
 
 `sidera module lock` pins the library to a commit and a hash of its files before the first run.

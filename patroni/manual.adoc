@@ -36,6 +36,16 @@ Network:: The members reach each other on 2379 and 2380 (etcd), 5432 (PostgreSQL
 TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`.
 Secrets:: The passwords of the superuser `postgres` and of the replication user. They go into `patroni.yml` on the hosts and never into the logbook.
 
+=== What it runs and installs
+
+Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools, and what it installs; sidera checks the declarations before the course runs (`course preflight`) and probes the hosts for the required tools once per run. `sidera module show FILE` prints a file's declaration.
+
+[cols="2,3,2,3,2",options="header"]
+|===
+| File | Required on the hosts | Used when present | Packages it installs | Tools it installs
+| `cluster.star` | `gpg` | - | `postgresql-common`, `postgresql-*`, `patroni`, `python3-psycopg2` | `etcd`, `etcdctl`, `patronictl`
+|===
+
 == Settings
 
 === The course's parameters
@@ -120,7 +130,7 @@ sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.1.0",
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.2.0",
      "cluster", "settings")
 
 def main(ctx):
