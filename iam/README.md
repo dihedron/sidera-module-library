@@ -54,3 +54,7 @@ Certificates and realms are given as their contents, and keys and passwords as s
 - the database settings.
 
 The recipe has not been applied to a lab of the library yet.
+
+## Manual
+
+The module's manual, [`manual.adoc`](manual.adoc), holds every setting and function. Each release of the library attaches it as a PDF.

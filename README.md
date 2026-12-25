@@ -33,10 +33,12 @@ load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star
 - Each module is a directory. Paths in loads and in `src` start at the root of the library: `load("//cis/ubuntu-24.04/rules/common.star", ...)`, `src = "cis/ubuntu-24.04/rules/setup_modules.sh"`.
 - A module's scripts are POSIX `sh`, next to the code that runs them, and pass `shellcheck -s sh`.
 - Every module has tests in `*_test.star`, run by `sidera course test` against mocked operations, with no host.
+- Every module has a manual, `MODULE/manual.adoc`: `make docs` builds them, and each release attaches them as PDFs, `sidera-module-NAME-manual-VERSION.pdf`, with their `checksums.txt`.
 - Releases are tags (`v0.1.0`); a project pins one.
 
 ```bash
-make check     # course preflight of every course, course test, shellcheck
+make check     # course preflight of every course, course test, shellcheck, the manuals' tests
+make docs      # the manuals, into build/docs
 make secrets   # gitleaks and TruffleHog, before every commit
 ```
 

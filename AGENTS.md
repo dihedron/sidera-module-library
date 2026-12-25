@@ -3,7 +3,8 @@
 A library of modules for sidera (`github.com/dihedron/sidera`). Its design is the spec `.specs/sidera-git-modules.md` of sidera, §10.
 
 ## Commands
-* **Check:** `make check` (course preflight, course test, shellcheck), as CI does
+* **Check:** `make check` (course preflight, course test, shellcheck, and the tests of the manuals in `docs/`), as CI does
+* **Manuals:** `make docs` builds `MODULE/manual.adoc` into `build/docs/sidera-module-NAME-manual-VERSION.pdf`, with aldvs in the `sidera` theme
 * **Tests of one module:** `sidera course test cis/ubuntu-24.04`
 * **Before committing:** `make secrets` (gitleaks and TruffleHog)
 
@@ -15,3 +16,4 @@ A library of modules for sidera (`github.com/dihedron/sidera`). Its design is th
 5. **Lab:** a module that installs a service is applied for real on an LXD lab before its release; long runs are overnight runs.
 6. **Releases:** tags with semantic versions; a change of a module's parameters or behaviour is described in the release notes.
 7. **Commits and PRs:** Conventional Commits; no secrets (`make secrets`).
+8. **Manuals:** a module is not done without its manual, `MODULE/manual.adoc` (sidera's `.specs/sidera-docs.md` §1): what it does, what it needs, its settings, its functions, a course, its tests and its limits. `docs/docs_test.go` checks that it names every public function and every setting; a release attaches every manual as a PDF.

@@ -1,0 +1,234 @@
+= The cis/ubuntu-24.04 Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The cis/ubuntu-24.04 module of sidera-module-library: CIS hardening of Ubuntu 24.04, level 1 or 2, and its score with OpenSCAP
+
+[preface]
+== About this manual
+
+It describes the `cis/ubuntu-24.04` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+This is not a CIS product and has no certification. It cites the numbers of the recommendations of the CIS Ubuntu Linux 24.04 LTS Benchmark v1.0.0; their text is in the document that CIS publishes.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+Two courses:
+
+`cis/ubuntu-24.04/site.star`:: Hardens Ubuntu 24.04 after the benchmark, server profile, level 1 or 2, on every host of the fleet at once. It returns, for each host, the reasons to restart that are left (`restart_for`) and what is left to people (`left_to_people`).
+`cis/ubuntu-24.04/audit.star`:: Scores the hosts against the CIS profile of ComplianceAsCode, with OpenSCAP. The judge shares nothing with the hardening course: another project wrote its rules and checks. The full report goes to the record of the run.
+
+The course is a benchmark of sidera as much as an example: a large, real job, scored by a tool that shares nothing with it.
+
+=== Choices
+
+* **nftables**, not ufw: CIS wants one firewall, and the profile that scores it expects nftables. The firewall drops what is not asked for, except the SSH port of the connection.
+* **journald** keeps the logs on disk and passes them to rsyslog.
+* **AppArmor** enforces its profiles. Ubuntu ships profiles marked `unconfined`, to let single programs create user namespaces, and enforcing one breaks its program. The course takes out those whose program is absent, and puts them back if it is installed later.
+* **Packages** of section 2 that the hosts do not need are **removed**, unless `keep` names them.
+
+== What it needs
+
+Hosts:: Ubuntu 24.04; any other system is refused before anything changes. The course connects as a user with `sudo`, not as root: it closes SSH to root.
+Level 2, in full:: An empty disk for `/home` and `/var`, with `reboot`; a password for `sudo`, as the hash of `sudo_password_hash` and the fleet's `become_password`; and a password for GRUB.
+The audit:: The hosts reach `github.com`, for ComplianceAsCode's content, checked by its SHA-256.
+
+Try it on a copy of the host first. Two effects of level 2 are easy to miss: a host **stops** when the disk of its audit logs is full, as CIS asks, and SSH forwarding is off, which ends its use as a jump host.
+
+== Settings
+
+=== The parameters of `site.star`
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`hosts` |`host:*` |The hosts to harden.
+|`level` |`1` |The CIS level: 1, or 2 for both.
+|`ssh_users` |`[]` |Users let in by SSH, besides the one that connects.
+|`tcp_ports` |`[]` |Ports to open, besides the one of SSH.
+|`keep` |`[]` |Packages of section 2 that the hosts need, such as `nginx`, `samba` or `rsync`; the course removes the others.
+|`containers` |`False` |The hosts run containers: keep forwarding and, at level 2, overlayfs.
+|`ntp` |`0.ubuntu.pool.ntp.org` to `3.` |The time servers.
+|`grub_password_hash` |(empty) |What `grub-mkpasswd-pbkdf2` prints; empty sets no password. It protects the editing of boot entries, not a plain start.
+|`disk` |(empty) |An empty disk for `/home` and `/var` (1.1.2), each on volumes of its own. It needs `reboot`. A disk with anything on it is refused.
+|`sudo_password_hash` |(empty) |A reference to the hash of a password for the user that connects, such as `env:SUDO_HASH`. `sudo` then asks for it, and the fleet needs `become_password`.
+|`reboot` |`False` |Restart the hosts whose changes need it.
+|===
+
+If the fleet's `become_password` does not match `sudo_password_hash`, the old rules of `sudo` come back by themselves after two minutes, or nobody could undo the change.
+
+=== The parameters of `audit.star`
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`hosts` |`host:*` |The hosts to score.
+|`level` |`2` |The CIS level: 1 or 2.
+|===
+
+=== Drop-in settings
+
+`settings(values, sep = " ")`, in `rules/common.star`, turns the dict `values` into the lines of a settings file: each key, then `sep`, then its value.
+
+== Functions
+
+The functions are in `site.star`, `audit.star` and the files of `rules/`, one for each part of the benchmark. Each section's function calls the others of its file.
+
+=== The courses
+
+`harden(h, p)`:: Hardens one host with the parameters `p`, in order: `storage`, `setup`, `services`, `network`, `access`, `logging`, `maintenance`, `integrity`, then a restart if `reboot` is set and a change needs it. It returns `restart_for` and `left_to_people`.
+`main(ctx)`:: In `site.star`: `harden()` on every host of `hosts`, in parallel. In `audit.star`: `audit()` on every host.
+`audit(h, level)`:: In `audit.star`: installs OpenSCAP, fetches the content once, scores the host and fetches the report. It returns the passed and failed rules and the score.
+
+=== `rules/common.star`
+
+`put(h, path, data, mode = "0644")`:: Writes a file of root; true if it changed.
+`directory(h, path, mode = "0755")`:: Makes a directory of root; true if it changed.
+`conf(title, lines)`:: The text of a settings file, with the heading all of them have.
+`settings(values, sep = " ")`:: See above.
+
+=== `rules/storage.star`
+
+`storage(h, disk, mounted)`:: Moves `/home` and `/var` to volumes of `disk`, and restarts; true if it did.
+
+=== `rules/setup.star`: section 1
+
+`setup(h, p, mounted)`:: Section 1; it returns the reasons to restart.
+`filesystems(h, p, mounted)`:: 1.1: kernel modules of file systems, and mount options.
+`block_modules(h, title, names)`:: Keeps kernel modules out, and unloads those that nothing uses.
+`apparmor(h, level)`:: 1.3: AppArmor, as above.
+`bootloader(h, p)`:: 1.3.1.2, 1.4 and 6.2.1.3: the command line of the kernel and the password of GRUB.
+`processes(h)`:: 1.5: address randomisation, ptrace, core dumps.
+`banners(h)`:: 1.6: no name or version of the system before login.
+
+=== `rules/services.star`: section 2
+
+`services(h, p, installed)`:: Section 2.
+`packages(h, keep, installed)`:: Removes the servers and clients of section 2, but those of `keep`.
+`clock(h, servers)`:: 2.3: one time daemon, with servers of its own.
+`jobs(h)`:: 2.4: only root reads the tables of cron, and says who may use it.
+`mail(h)`:: 2.1.21: AIDE and auditd write mail to root; nobody writes to this host.
+
+=== `rules/network.star`: sections 3 and 4
+
+`network(h, p)`:: Sections 3 and 4: at level 2, the protocols `dccp`, `tipc`, `rds` and `sctp` blocked; then the kernel parameters and the firewall.
+`sysctl(h, p)`:: The kernel's network settings; forwarding stays on with `containers`.
+`firewall(h, p)`:: 4: nftables, one firewall and not two; it drops what is not asked for.
+
+=== `rules/access.star`: section 5
+
+`access(h, p)`:: Section 5.
+`sshd(h, p)`:: 5.1: the SSH server.
+`sudo(h)`:: 5.2: `sudo` logged, on a terminal of its own, asking again after 15 minutes.
+`sudo_password(h, ref)`:: 5.2.4: `sudo` asks for a password, as above.
+`pam(h, level)`:: 5.3: PAM.
+`accounts(h, level)`:: 5.4: ages of passwords, idle shells, masks.
+
+=== `rules/logging.star`: section 6
+
+`logging(h, p)`:: Section 6: the packages, the logs and, at level 2, the audit; it returns the reasons to restart.
+`logs(h)`:: 6.1: journald keeps the logs on disk and passes them to rsyslog.
+`audit(h)`:: 6.2, level 2: auditd and its rules; it returns the reasons to restart.
+`integrity(h, level)`:: 6.3: AIDE knows every file; its package brings a daily check.
+
+=== `rules/maintenance.star`: section 7
+
+`maintenance(h)`:: Section 7: the owners and modes of system files.
+`findings(h, p, mounted)`:: What is left to people, one line each: see Limits.
+
+== A course
+
+=== From a checkout
+
+[source,bash]
+----
+# level 1
+sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/site.star
+# both levels, restarting if needed
+sidera course apply -f fleet.star -p level=2 -p reboot=true cis/ubuntu-24.04/site.star
+# the score, with OpenSCAP
+sidera course apply -f fleet.star -p level=2 cis/ubuntu-24.04/audit.star
+----
+
+For every rule of level 2, give it an empty disk and a password for `sudo`:
+
+[source,bash]
+----
+export SUDO_PASSWORD=...   # at least 14 characters of 4 classes
+export SUDO_HASH="$(openssl passwd -6 "$SUDO_PASSWORD")"
+sidera course apply -f fleet.star -p level=2 -p reboot=true \
+  -p disk=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lxd_data \
+  -p sudo_password_hash=env:SUDO_HASH \
+  -p grub_password_hash="$(cat grub.hash)" cis/ubuntu-24.04/site.star
+----
+
+=== From a project
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.1.0",
+     "harden")
+----
+
+A project calls `harden(h, p)` on its own hosts, with `p` holding the fields of the table above. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+
+== Tests
+
+`sidera course test cis/ubuntu-24.04` runs `audit_test.star` against mocked operations, with no host. It covers the score read from OpenSCAP's output, the content fetched once, and the packages installed as root. The hardening itself is checked by the audit, on a real host: see Result.
+
+== Result
+
+Measured on the Ubuntu virtual machine of sidera's lab (2 virtual CPUs, 1 GiB), with OpenSCAP 1.3.9 and the CIS profiles of ComplianceAsCode 0.1.83:
+
+[cols="3,2,2,2"]
+|===
+| |Before |After `level=2` |With `disk` and `sudo_password_hash` too
+
+|Level 1 rules passed |232 of 343 |354 of 355 |**368 of 368**
+|Level 2 rules passed (they include level 1) |241 of 374 |448 of 456 |**469 of 469**
+|===
+
+The middle column was measured before the course learned to take out unused AppArmor profiles, which accounts for one rule of level 1 and two of level 2. The totals differ because some rules apply only once a package, such as `auditd`, is installed.
+
+[cols="1,3"]
+|===
+|First run, all options |213 s: 108 operations changed something. The two restarts take 42 s, the database of AIDE 75 s.
+|Second run |10.3 s: 136 operations, 0 changes.
+|===
+
+=== Next to Ansible
+
+ComplianceAsCode generates an Ansible playbook for the same profile. On the same machine, with ansible-core 2.22.1 and pipelining:
+
+[cols="2,3,3"]
+|===
+| |sidera |Ansible
+
+|First run |185 s without the restart (one disk, no `sudo` password) |634 s, no restart
+|Second run |7.2 s, 0 changes |524 s, 20 changes
+|Level 1 |354 of 355 |329 of 356
+|Level 2 |448 of 456 |412 of 457
+|===
+
+This compares a course and a playbook, not two engines. The playbook is generated rule by rule: about 3,400 tasks, many of which look at the same file again. The rule that takes `NOPASSWD` away from `sudo` was skipped, because it would have locked the run out.
+
+== Limits
+
+The course returns these for each host, under `left_to_people`, if they apply:
+
+* Directories without a file system of their own (1.1.2), without `disk`.
+* `sudo` without a password (5.2.4), without `sudo_password_hash`.
+* No boot loader password (1.4.1), without `grub_password_hash`.
+* AppArmor profiles marked `unconfined` (1.3.1) whose program is installed.
+* World-writable files, files without an owner, accounts that share a number: listed, not changed.
+
+`disk` is for new hosts: what services write to `/var` during the copy can be lost. The hash for GRUB is a plain parameter, as a secret cannot be part of a text yet (sidera's backlog, B-20).

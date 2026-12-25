@@ -1,0 +1,155 @@
+= The patroni Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The patroni module of sidera-module-library: a PostgreSQL cluster managed by Patroni, with etcd, over TLS
+
+[preface]
+== About this manual
+
+It describes the `patroni` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+The module installs a PostgreSQL cluster on three or five hosts. PostgreSQL comes from PGDG, the PostgreSQL project's own archive. Patroni manages it, and an etcd member on each host holds the cluster's state.
+
+* PGDG's signing key is trusted only when its fingerprint is the pinned one. etcd comes from its release archive, checked against the published `SHA256SUMS`.
+* etcd starts first, on every member. Then Patroni starts on the first host, which bootstraps the cluster, and then on the others, which join it.
+* Replication is synchronous, in quorum mode, with one synchronous standby. `pg_rewind` is on, so a former leader can join again as a standby.
+* Clients connect with TLS 1.3 at least and SCRAM-SHA-256. Replication checks the certificate of the leader (`verify-full`).
+* `pg_hba` admits the members, and the CIDRs of `clients`.
+
+The course returns the name of the leader, once every other member streams from it.
+
+== What it needs
+
+Hosts:: Three or five Debian or Ubuntu hosts, on x86-64: etcd's release archive is the `linux-amd64` one. Any other number of hosts is refused before anything changes.
+Network:: The members reach each other on 2379 and 2380 (etcd), 5432 (PostgreSQL) and 8008 (Patroni's REST API). They reach `apt.postgresql.org` and `github.com`, for the packages and etcd's release.
+TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`.
+Secrets:: The passwords of the superuser `postgres` and of the replication user. They go into `patroni.yml` on the hosts and never into the logbook.
+
+== Settings
+
+=== The course's parameters
+
+`patroni/site.star` takes these parameters (`-p NAME=VALUE`):
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`hosts` |`group:db` |The members: 3 or 5 hosts. The first one bootstraps the cluster.
+|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member.
+|`postgres_password` |(required) |The password of the superuser `postgres`, a secret reference such as `env:PG_PASSWORD`.
+|`replicator_password` |(required) |The password of the replication user, a secret reference.
+|`scope` |`pg` |The name of the cluster.
+|`pg_major` |`17` |PostgreSQL's major version.
+|`patroni_version` |(empty) |Patroni's version; empty takes PGDG's latest.
+|`etcd_version` |`3.6.5` |etcd's version.
+|`pgdg_fingerprint` |(PGDG's) |The fingerprint of PGDG's signing key.
+|`clients` |`[]` |CIDRs that may connect to the databases, besides the members, such as `203.0.113.0/24`.
+|===
+
+The default fingerprint is PGDG's: `B97B0AFC AA1A47F0 44F244A0 7FCC7D46 ACCC4CF8`, without the spaces.
+
+=== The fields of `settings()`
+
+A project that loads the module gives `cluster()` the result of `settings()`. Its fields are the course's parameters, with certificates and keys as their contents, and a few more for tuning.
+
+[cols="3,2,5"]
+|===
+|Field |Default |What it is
+
+|`ca` |(required) |The PEM of the CA that signed the members' certificates.
+|`certs` |(required) |By host name, the PEM of each member's certificate.
+|`keys` |(required) |By host name, each member's key, a secret.
+|`postgres_password` |(required) |A secret.
+|`replicator_password` |(required) |A secret.
+|`scope` |`pg` |As the parameter.
+|`pg_major` |`17` |As the parameter.
+|`patroni_version` |`""` |As the parameter.
+|`etcd_version` |`3.6.5` |As the parameter.
+|`pgdg_fingerprint` |`PGDG_FINGERPRINT` |As the parameter.
+|`clients` |`[]` |As the parameter.
+|`priorities` |`{}` |By host name, Patroni's `failover_priority`. The default is 1; 0 never becomes the leader.
+|`max_connections` |`200` |PostgreSQL's `max_connections`.
+|`ttl` |`30` |Patroni's `ttl`: the seconds the leader lock lasts.
+|`loop_wait` |`10` |Patroni's `loop_wait`: the seconds between its checks.
+|`retry_timeout` |`10` |Patroni's `retry_timeout`: the seconds it retries etcd and PostgreSQL.
+|`etcd_heartbeat` |`100` |etcd's heartbeat interval, in milliseconds.
+|`etcd_election` |`1000` |etcd's election timeout, in milliseconds.
+|===
+
+== Functions
+
+`patroni/cluster.star` holds the module; `patroni/site.star` is the course that applies it from a checkout.
+
+`settings(ca, certs, keys, postgres_password, replicator_password, ...)`:: What a cluster needs: see the table above.
+`cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns the name of its leader. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key.
+`member(s, hosts, h, key, etcd)`:: The packages, etcd, the certificates, the units and the configuration of one member. `cluster()` calls it for each host.
+`sha256_of(sums, file)`:: The hash of `file` in a `SHA256SUMS` listing. It fails when the file is not listed.
+`etcdctl(hosts, h, args)`:: Runs `etcdctl` on `h`, with the members' etcd on port 2379 as its endpoints.
+`members(s, h)`:: The members as `patronictl list` gives them, run on `h`.
+`leader(s, h)`:: The leader's name. It fails when there is none.
+`ready(s, h, n)`:: The leader's name, once it runs and the n − 1 others stream as quorum standbys. It fails otherwise; `cluster()` retries it.
+`main(ctx)`:: The course of `site.star`: it reads the certificates from `tls` and calls `cluster()`.
+
+== A course
+
+=== From a checkout
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
+  -p postgres_password=env:PG_PASSWORD \
+  -p replicator_password=env:REPL_PASSWORD \
+  patroni/site.star
+----
+
+`sidera course preflight patroni/site.star` lists the parameters.
+
+=== From a project
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.1.0",
+     "cluster", "settings")
+
+def main(ctx):
+    db = [h for h in ctx.fleet.select("group:db")]
+    return cluster(db, settings(
+        ca = ca_pem,
+        certs = {h.name: cert_pem[h.name] for h in db},
+        keys = {h.name: secret("vault:pki/db/" + h.name) for h in db},
+        postgres_password = secret("vault:db/postgres"),
+        replicator_password = secret("vault:db/replicator"),
+        clients = ["203.0.113.0/24"],
+    ))
+----
+
+Certificates are given as text and keys as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+
+== Tests
+
+`sidera course test patroni` runs `patroni/cluster_test.star` against mocked operations, with no host. It covers:
+
+* the hash of etcd's release, read from its `SHA256SUMS`;
+* the pinned PGDG key, and the refusal of another one;
+* the units, rendered from the real templates, and the order of the start;
+* the refusal of a fleet that is not a cluster;
+* the cluster's readiness.
+
+`patroni.yml` holds the passwords, so it is rendered only when a run reveals them, never in a test.
+
+== Limits
+
+* etcd's peer and client traffic (2379 and 2380) and Patroni's REST API (8008) are plain HTTP. Keep them on a network of the members only.
+* x86-64 only, as etcd's archive is.
+* The module has not been applied to a lab of the library yet.
