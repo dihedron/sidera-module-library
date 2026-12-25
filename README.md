@@ -12,6 +12,10 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 Coming: a Kafka cluster.
 
+## Status
+
+0.1.0, the first release: the five modules above, each with its manual, attached to the release as a PDF. The CIS modules are scored with OpenSCAP on sidera's lab; iam, openbao and patroni were applied to the library's lab on 2026-12-25, and a second run changed nothing. Needs sidera 0.7 or later.
+
 ## Using a module
 
 From a clone, on your fleet:
