@@ -13,4 +13,9 @@ runcmd:
     mkdir -p /etc/sudoers.d
     echo 'deploy ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/deploy
     chmod 440 /etc/sudoers.d/deploy
-    systemctl enable --now ssh
+    if command -v systemctl; then
+      systemctl enable --now ssh || systemctl enable --now sshd
+    else
+      rc-update add sshd default
+      rc-service sshd restart
+    fi

@@ -7,7 +7,13 @@
 #   lab/run.sh verify   verify.star: every service answers, over TLS; and
 #                       vault/verify.star: a secret read back through vault:
 #   lab/run.sh again    apply again: no operation may change anything
+#   lab/run.sh failover openbao/drill.star: each OpenBao cluster loses its active
+#                       member and takes it back, then every host restarts
 #   lab/run.sh down     destroy the lab and .state
+#
+# LAB_GROUPS names the groups of machines to build and to test, separated by
+# spaces: db (Patroni), iam, bao (OpenBao, one host of each system) and el
+# (OpenBao on Rocky Linux). Default: all of them.
 #
 # SIDERA names the sidera to use (default: sidera on the PATH). The courses of
 # the modules run from the library's root, as a project would; the lab's own
@@ -21,6 +27,7 @@ state="$lab/.state"
 SIDERA="${SIDERA:-sidera}"
 PROJECT=sidera-modules-lab
 SHARES=5 THRESHOLD=3
+LAB_GROUPS="${LAB_GROUPS:-db iam bao el}"
 
 die() {
 	echo "lab: $*" >&2
@@ -56,26 +63,40 @@ module() {
 	(cd "$root" && agent "$SIDERA" course apply -o plain -f lab/.state/fleet.star "$@")
 }
 
-# The key shares, decrypted by their "holders": the lab's own GnuPG home.
+has() { case " $LAB_GROUPS " in *" $1 "*) return 0 ;; esac; return 1; }
+
+# only: LAB_GROUPS as a list parameter; selinux adds no machine of its own
+only() { printf '%s' "$LAB_GROUPS" | jq -Rc 'split(" ") | map(select(. != ""))'; }
+
+# shares CLUSTER: its key shares, decrypted by their "holders": the lab's own
+# GnuPG home.
 shares() {
 	i=0
 	while [ "$i" -lt "$THRESHOLD" ]; do
-		k="$(jq -r ".unseal_keys_b64[$i]" "$state/openbao-init.json" | base64 -d | GNUPGHOME="$state/gnupg" gpg -dq)"
+		k="$(jq -r ".unseal_keys_b64[$i]" "$state/$1-init.json" | base64 -d | GNUPGHOME="$state/gnupg" gpg -dq)"
 		export "K$((i + 1))=$k"
 		i=$((i + 1))
 	done
-	BAO_TOKEN="$(jq -r .root_token "$state/openbao-init.json" | base64 -d | GNUPGHOME="$state/gnupg" gpg -dq)"
+	BAO_TOKEN="$(jq -r .root_token "$state/$1-init.json" | base64 -d | GNUPGHOME="$state/gnupg" gpg -dq)"
 	export BAO_TOKEN
 }
 
+# openbao CLUSTER ARGS: the cluster on the hosts of the group CLUSTER
+openbao() {
+	c=$1
+	shift
+	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p pgp_keys=lab/.state/pgp -p shares=$SHARES \
+		-p threshold=$THRESHOLD -p "init=lab/.state/$c-init.json" openbao/site.star
+	shares "$c"
+	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/site.star:open
+}
+
 apply() {
-	module "$@" -p hosts=group:db -p tls=lab/.state/pki -p postgres_password=env:PG_PASSWORD \
+	! has db || module "$@" -p hosts=group:db -p tls=lab/.state/pki -p postgres_password=env:PG_PASSWORD \
 		-p replicator_password=env:REPL_PASSWORD patroni/site.star
-	module "$@" -p hosts=group:bao -p tls=lab/.state/pki -p pgp_keys=lab/.state/pgp -p shares=$SHARES \
-		-p threshold=$THRESHOLD -p init=lab/.state/openbao-init.json openbao/site.star
-	shares
-	module "$@" -p hosts=group:bao -p tls=lab/.state/pki -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/site.star:open
-	module "$@" -p ldap=host:ldap1 -p keycloak=host:kc1 -p tls=lab/.state/pki -p domain=example.org \
+	! has bao || openbao bao "$@"
+	! has el || openbao el "$@"
+	! has iam || module "$@" -p ldap=host:ldap1 -p keycloak=host:kc1 -p tls=lab/.state/pki -p domain=example.org \
 		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN iam/site.star
 }
 
@@ -87,7 +108,8 @@ up)
 	mkdir -p "$state"
 	chmod 700 "$state"
 	[ -f "$state/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C "$PROJECT" -f "$state/id_ed25519"
-	(cd "$lab" && "$SIDERA" course apply -o plain up.star)
+	(cd "$lab" && "$SIDERA" course apply -o plain -p "only=$(only)" up.star)
+	! grep -q '^group("selinux")' "$state/fleet.star" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star prepare.star)
 	# shellcheck disable=SC2046 # one argument per host
 	sh "$lab/pki.sh" "$state/pki" $(hosts)
 	sh "$lab/pgp.sh" "$state/gnupg" "$state/pgp" "$SHARES"
@@ -104,18 +126,37 @@ again)
 	;;
 verify)
 	secrets
-	shares
-	(cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p postgres_password=env:PG_PASSWORD \
-		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN -p bao_token=env:BAO_TOKEN verify.star)
-	(cd "$lab/vault" && agent "$SIDERA" course apply -o plain -f ../.state/fleet.star -p bao_token=env:BAO_TOKEN \
-		-p value=env:KV_VALUE verify.star)
+	for c in bao el; do
+		! has "$c" || {
+			shares "$c"
+			(cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" \
+				-p bao_token=env:BAO_TOKEN verify.star:openbao_only)
+		}
+	done
+	! has bao || {
+		shares bao
+		(cd "$lab/vault" && agent "$SIDERA" course apply -o plain -f ../.state/fleet.star -p bao_token=env:BAO_TOKEN \
+			-p value=env:KV_VALUE verify.star)
+	}
+	! has db || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star \
+		-p postgres_password=env:PG_PASSWORD verify.star:patroni_only)
+	! has iam || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star \
+		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN verify.star:iam_only)
+	;;
+failover)
+	for c in bao el; do
+		! has "$c" || {
+			shares "$c"
+			module -p "hosts=group:$c" -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/drill.star
+		}
+	done
 	;;
 down)
 	(cd "$lab" && "$SIDERA" course apply -o plain down.star -p destroy="$PROJECT")
 	rm -rf "$state"
 	;;
 *)
-	sed -n '2,17s/^# \{0,1\}//p' "$0"
+	sed -n '2,24s/^# \{0,1\}//p' "$0"
 	exit 2
 	;;
 esac

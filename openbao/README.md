@@ -1,8 +1,8 @@
 # OpenBao cluster
 
-An [OpenBao](https://openbao.org) cluster on integrated storage (Raft), over TLS, and its management. For Debian and Ubuntu hosts; three or five members. The installation comes from ligo's lab, which runs single servers; the cluster and its management are new.
+An [OpenBao](https://openbao.org) cluster on integrated storage (Raft), over TLS, and its management. For Debian, Ubuntu, Rocky Linux, AlmaLinux and Alpine hosts, in any mix; three or five members. The installation comes from ligo's lab, which runs single servers; the cluster and its management are new.
 
-- The package comes from OpenBao's release, checked against the published `checksums.txt`.
+- Every member runs the same version, from the archive of OpenBao's release, checked against the published `checksums.txt`. A host with OpenBao from a package is refused.
 - Each member joins the others with `retry_join`, trusting the cluster's CA.
 - The API (8200) and the cluster port (8201) are served over TLS 1.2 or later.
 

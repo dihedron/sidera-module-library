@@ -1,0 +1,35 @@
+#!/sbin/openrc-run
+# Managed by sidera (sidera-module-library).
+description="{{.description}}"
+supervisor=supervise-daemon
+command="{{.command}}"
+command_args="{{.args}}"
+command_user="{{.user}}:{{.user}}"
+pidfile="/run/{{.name}}.pid"
+output_log="/var/log/{{.name}}.log"
+error_log="/var/log/{{.name}}.log"
+respawn_delay=5
+respawn_max=0
+no_new_privs=yes
+rc_ulimit="-c 0{{if .nofile}} -n {{.nofile}}{{end}}"
+{{- range .env}}
+export {{.}}
+{{- end}}
+
+depend() {
+	need net
+	after firewall{{range .after}} {{.}}{{end}}
+}
+
+start_pre() {
+	checkpath --file --owner "{{.user}}:{{.user}}" --mode 0640 "/var/log/{{.name}}.log"
+{{- if .env_file}}
+	# as systemd reads it: each line as it is, nothing expanded
+	while IFS= read -r line; do
+		case $line in
+		'' | '#'*) ;;
+		*) export "$line" ;; # shellcheck disable=SC2163
+		esac
+	done <"{{.env_file}}"
+{{- end}}
+}

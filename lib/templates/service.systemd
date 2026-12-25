@@ -1,0 +1,33 @@
+# Managed by sidera (sidera-module-library).
+[Unit]
+Description={{.description}}
+Wants=network-online.target
+After=network-online.target{{range .after}} {{.}}.service{{end}}
+
+[Service]
+{{- if .notify}}
+Type=notify
+{{- end}}
+User={{.user}}
+Group={{.user}}
+{{- if .env_file}}
+EnvironmentFile={{.env_file}}
+{{- end}}
+{{- range .env}}
+Environment={{.}}
+{{- end}}
+ExecStart={{.command}}{{if .args}} {{.args}}{{end}}
+Restart=on-failure
+RestartSec=5
+{{- if .nofile}}
+LimitNOFILE={{.nofile}}
+{{- end}}
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

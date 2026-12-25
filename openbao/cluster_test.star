@@ -5,7 +5,7 @@ sidera course test openbao
 
 load("//openbao/cluster.star", "auth_method", "cluster", "init", "policy", "ready", "secrets_engine", "settings", "sha256_of", "unseal")
 
-SUMS = "%s  openbao_2.7.1_linux_amd64.deb\n%s  openbao_2.7.1_linux_arm64.deb\n" % ("a" * 64, "b" * 64)
+SUMS = "%s  openbao_2.7.4_linux_amd64.tar.gz\n%s  openbao_2.7.4_linux_arm64.tar.gz\n" % ("a" * 64, "b" * 64)
 
 def nodes(n = 3):
     return [host("bao%d" % i, address = "10.0.0.%d" % i) for i in range(1, n + 1)]
@@ -20,14 +20,19 @@ def statuses(states):
         return {"returns": {"stdout": json.encode({"initialized": i, "sealed": s, "is_self": a}), "exit_code": 2 if s else 0}}
     return answer
 
-def installed(states = {}):
+def system(family, arch = "x86_64"):
+    return {"returns": {"os": {"family": family, "id": family, "version": "1", "name": family, "kernel": "Linux", "release": "6", "arch": arch, "hostname": "h"}}}
+
+def installed(states = {}, systems = {}):
+    mock.op("facts.gather", answer = lambda c: systems.get(c.host, system("debian")))
+    mock.op("file.stat", returns = {"exists": False, "type": "absent"})
     mock.op("http.get", returns = {"body": SUMS})
     mock.op("cmd.query", answer = statuses(states) if states else lambda c: {"returns": {"stdout": "{\"initialized\": false, \"sealed\": true}"}})
-    for op in ["cmd.ensure", "file.content", "file.directory", "file.download", "pkg.package", "service.service", "service.restart"]:
+    for op in ["cmd.ensure", "file.content", "file.directory", "file.download", "pkg.package", "user.group", "user.user", "service.service", "service.restart"]:
         mock.op(op)
 
 def test_sha256_of(ctx):
-    assert.eq(sha256_of(SUMS, "openbao_2.7.1_linux_amd64.deb"), "a" * 64)
+    assert.eq(sha256_of(SUMS, "openbao_2.7.4_linux_amd64.tar.gz"), "a" * 64)
     assert.fails(lambda: sha256_of(SUMS, "nope.deb"), "no published SHA-256")
 
 def test_cluster(ctx):
@@ -47,11 +52,35 @@ def test_cluster(ctx):
     assert.fails(lambda: cluster(nodes(2), config(nodes(2))), "a cluster has 3 or 5")
     assert.fails(lambda: cluster(nodes(), config(nodes(1))), "no certificate or key")
 
+def test_mixed_systems(ctx):
+    installed(systems = {"bao1": system("redhat"), "bao2": system("debian", arch = "aarch64"), "bao3": system("alpine")})
+    hosts = nodes()
+    cluster(hosts, config(hosts))
+    # one version everywhere, each host with the build for its processor
+    assert.eq([(c.host, c.args["url"].split("/")[-1], c.args["sha256"][0]) for c in mock.calls("file.download")], [
+        ("bao1", "openbao_2.7.4_linux_amd64.tar.gz", "a"),
+        ("bao2", "openbao_2.7.4_linux_arm64.tar.gz", "b"),
+        ("bao3", "openbao_2.7.4_linux_amd64.tar.gz", "a"),
+    ])
+    services = {c.host: c.args["path"] for c in mock.calls("file.content") if c.args["path"].startswith("/etc/systemd/") or c.args["path"].startswith("/etc/init.d/")}
+    assert.eq(services, {"bao1": "/etc/systemd/system/openbao.service", "bao2": "/etc/systemd/system/openbao.service", "bao3": "/etc/init.d/openbao"})
+    assert.eq({c.host: c.args["shell"] for c in mock.calls("user.user")}, {"bao1": "/sbin/nologin", "bao2": "/usr/sbin/nologin", "bao3": "/sbin/nologin"})
+
+def test_nothing_changes_when_one_host_is_refused(ctx):
+    hosts = nodes()
+    installed(systems = {"bao3": system("suse")})
+    assert.fails(lambda: cluster(hosts, config(hosts)), "openbao: bao3 runs suse")
+    installed()
+    mock.op("file.stat", answer = lambda c: {"returns": {"exists": c.host == "bao2", "type": "file"}})
+    assert.fails(lambda: cluster(hosts, config(hosts)), "bao2: OpenBao is installed from a package")
+    for op in ["pkg.package", "user.user", "file.directory", "file.download", "cmd.ensure"]:
+        assert.eq(mock.calls(op), [], op)
+
 def test_directories_of_root(ctx):
     installed()
     hosts = nodes()
     cluster(hosts, config(hosts))
-    # the package gives them to openbao; root writes in them only once they are root's
+    # root writes in them only once they are root's
     dirs = {c.args["path"]: c.args for c in mock.calls("file.directory") if c.host == "bao1"}
     for d in ["/opt/openbao", "/opt/openbao/tls", "/etc/openbao"]:
         assert.eq(dirs[d].get("owner"), "root", d)

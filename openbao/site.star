@@ -26,7 +26,7 @@ load("//openbao/cluster.star", "cluster", "init", "ready", "settings", "unseal")
 PARAMS = params(
     hosts = param.string(default = "group:bao", doc = "the members: 3 or 5 hosts; the first is initialized"),
     tls = param.string(doc = "directory of the project with ca.crt, NAME.crt and NAME.key"),
-    version = param.string(default = "2.7.1", doc = "OpenBao's release"),
+    version = param.string(default = "2.7.4", doc = "OpenBao's release"),
     pgp_keys = param.string(default = "", doc = "directory of the project with root.b64 and share-N.b64; empty: no init"),
     shares = param.int(default = 5, doc = "the number of key shares, of share-N.b64 files"),
     threshold = param.int(default = 3, doc = "the key shares that unseal"),

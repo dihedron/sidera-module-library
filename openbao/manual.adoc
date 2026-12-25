@@ -20,7 +20,8 @@ sidera's own manual covers the engine: courses, the fleet, parameters, secrets a
 
 The module installs an OpenBao cluster of three or five members on integrated storage (Raft), over TLS, and manages it.
 
-* The package comes from OpenBao's release, checked against the published `checksums.txt`.
+* The hosts may run different systems, in any mix: each host is asked what it runs before anything changes, and one that is not supported stops the course.
+* Every member runs the same version, from the archive of OpenBao's release for its processor, checked against the published `checksums.txt`. The packages of the distributions are not used: their versions differ.
 * Each member joins the others with `retry_join`, trusting the cluster's CA.
 * The API (8200) and the cluster port (8201) are served over TLS 1.2 or later.
 * The members start sealed. `init` initializes the cluster once; `unseal` unseals each member with the key shares.
@@ -36,13 +37,15 @@ Nothing secret is written in the clear, neither on the hosts nor in the project:
 
 == What it needs
 
-Hosts:: Three or five Debian or Ubuntu hosts, on x86-64: the package is the `linux_amd64` one. Any other number of hosts is refused before anything changes. The module installs `curl`.
+Hosts:: Three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64. Any other number of hosts, or another system, is refused before anything changes. The module installs `curl` and `tar`.
+No OpenBao package:: A host that has OpenBao from a package (`/usr/bin/bao`) is refused: its service and program would stand next to the module's. Versions of this module before 0.3.0 installed the package.
+Firewall and SELinux:: The module opens no port in a host's firewall, and it works with SELinux enforcing, whose mode it never changes.
 Network:: The members reach each other on 8200 and 8201. They reach `github.com`, for the release.
 TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`.
 PGP keys:: For `init`: one public key for the root token, and one for each holder of a key share, each made with `gpg --export KEYID | base64 -w0`.
 Secrets:: The decrypted key shares, for `unseal`, and a token, for the management functions.
 
-OpenBao lives in `/opt/openbao` (its data and certificates) and `/etc/openbao` (its configuration).
+OpenBao lives in `/usr/local/bin/bao`, `/opt/openbao` (its data and certificates) and `/etc/openbao` (its configuration). It runs as the user `openbao`, as a systemd unit, or on Alpine as an OpenRC service that `supervise-daemon` watches, with its log in `/var/log/openbao.log`. OpenRC offers less isolation than the systemd unit, which also protects the system's directories: on Alpine, the user and the modes of the files protect the host.
 
 === What it runs and installs
 
@@ -51,7 +54,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 [cols="2,3,2,3,2",options="header"]
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
-| `cluster.star` | `apt-get`, `dpkg-query`, `grep`, `sleep` | - | `curl`, `openbao` | `bao`, `curl`
+| `cluster.star` | `grep`, `sleep` | - | `curl`, `tar` | `bao`, `curl`, `tar`
 |===
 
 == Settings
@@ -66,7 +69,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 |`hosts` |`group:bao` |The members: 3 or 5 hosts. The first one is initialized.
 |`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member.
-|`version` |`2.7.1` |OpenBao's release.
+|`version` |`2.7.4` |OpenBao's release.
 |`pgp_keys` |(empty) |A directory of the project with `root.b64` and `share-1.b64` to `share-N.b64`. Empty: no init.
 |`shares` |`5` |The number of key shares, and of `share-N.b64` files.
 |`threshold` |`3` |The number of key shares that unseal.
@@ -83,7 +86,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`ca` |(required) |The PEM of the CA that signed the members' certificates.
 |`certs` |(required) |By host name, the PEM of each member's certificate.
 |`keys` |(required) |By host name, each member's key, a secret.
-|`version` |`2.7.1` |OpenBao's release, checked against its published checksums.
+|`version` |`2.7.4` |OpenBao's release, checked against its published checksums.
 |`cluster_name` |`openbao` |The name of the cluster.
 |`api_port` |`8200` |The port of the API.
 |`cluster_port` |`8201` |The port the members talk to each other on.
@@ -96,7 +99,8 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 `settings(ca, certs, keys, ...)`:: What a cluster needs: see the table above.
 `cluster(hosts, s)`:: Installs and starts OpenBao on each host, each joining the others. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key. The members start sealed.
-`member(h, s, url, sha, hcl, peers)`:: The package, the certificates, the configuration and the service of one member. `cluster()` calls it for each host.
+`member(h, p, s, url, sha, hcl, peers)`:: The program, the certificates, the configuration and the service of one member, on the platform `p`. `cluster()` calls it for each host.
+`archive(version, p)`:: The name of the release's archive for the platform `p`.
 `sha256_of(sums, file)`:: The hash of `file` in a checksums listing. It fails when the file is not listed.
 `status(h, port = 8200)`:: The server's status on `h`, from `bao status`, as a dict: `initialized`, `sealed`, `ha_enabled`, `is_self` and the others. It needs no token.
 `init(h, pgp_keys, root_token_pgp_key, threshold = 3, port = 8200)`:: Initializes the cluster on `h`, once, and returns the JSON of `bao operator init`, encrypted as above. It refuses a threshold larger than the number of keys.
@@ -106,9 +110,23 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `policy(h, token, name, hcl, port = 8200)`:: Writes the ACL policy `name`, when its text differs.
 `secrets_engine(h, token, path, type, port = 8200)`:: Enables a secrets engine (`kv-v2`, `transit`, `pki` and others) at `path`, once.
 `auth_method(h, token, path, type, port = 8200)`:: Enables an auth method (`approle`, `jwt`, `ldap`, `userpass` and others) at `path`, once.
+`drill(hosts, keys)`:: In `drill.star`: the drill below. It returns the names of the active members.
+`back(h, hosts, keys)`:: In `drill.star`: unseals `h`, and waits until the whole cluster is ready.
 `members(ctx)`:: In `site.star`: the hosts of `hosts`, and their settings read from `tls`.
 `main(ctx)`:: The first entry of `site.star`: `cluster()`, then `init()` when `pgp_keys` is set, writing the result to `init`.
 `open(ctx)`:: The entry `open` of `site.star`: `unseal()` with `unseal_keys`, then `ready()`, retried for two minutes.
+
+== The drill
+
+`openbao/drill.star` tests a running cluster. It stops the active member, waits until another one takes over, and takes the first one back. Then it restarts every host in turn, waits for its service, and unseals it. Clients see the cluster fail over, so it is for a test cluster or a maintenance window.
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`hosts` |(required) |The members of the cluster.
+|`unseal_keys` |(required) |The references of the key shares, such as `env:K1`: at least the threshold.
+|===
 
 == A course
 
@@ -167,7 +185,7 @@ Certificates and policies are given as their contents, and keys, shares and toke
 
 == On the lab
 
-Applied on 2026-12-25 to the library's lab (`lab/README.md`): OpenBao 2.7.1 on three Debian 12 virtual machines, initialized with five shares for throwaway PGP keys, and unsealed with three. `lab/run.sh verify` found every member unsealed, one active, and three Raft voters.
+Applied on 2026-12-25 to the library's lab (`lab/README.md`): OpenBao 2.7.4 on three Debian 12 virtual machines, initialized with five shares for throwaway PGP keys, and unsealed with three. `lab/run.sh verify` found every member unsealed, one active, and three Raft voters.
 
 [cols="1,3"]
 |===

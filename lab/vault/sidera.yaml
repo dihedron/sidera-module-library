@@ -2,6 +2,6 @@
 # command here, and the CA and the token exist only after "run.sh apply".
 plugins:
   vault:
-    address: https://10.245.0.11:8200 # node1; a standby forwards to the active member
+    address: https://10.245.0.21:8200 # bao1; a standby forwards to the active member
     ca: ../.state/pki/ca.crt
     token: env:BAO_TOKEN
