@@ -42,11 +42,16 @@ secrets() {
 	set +a
 }
 
-# module ARGS: sidera course apply ARGS from the library's root, with the
-# lab's key in an agent of its own (the root has no sidera.yaml to name it)
+# agent COMMAND...: COMMAND with the lab's key in an ssh-agent of its own
+# (the library's root has no sidera.yaml to name it)
+agent() {
+	# shellcheck disable=SC2016 # expanded by the inner sh
+	ssh-agent sh -c 'ssh-add -q "$0" && exec "$@"' "$state/id_ed25519" "$@"
+}
+
+# module ARGS: sidera course apply ARGS from the library's root
 module() {
-	(cd "$root" && ssh-agent sh -c 'ssh-add -q "$0" && exec "$@"' "$state/id_ed25519" \
-		"$SIDERA" course apply -o plain -f lab/.state/fleet.star "$@")
+	(cd "$root" && agent "$SIDERA" course apply -o plain -f lab/.state/fleet.star "$@")
 }
 
 # The key shares, decrypted by their "holders": the lab's own GnuPG home.
@@ -98,8 +103,7 @@ again)
 verify)
 	secrets
 	shares
-	(cd "$lab" && ssh-agent sh -c 'ssh-add -q "$0" && exec "$@"' "$state/id_ed25519" \
-		"$SIDERA" course apply -o plain -f .state/fleet.star -p postgres_password=env:PG_PASSWORD \
+	(cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p postgres_password=env:PG_PASSWORD \
 		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN -p bao_token=env:BAO_TOKEN verify.star)
 	;;
 down)
