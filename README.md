@@ -7,17 +7,35 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`cis/ubuntu-24.04`](cis/ubuntu-24.04) | CIS hardening of Ubuntu 24.04, level 1 or 2, and its score with OpenSCAP |
 | [`cis/rocky-9`](cis/rocky-9) | CIS hardening of Rocky Linux 9, level 1 or 2, and its score with OpenSCAP |
 | [`etcd`](etcd) | An etcd cluster, over mutual TLS |
-| [`iam`](iam) | `openldap` and `keycloak` together |
+| [`iam`](iam) | `openldap` and `keycloak` together, on one host each or as clusters: the people of the directory log in to a realm |
 | [`kafka`](kafka) | A Kafka cluster in KRaft mode, over mutual TLS |
-| [`keycloak`](keycloak) | Keycloak with its realms, over https |
+| [`keycloak`](keycloak) | Keycloak with its realms, over https, on one host or as a cluster |
 | [`openbao`](openbao) | An OpenBao cluster on Raft, over TLS: init with PGP-encrypted shares, unseal, policies, secrets engines and auth methods |
-| [`openldap`](openldap) | OpenLDAP with a tree of people, groups and service accounts, over TLS |
+| [`openldap`](openldap) | OpenLDAP with a tree of people, groups and service accounts, over TLS, on one host or replicated |
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 | [`platform`](platform) | What differs between the systems: loaded by the modules that install a service |
 
 ## Status
 
-0.8.0: needs sidera 0.13.0 or later, and 0.13.1 for OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.9.0: needs sidera 0.13.0 or later, and 0.13.1 for OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.9.0:
+
+- `openldap` runs on **two or three hosts that replicate to each other**. A directory on one host grows by naming more hosts.
+- `keycloak` runs as **a cluster** on a PostgreSQL database.
+- `iam` makes both, and the PostgreSQL cluster for Keycloak, and **connects them**: the people of the directory log in to the realm that `realm` names. A second run applies a new password or host.
+- `patroni` has `database()`, and a running cluster reads a new certificate or a new CIDR of `clients` at once.
+
+Before upgrading from 0.8.0, the parameters and settings that name hosts changed:
+
+| Before | Now |
+| --- | --- |
+| `openldap/main.star`, `keycloak/main.star`: `host` | `hosts` |
+| `iam/main.star`: `realm`, a file | `realm_export` |
+| `ldap_settings()`, `keycloak_settings()`: `cert`, `key` | `certs`, `keys`, by host name |
+| `directory(h, s)`, `keycloak(h, s)` | `directory(hosts, s)`, `keycloak(hosts, s)` |
+
+The first run restarts Keycloak on one host, which no longer opens the ports of a cluster, 7800 and 57800.
 
 New in 0.8.0:
 
@@ -86,11 +104,11 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/main.star
 From your own project:
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.8.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.9.0", "harden")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
 )
 ```
 

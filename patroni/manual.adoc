@@ -141,7 +141,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 `settings(ca, certs, keys, postgres_password, replicator_password, ...)`:: What a cluster needs: see the table above.
 `cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns the name of its leader. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key.
 `packages(h, p, s, key)`:: PostgreSQL and Patroni on the platform `p`.
-`member(s, hosts, h, p, endpoints)`:: The certificates, the units and the configuration of one member, on the platform `p`. `cluster()` calls it for each host.
+`member(s, hosts, h, p, endpoints)`:: The certificates, the units and the configuration of one member, on the platform `p`. `cluster()` calls it for each host, and has Patroni read again what changed, such as a new certificate or CIDR, without a restart.
 `debian(h, p, s, key)`, `redhat(h, p, s, key)`:: The packages of each family, from PGDG. `packages()` calls them.
 `key_url(p)`:: Where the key is that signs PGDG's packages for the platform `p`.
 `data_of(s, p)`:: The data directory of a member on the platform `p`.
@@ -152,6 +152,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 `trusted_key(h, path, key, want)`:: Writes a signing key, and fails unless its fingerprint is `want`.
 `sorting(pg_major)`:: The options of `initdb` for the order of text.
 `same_sorting(hosts, ps, s)`:: Fails when the hosts run different systems and an existing cluster has a database whose order of text depends on the system.
+`database(hosts, s, name, password)`:: Makes a database and the role of the same name, which owns it and logs in with `password`, a secret, in the running cluster of `hosts`. What is there stays; another password is set. The role connects from the members, and from the CIDRs of `clients`.
 `members(s, h)`:: The members as `patronictl list` gives them, run on `h`.
 `leader(s, h)`:: The leader's name. It fails when there is none.
 `ready(s, h, n)`:: The leader's name, once it runs and the n − 1 others stream as quorum standbys. It fails otherwise; `cluster()` retries it.
@@ -180,12 +181,12 @@ sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.8.0",
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.9.0",
      "cluster", "settings")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
 )
 
 def main(ctx):
@@ -245,5 +246,5 @@ On the mixed cluster, PostgreSQL reported the version of the collations `en_US.u
 * Patroni's REST API (8008) is plain HTTP. Keep it on a network of the members only.
 * A cluster cannot change its etcd later, but for the move off the one in the clear.
 * arm64 is supported, but the lab has only tested x86-64.
-* A new certificate, password or CIDR reaches a running member with its next restart, or with `systemctl reload patroni`. `max_connections`, `ttl`, `loop_wait` and `retry_timeout` count only when the cluster is made: later, change them with `patronictl edit-config`.
+* The passwords of `postgres` and `replicator` are set when the cluster is made: a later change of them does not reach PostgreSQL. `max_connections`, `ttl`, `loop_wait` and `retry_timeout` count only when the cluster is made: later, change them with `patronictl edit-config`.
 * FreeBSD is not supported: no port of Patroni was found.

@@ -127,14 +127,21 @@ def cluster(hosts, s):
     endpoints = s.etcd_endpoints or etcd(s.etcd_hosts or hosts, etcd_settings(
         ca = s.etcd_ca, certs = s.etcd_certs, keys = s.etcd_keys, version = s.etcd_version, name = s.scope,
         heartbeat = s.etcd_heartbeat, election = s.etcd_election))
-    join([spawn(member, s, hosts, h, ps[h.name], endpoints) for h in hosts])
+    changed = join([spawn(member, s, hosts, h, ps[h.name], endpoints) for h in hosts])
     if moving:
         take_new_etcd(s, hosts)
 
     first = hosts[0]
-    running(first, ps[first.name], "patroni")
+    started = running(first, ps[first.name], "patroni")
     retry(lambda: leader(s, first), attempts = 90, delay = "2s")
-    join([spawn(lambda h: running(h, ps[h.name], "patroni"), h) for h in hosts])
+
+    def up(h, changed):
+        # one that ran already reads its new configuration, such as clients
+        now = running(h, ps[h.name], "patroni")
+        if changed and not now and not (h.name == first.name and started):
+            service.reload(h, name = "patroni", _become = True)
+
+    join([spawn(up, h, changed[i]) for i, h in enumerate(hosts)])
     return retry(lambda: ready(s, first, len(hosts)), attempts = 80, delay = "3s")
 
 def key_url(p):
@@ -253,7 +260,8 @@ def packages(h, p, s, key):
     (debian if p.family == "debian" else redhat)(h, p, s, key)
 
 def member(s, hosts, h, p, endpoints):
-    """The certificates, the units and the configuration of one member."""
+    """The certificates, the units and the configuration of one member.
+    Returns whether the certificates or the configuration changed."""
     name, f = h.name, LAYOUTS[p.family]
     # a cluster made before stays on disk, never started. The unit patroni is
     # the module's own, which takes the place of the package's (below)
@@ -263,16 +271,16 @@ def member(s, hosts, h, p, endpoints):
     for d in ["/etc/patroni", TLS]:
         file.directory(h, path = d, _become = True)
     file.directory(h, path = f.data % s.pg_major, _become = "postgres")
-    file.content(h, path = TLS + "/ca.crt", data = s.ca, mode = "0644", _become = True)
-    file.content(h, path = TLS + "/server.crt", data = s.certs[name], mode = "0644", owner = "postgres", group = "postgres", _become = True)
-    file.content(h, path = TLS + "/server.key", secret_data = s.keys[name], mode = "0600", owner = "postgres", group = "postgres", _become = True)
-    file.content(h, path = TLS + "/etcd-ca.crt", data = s.etcd_ca, mode = "0644", _become = True)
-    file.content(h, path = TLS + "/etcd.crt", data = s.etcd_certs[name], mode = "0644", owner = "postgres", group = "postgres", _become = True)
-    file.content(h, path = TLS + "/etcd.key", secret_data = s.etcd_keys[name], mode = "0600", owner = "postgres", group = "postgres", _become = True)
-
     file.content(h, path = "/etc/systemd/system/patroni.service", mode = "0644", _become = True,
         data = template.render(local.read(src = "patroni/templates/patroni.service").out.content, scope = s.scope))
-    file.content(h, path = "/etc/patroni/%s.yml" % s.scope, mode = "0600", owner = "postgres", group = "postgres", _become = True,
+    files = []
+    files.append(file.content(h, path = TLS + "/ca.crt", data = s.ca, mode = "0644", _become = True))
+    files.append(file.content(h, path = TLS + "/server.crt", data = s.certs[name], mode = "0644", owner = "postgres", group = "postgres", _become = True))
+    files.append(file.content(h, path = TLS + "/server.key", secret_data = s.keys[name], mode = "0600", owner = "postgres", group = "postgres", _become = True))
+    files.append(file.content(h, path = TLS + "/etcd-ca.crt", data = s.etcd_ca, mode = "0644", _become = True))
+    files.append(file.content(h, path = TLS + "/etcd.crt", data = s.etcd_certs[name], mode = "0644", owner = "postgres", group = "postgres", _become = True))
+    files.append(file.content(h, path = TLS + "/etcd.key", secret_data = s.etcd_keys[name], mode = "0600", owner = "postgres", group = "postgres", _become = True))
+    files.append(file.content(h, path = "/etc/patroni/%s.yml" % s.scope, mode = "0600", owner = "postgres", group = "postgres", _become = True,
         secret_data = template.render(local.read(src = "patroni/templates/patroni.yml").out.content,
             scope = s.scope, name = name, ip = h.address, sorting = sorting(s.pg_major),
             bin = f.bin % s.pg_major, data = f.data % s.pg_major,
@@ -280,7 +288,17 @@ def member(s, hosts, h, p, endpoints):
             peers = [m.address for m in hosts], clients = s.clients, max_connections = s.max_connections,
             ttl = s.ttl, loop_wait = s.loop_wait, retry_timeout = s.retry_timeout,
             priority = s.priorities.get(name, 1),
-            postgres = s.postgres_password, replicator = s.replicator_password))
+            postgres = s.postgres_password, replicator = s.replicator_password)))
+    return any([f.changed for f in files])
+
+def database(hosts, s, name, password):
+    """A database, and the role of the same name that owns it and logs in with
+    password, a secret; both are made if they are missing, and the password is
+    set if it is another. hosts: the members of a running cluster."""
+    if not name.replace("_", "").isalnum():
+        fail("patroni: database %r: want letters, digits and _" % name)
+    at = [h for h in hosts if h.name == leader(s, hosts[0])][0]
+    cmd.ensure(at, src = "patroni/scripts/database.sh", args = [name, at.address], secret_env = {"PW": password}, _become = "postgres")
 
 def members(s, h):
     """The members as patronictl lists them."""

@@ -1,0 +1,13 @@
+{
+  "realm": "people",
+  "enabled": true,
+  "clients": [
+    {
+      "clientId": "lab",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false
+    }
+  ]
+}
