@@ -13,7 +13,9 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.4.0: every module of a service runs on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts, and all but `patroni` on Alpine; a cluster can mix them. Needs sidera 0.8 or later.
+0.4.1: needs sidera 0.10.3 or later. It drops the library's own way around a fault of `daemon_reload`, which sidera 0.10.3 fixes: with an earlier sidera, a service that takes the place of a package's one, as when OpenBao is upgraded from 0.2.0, may go on running the package's.
+
+Since 0.4.0, every module of a service runs on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts, and all but `patroni` on Alpine; a cluster can mix them.
 
 New in 0.4.0:
 
@@ -48,7 +50,7 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/site.star
 From your own project, once sidera has modules from Git (sidera 0.6):
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.4.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.4.1", "harden")
 ```
 
 `sidera module lock` pins the library to a commit and a hash of its files, and every run checks them: nothing changes under you until you run `sidera module lock --update`.

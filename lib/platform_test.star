@@ -58,18 +58,14 @@ def test_daemon_refuses_what_an_init_expands(ctx):
 
 def test_running(ctx):
     hosts, ps = of("ubuntu", "alpine")
-    mock.op("cmd.ensure")
     mock.op("service.service")
     mock.op("service.restart")
     assert.eq(running(hosts[0], ps["ubuntu"], "demo"), False)
     running(hosts[1], ps["alpine"], "demo", restart = True)
     assert.eq([c.args["daemon_reload"] for c in mock.calls("service.service") if c.args["enabled"]], [True, False])
     assert.eq([c.host for c in mock.calls("service.restart")], ["alpine"])
-    # systemd must run the module's unit, not one of a package that it hides
-    assert.eq([(c.host, c.args["src"], c.args["args"]) for c in mock.calls("cmd.ensure")], [("ubuntu", "lib/scripts/reload.sh", ["demo"])])
 
 def test_running_does_not_restart_what_it_started(ctx):
     hosts, ps = of("ubuntu")
-    mock.op("cmd.ensure")
     mock.op("service.service", changed = True)
     assert.true(running(hosts[0], ps["ubuntu"], "demo", restart = True), "it says that it started it")

@@ -26,7 +26,7 @@ Keep the hosts in the same order: it gives them their node ids.
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.4.0", "cluster", "settings", "topic")
+load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.4.1", "cluster", "settings", "topic")
 
 def main(ctx):
     hosts = [h for h in ctx.fleet.select("group:kafka")]
