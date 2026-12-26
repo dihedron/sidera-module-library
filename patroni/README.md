@@ -1,9 +1,10 @@
 # Patroni cluster
 
-PostgreSQL from [PGDG](https://www.postgresql.org/download/linux/), managed by [Patroni](https://patroni.readthedocs.io), with an [etcd](https://etcd.io) member on each host, over TLS. For Debian and Ubuntu hosts; three or five members. Taken from the state store of veho's lab.
+PostgreSQL from [PGDG](https://www.postgresql.org/download/linux/), managed by [Patroni](https://patroni.readthedocs.io), with an [etcd](https://etcd.io) member on each host, over TLS. For Debian, Ubuntu, Rocky Linux and AlmaLinux hosts, in any mix; three or five members. Not for Alpine, which PGDG has no packages for. Taken from the state store of veho's lab.
 
 - PGDG's signing key is trusted only when its fingerprint is the pinned one, and etcd comes from its release, checked against the published `SHA256SUMS`.
 - The first host bootstraps the cluster and the others join it. Replication is synchronous in quorum mode with one synchronous standby, `pg_rewind` is on, and clients connect with TLS 1.3 and SCRAM.
+- Text sorts the same on every system: databases use PostgreSQL's builtin `C.UTF-8` order (the locale `C` before version 17), so a replica on another distribution can trust its indexes.
 - `pg_hba` admits the members, and the CIDRs of `clients`.
 
 ## Running it
@@ -36,7 +37,7 @@ def main(ctx):
 
 ## Tests
 
-`sidera course test patroni` covers the hash of etcd's release, the pinned PGDG key, the units (rendered from the real templates) and the order of the start, and the cluster's readiness. `patroni.yml` holds the passwords, so it is rendered only when a run reveals them, never in a test. Applied to the library's lab on 2026-12-25 (three Debian 12 machines): 98 s, then 3.1 s with no change; see the manual.
+`sidera course test patroni` covers the hash of etcd's release, the pinned PGDG keys, a mixed cluster, the refusals, the units (rendered from the real templates) and the order of the start, and the cluster's readiness. `patroni.yml` holds the passwords, so it is rendered only when a run reveals them, never in a test. Applied to the library's lab on 2026-12-26: a cluster of Ubuntu 24.04, Debian 12 and Rocky Linux 9, and one of three Rocky Linux 9 hosts, with SELinux enforcing. Both failed over, came back after the restart of every host, sorted text alike on every member, and did not change when applied again; see the manual.
 
 ## Manual
 

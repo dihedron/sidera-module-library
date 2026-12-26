@@ -4,10 +4,10 @@ LXD virtual machines that `iam`, `openbao` and `patroni` are applied to for real
 
 | Machine | System | Address | Runs |
 | --- | --- | --- | --- |
-| `db1`, `db2`, `db3` | Debian 12 | 10.245.0.11 to .13 | the Patroni cluster |
+| `db1`, `db2`, `db3` | Ubuntu 24.04, Debian 12, Rocky Linux 9 | 10.245.0.11 to .13 | a Patroni cluster on three systems |
 | `iam1` to `iam4` | Ubuntu 24.04, Rocky Linux 9, Alpine 3.23, Debian 12 | 10.245.0.14 to .17 | OpenLDAP on each, and Keycloak on all but Debian 12 (it lacks Java 21), with the people of another host's OpenLDAP |
 | `bao1` to `bao5` | Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12 | 10.245.0.21 to .25 | an OpenBao cluster on five systems |
-| `el1`, `el2`, `el3` | Rocky Linux 9 | 10.245.0.31 to .33 | an OpenBao cluster on Rocky Linux |
+| `el1`, `el2`, `el3` | Rocky Linux 9 | 10.245.0.31 to .33 | a Patroni cluster and an OpenBao cluster on Rocky Linux |
 
 `LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="bao el"` is OpenBao only; the groups are `db`, `iam`, `bao` and `el`. Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
 
@@ -20,7 +20,7 @@ SIDERA=sidera lab/run.sh up       # the machines, .state/fleet.star with their h
 SIDERA=sidera lab/run.sh apply    # patroni, openbao (init, then open with three shares), iam
 SIDERA=sidera lab/run.sh verify   # each service answers, over TLS, and a KV secret reads back through vault:
 SIDERA=sidera lab/run.sh again    # apply again: it fails if any operation changes something
-SIDERA=sidera lab/run.sh failover # each OpenBao cluster loses its active member, then every host restarts
+SIDERA=sidera lab/run.sh failover # each cluster of Patroni and OpenBao loses its leader, then every host restarts
 SIDERA=sidera lab/run.sh down     # destroy the lab and .state
 ```
 

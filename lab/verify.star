@@ -1,5 +1,6 @@
 """Checks the services that run.sh applied, from the hosts, with queries only:
-Patroni's leader and two streaming standbys, and a login over TLS; OpenBao
+Patroni's leader and two streaming standbys, a login over TLS, and the same order
+of text on every member; OpenBao
 unsealed, with one active member and three Raft peers; an LDAP bind over
 ldaps://; Keycloak's issuer and an admin token over https."""
 
@@ -11,7 +12,7 @@ TOOLS = tools(optional = ["bao", "curl", "dmesg", "grep", "ldapadd", "ldapsearch
 
 PARAMS = params(
     domain = param.string(default = "example.org"),
-    hosts = param.string(default = "group:bao", doc = "the OpenBao cluster to check"),
+    hosts = param.string(default = "group:bao", doc = "the OpenBao or Patroni cluster to check"),
     postgres_password = param.string(default = "", doc = "the reference of the secret, such as env:NAME"),
     ldap_admin_password = param.string(default = "", doc = "the reference of the secret, such as env:NAME"),
     keycloak_admin_password = param.string(default = "", doc = "the reference of the secret, such as env:NAME"),
@@ -21,7 +22,7 @@ PARAMS = params(
 
 # an entry for each service: run.sh runs those of the groups it built
 def patroni_only(ctx):
-    return patroni([h for h in ctx.fleet.select("group:db")], ctx.params)
+    return patroni([h for h in ctx.fleet.select(ctx.params.hosts)], ctx.params)
 
 def openbao_only(ctx):
     # Raft makes a new member a voter once it has been stable for a while
@@ -45,7 +46,27 @@ def patroni(hosts, p):
     other = [h for h in hosts if h.name != leader[0]][0]
     tls = cmd.sh(other, script = 'psql "host=$1 user=postgres dbname=postgres sslmode=verify-full sslrootcert=/etc/patroni/tls/ca.crt" -Atc "select version, cipher from pg_stat_ssl where pid = pg_backend_pid()"',
                     args = [address], secret_env = {"PGPASSWORD": secret(p.postgres_password)}, _become = "postgres").out.stdout.strip()
-    return {"leader": leader[0], "streaming": streaming, "tls": tls}
+    # the texts sort alike on every member, by the index and without it, and no
+    # index is out of order: the leader makes the table
+    lead = [h for h in hosts if h.name == leader[0]][0]
+    want = cmd.sh(lead, src = "sorting.sh", args = ["make"], _become = "postgres").out.stdout.split("\n")
+    if want[0] != want[1] or want[2] != "t" or want[3] != "b C.UTF-8":
+        fail("patroni: %s: sorting: %s" % (lead.name, want))
+    for h in others(hosts, lead):
+        retry(lambda: sorted_as(h, want), attempts = 10, delay = "1s")
+    for h in hosts:
+        denied = cmd.query(h, script = """dmesg | awk '/avc: +denied/ && /etcd|postgres|patroni|python/'""", _become = True).out.stdout
+        if denied:
+            fail("%s: SELinux denied: %s" % (h.name, denied))
+    return {"leader": leader[0], "streaming": streaming, "tls": tls, "sorting": want[0]}
+
+def others(hosts, h):
+    return [o for o in hosts if o.name != h.name]
+
+def sorted_as(h, want):
+    got = cmd.query(h, src = "sorting.sh", _become = "postgres").out.stdout.split("\n")
+    if got != want:
+        fail("patroni: %s sorts otherwise: %s, not %s" % (h.name, got, want))
 
 def openbao(hosts, p):
     active = []

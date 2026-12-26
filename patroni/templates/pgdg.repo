@@ -1,0 +1,16 @@
+# Managed by sidera (sidera-module-library). Every package is checked against
+# the key. The metadata is not, as in the system's own repositories: dnf would
+# ask to import the key for it again whenever its cache is empty.
+[pgdg-common]
+name=PostgreSQL common packages
+baseurl=https://download.postgresql.org/pub/repos/yum/common/redhat/rhel-{{.release}}-$basearch
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=file://{{.key}}
+
+[pgdg{{.pg_major}}]
+name=PostgreSQL {{.pg_major}}
+baseurl=https://download.postgresql.org/pub/repos/yum/{{.pg_major}}/redhat/rhel-{{.release}}-$basearch
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=file://{{.key}}

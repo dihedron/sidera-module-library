@@ -7,13 +7,14 @@
 #   lab/run.sh verify   verify.star: every service answers, over TLS; and
 #                       vault/verify.star: a secret read back through vault:
 #   lab/run.sh again    apply again: no operation may change anything
-#   lab/run.sh failover openbao/drill.star: each OpenBao cluster loses its active
-#                       member and takes it back, then every host restarts
+#   lab/run.sh failover the drills of openbao and patroni: each cluster loses its
+#                       leader and takes it back, then every host restarts;
+#                       apply unseals openbao after it
 #   lab/run.sh down     destroy the lab and .state
 #
 # LAB_GROUPS names the groups of machines to build and to test, separated by
-# spaces: db (Patroni), iam, bao (OpenBao, one host of each system) and el
-# (OpenBao on Rocky Linux). Default: all of them.
+# spaces: db (Patroni on three systems), iam, bao (OpenBao, one host of each
+# system) and el (Patroni and OpenBao on Rocky Linux). Default: all of them.
 #
 # SIDERA names the sidera to use (default: sidera on the PATH). The courses of
 # the modules run from the library's root, as a project would; the lab's own
@@ -91,6 +92,14 @@ openbao() {
 	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/site.star:open
 }
 
+# patroni CLUSTER ARGS: the cluster on the hosts of the group CLUSTER
+patroni() {
+	c=$1
+	shift
+	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p postgres_password=env:PG_PASSWORD \
+		-p replicator_password=env:REPL_PASSWORD patroni/site.star
+}
+
 # iam LDAP KEYCLOAK ARGS: OpenLDAP on the host LDAP, and Keycloak on KEYCLOAK,
 # if any, with the realm people, whose people are those of LDAP.
 iam() {
@@ -109,8 +118,8 @@ iam() {
 }
 
 apply() {
-	! has db || module "$@" -p hosts=group:db -p tls=lab/.state/pki -p postgres_password=env:PG_PASSWORD \
-		-p replicator_password=env:REPL_PASSWORD patroni/site.star
+	! has db || patroni db "$@"
+	! has el || patroni el "$@"
 	! has bao || openbao bao "$@"
 	! has el || openbao el "$@"
 	# each Keycloak reads the people of the OpenLDAP of another system
@@ -160,18 +169,24 @@ verify)
 		(cd "$lab/vault" && agent "$SIDERA" course apply -o plain -f ../.state/fleet.star -p bao_token=env:BAO_TOKEN \
 			-p value=env:KV_VALUE verify.star)
 	}
-	! has db || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star \
-		-p postgres_password=env:PG_PASSWORD verify.star:patroni_only)
+	for c in db el; do
+		! has "$c" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" \
+			-p postgres_password=env:PG_PASSWORD verify.star:patroni_only)
+	done
 	! has iam || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star \
 		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN \
 		-p alice_password=env:ALICE verify.star:iam_only)
 	;;
 failover)
+	# openbao first: the restarts of the others seal it again
 	for c in bao el; do
 		! has "$c" || {
 			shares "$c"
 			module -p "hosts=group:$c" -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/drill.star
 		}
+	done
+	for c in db el; do
+		! has "$c" || module -p "hosts=group:$c" patroni/drill.star
 	done
 	;;
 down)
@@ -179,7 +194,7 @@ down)
 	rm -rf "$state"
 	;;
 *)
-	sed -n '2,24s/^# \{0,1\}//p' "$0"
+	sed -n '2,22s/^# \{0,1\}//p' "$0"
 	exit 2
 	;;
 esac
