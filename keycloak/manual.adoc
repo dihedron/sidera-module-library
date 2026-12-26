@@ -149,7 +149,7 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 
 == On the lab
 
-LABNOTE_KC
+Applied on 2026-12-26 to the library's lab (`lab/README.md`), through the `iam` module: Keycloak 26.8.4 on Ubuntu 24.04, Rocky Linux 9 and Alpine 3.23. Each reads its people from the OpenLDAP of another system, over `ldaps://`, and a person of that directory logged in. A second run changed nothing.
 
 == Limits
 

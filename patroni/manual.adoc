@@ -225,7 +225,7 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 Applied on 2026-12-26 to the library's lab (`lab/README.md`), with PostgreSQL 17.12, Patroni 5.0.0 and etcd 3.6.5, and SELinux enforcing on Rocky Linux, with no denial for these services:
 
 * one cluster of Ubuntu 24.04, Debian 12 and Rocky Linux 9;
-* one of three Rocky Linux 9 hosts.
+* one of three Rocky Linux 9 hosts, with version 0.4.0 of the library, whose etcd was in the clear.
 
 On both:
 
@@ -233,6 +233,10 @@ On both:
 * a table of 5000 accented and mixed-case texts gives the same rows in the same order on every member, by its index and without it, and `amcheck` finds no index out of order;
 * the leader is stopped and another one takes over, the first one rejoins, and the cluster is whole again after the restart of each host;
 * a second run changes nothing.
+
+On the mixed cluster, etcd's leader was stopped too: PostgreSQL's leader stayed.
+
+A cluster made by version 0.6.0 was moved to the etcd over TLS while a client wrote ten rows a second: none of 519 writes failed or was lost, PostgreSQL did not restart, and the longest time between two writes was 2.8 s. In a second move, failover was paused and etcd stopped by hand, as a run that breaks off would leave them; 45 s later, PostgreSQL still answered on every member, and the course finished the move.
 
 On the mixed cluster, PostgreSQL reported the version of the collations `en_US.utf8` and `en-x-icu` as different on the standbys of the other systems. This is why the module does not use them.
 

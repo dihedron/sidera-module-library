@@ -142,7 +142,7 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 
 == On the lab
 
-LABNOTE_LDAP
+Applied on 2026-12-26 to the library's lab (`lab/README.md`): Ubuntu 24.04, Rocky Linux 9 and Alpine 3.23 through the `iam` module, and Debian 12 by its own course. A person was added to each and logged in over `ldaps://`, and a second run changed nothing. SELinux was enforcing on Rocky Linux, with slapd in its own domain, and AppArmor's profile confined slapd on Ubuntu; neither denied anything it needs.
 
 == Limits
 

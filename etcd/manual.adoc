@@ -141,7 +141,12 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 
 == On the lab
 
-LABNOTE_ETCD
+Applied on 2026-12-26 to the library's lab (`lab/README.md`), with etcd 3.6.5: a cluster of five hosts, on Rocky Linux 9, AlmaLinux 9, Ubuntu 24.04, Debian 12 and Alpine 3.23, by its own course, and one of three under Patroni. SELinux was enforcing on Rocky Linux and AlmaLinux, with no denial for etcd.
+
+* Every member answers with a certificate, and neither without one nor in the clear.
+* The leader is stopped, another one takes over while the others answer, and the first comes back.
+* The service starts by itself after the restart of every host.
+* A second run changes nothing.
 
 == Limits
 
