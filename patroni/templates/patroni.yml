@@ -27,12 +27,13 @@ bootstrap:
   initdb:
     - encoding: UTF8
     - data-checksums
-postgresql:
+{{range .sorting}}    - {{.}}
+{{end}}postgresql:
   listen: 0.0.0.0:5432
   connect_address: {{.ip}}:5432
   use_unix_socket: true
-  data_dir: /var/lib/postgresql/{{.pg_major}}/{{.scope}}
-  bin_dir: /usr/lib/postgresql/{{.pg_major}}/bin
+  data_dir: {{.data}}/{{.scope}}
+  bin_dir: {{.bin}}
   authentication:
     superuser:
       username: postgres

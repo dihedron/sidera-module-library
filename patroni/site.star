@@ -18,7 +18,8 @@ PARAMS = params(
     pg_major = param.string(default = "17", doc = "PostgreSQL's major version"),
     patroni_version = param.string(default = "", doc = "Patroni's version; empty for PGDG's latest"),
     etcd_version = param.string(default = "3.6.5", doc = "etcd's version"),
-    pgdg_fingerprint = param.string(default = PGDG_FINGERPRINT, doc = "fingerprint of PGDG's signing key"),
+    pgdg_fingerprint = param.string(default = PGDG_FINGERPRINT, doc = "fingerprint of the signing key of PGDG's apt repository"),
+    pgdg_yum_fingerprint = param.string(default = "", doc = "fingerprint of the signing key of PGDG's yum repositories; empty: the pinned one"),
     clients = param.list(of = "string", default = [], doc = "CIDRs that may connect, besides the members"),
 )
 
@@ -33,5 +34,6 @@ def main(ctx):
         postgres_password = p.postgres_password,
         replicator_password = p.replicator_password,
         scope = p.scope, pg_major = p.pg_major, patroni_version = p.patroni_version,
-        etcd_version = p.etcd_version, pgdg_fingerprint = p.pgdg_fingerprint, clients = p.clients,
+        etcd_version = p.etcd_version, pgdg_fingerprint = p.pgdg_fingerprint,
+        pgdg_yum_fingerprint = p.pgdg_yum_fingerprint, clients = p.clients,
     ))

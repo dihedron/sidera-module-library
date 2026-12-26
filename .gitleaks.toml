@@ -1,11 +1,13 @@
 # Gitleaks: the default rules, and the git-ignored run records that
 # "make secrets" still sees in the working tree, and the lab's keys and
-# passwords (lab/.state, git-ignored, removed by lab/run.sh down).
+# passwords (lab/.state, git-ignored, removed by lab/run.sh down); and the fingerprint of PGDG's public signing key for arm64,
+# which looks like a secret.
 title = "sidera-module-library"
 
 [extend]
 useDefault = true
 
 [allowlist]
-description = "git-ignored run records, and the lab's throwaway keys"
+description = "git-ignored run records, and the lab's throwaway keys; and a public fingerprint"
 paths = ['''(^|/)\.sidera/''', '''(^|/)lab/\.state/''']
+regexes = ['''^B031F89FC983E98262906B6E177B343BB9738825$''']

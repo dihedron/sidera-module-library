@@ -18,7 +18,7 @@ sidera's own manual covers the engine: courses, the fleet, parameters, secrets a
 
 == What it does
 
-The module installs a PostgreSQL cluster on three or five hosts. PostgreSQL comes from PGDG, the PostgreSQL project's own archive. Patroni manages it, and an etcd member on each host holds the cluster's state.
+The module installs a PostgreSQL cluster on three or five hosts. The hosts may run different systems, in any mix. PostgreSQL comes from PGDG, the PostgreSQL project's own archive. Patroni manages it, and an etcd member on each host holds the cluster's state.
 
 * PGDG's signing key is trusted only when its fingerprint is the pinned one. etcd comes from its release archive, checked against the published `SHA256SUMS`.
 * etcd starts first, on every member. Then Patroni starts on the first host, which bootstraps the cluster, and then on the others, which join it.
@@ -29,10 +29,21 @@ The module installs a PostgreSQL cluster on three or five hosts. PostgreSQL come
 
 The course returns the name of the leader, once every other member streams from it.
 
+=== The order of text
+
+A replica copies the files of the leader byte for byte, indexes included. With a locale such as `en_US.UTF-8`, the order of text comes from the C library of each host, and C libraries disagree. A replica on another system would search its indexes in the wrong order: wrong answers and broken unique constraints, with no error.
+
+* The module makes every cluster, mixed or not, with an order that no C library decides: PostgreSQL's builtin provider with `C.UTF-8` from version 17, and the locale `C` before.
+* This order is that of the code points: `Z` comes before `a`, and `é` after `z`. To sort for people, name a collation in the query, such as `ORDER BY name COLLATE "it-x-icu"`.
+* Do not make an index, a constraint or a database with a collation of ICU or of the C library, unless every host runs the same system and version.
+* A cluster made earlier keeps its order. When the hosts run different systems, the module asks each running member for the databases whose order comes from the system. If there is one, it stops before it changes anything.
+
 == What it needs
 
-Hosts:: Three or five Debian or Ubuntu hosts, on x86-64: etcd's release archive is the `linux-amd64` one. Any other number of hosts is refused before anything changes.
-Network:: The members reach each other on 2379 and 2380 (etcd), 5432 (PostgreSQL) and 8008 (Patroni's REST API). They reach `apt.postgresql.org` and `github.com`, for the packages and etcd's release.
+Hosts:: Three or five hosts, each on Debian, Ubuntu or a RHEL-like system (Rocky Linux, AlmaLinux), on x86-64 or arm64. Any other number of hosts, or another system, is refused before anything changes.
+Not Alpine:: PGDG has no packages for Alpine, whose C library is musl.
+SELinux:: The module works with SELinux enforcing, whose mode it never changes.
+Network:: The members reach each other on 2379 and 2380 (etcd), 5432 (PostgreSQL) and 8008 (Patroni's REST API). They reach `apt.postgresql.org` or `download.postgresql.org`, and `github.com`, for the packages and etcd's release.
 TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`.
 Secrets:: The passwords of the superuser `postgres` and of the replication user. They go into `patroni.yml` on the hosts and never into the logbook.
 
@@ -43,7 +54,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 [cols="2,3,2,3,2",options="header"]
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
-| `cluster.star` | `gpg` | - | `postgresql-common`, `postgresql-*`, `patroni`, `python3-psycopg2` | `etcd`, `etcdctl`, `patronictl`
+| `cluster.star` | `gpg` | `psql` | `postgresql*`, `patroni`, `patroni-etcd`, `python3-psycopg2`, `tar` | `etcd`, `etcdctl`, `patronictl`, `tar`
 |===
 
 == Settings
@@ -62,13 +73,18 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`replicator_password` |(required) |The password of the replication user, a secret reference.
 |`scope` |`pg` |The name of the cluster.
 |`pg_major` |`17` |PostgreSQL's major version.
-|`patroni_version` |(empty) |Patroni's version; empty takes PGDG's latest.
+|`patroni_version` |(empty) |Patroni's version, as the package manager names it; empty takes PGDG's latest. Leave it empty on a mixed cluster: apt and yum name versions differently.
 |`etcd_version` |`3.6.5` |etcd's version.
-|`pgdg_fingerprint` |(PGDG's) |The fingerprint of PGDG's signing key.
+|`pgdg_fingerprint` |(PGDG's) |The fingerprint of the key that signs PGDG's apt repository.
+|`pgdg_yum_fingerprint` |(empty) |The fingerprint of the key that signs PGDG's yum repositories; empty takes the pinned one of the host's processor.
 |`clients` |`[]` |CIDRs that may connect to the databases, besides the members, such as `203.0.113.0/24`.
 |===
 
-The default fingerprint is PGDG's: `B97B0AFC AA1A47F0 44F244A0 7FCC7D46 ACCC4CF8`, without the spaces.
+The fingerprints pinned in the module are, without the spaces:
+
+* apt: `B97B0AFC AA1A47F0 44F244A0 7FCC7D46 ACCC4CF8`
+* yum, x86-64: `D4BF08AE 67A0B4C7 A1DBCCD2 40BCA2B4 08B40D20`
+* yum, arm64: `B031F89F C983E982 62906B6E 177B343B B9738825`
 
 === The fields of `settings()`
 
@@ -88,6 +104,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 |`patroni_version` |`""` |As the parameter.
 |`etcd_version` |`3.6.5` |As the parameter.
 |`pgdg_fingerprint` |`PGDG_FINGERPRINT` |As the parameter.
+|`pgdg_yum_fingerprint` |`""` |As the parameter.
 |`clients` |`[]` |As the parameter.
 |`priorities` |`{}` |By host name, Patroni's `failover_priority`. The default is 1; 0 never becomes the leader.
 |`max_connections` |`200` |PostgreSQL's `max_connections`.
@@ -104,13 +121,22 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 
 `settings(ca, certs, keys, postgres_password, replicator_password, ...)`:: What a cluster needs: see the table above.
 `cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns the name of its leader. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key.
-`member(s, hosts, h, key, etcd)`:: The packages, etcd, the certificates, the units and the configuration of one member. `cluster()` calls it for each host.
+`member(s, hosts, h, p, etcd)`:: The packages, etcd, the certificates, the units and the configuration of one member, on the platform `p`. `cluster()` calls it for each host.
+`debian(h, p, s, key)`, `redhat(h, p, s, key)`:: The packages of each family, from PGDG. `member()` calls them.
+`trusted_key(h, path, key, want)`:: Writes a signing key, and fails unless its fingerprint is `want`.
+`sorting(pg_major)`:: The options of `initdb` for the order of text.
+`same_sorting(hosts, ps, s)`:: Fails when the hosts run different systems and an existing cluster has a database whose order of text depends on the system.
 `sha256_of(sums, file)`:: The hash of `file` in a `SHA256SUMS` listing. It fails when the file is not listed.
 `etcdctl(hosts, h, args)`:: Runs `etcdctl` on `h`, with the members' etcd on port 2379 as its endpoints.
 `members(s, h)`:: The members as `patronictl list` gives them, run on `h`.
 `leader(s, h)`:: The leader's name. It fails when there is none.
 `ready(s, h, n)`:: The leader's name, once it runs and the n − 1 others stream as quorum standbys. It fails otherwise; `cluster()` retries it.
 `main(ctx)`:: The course of `site.star`: it reads the certificates from `tls` and calls `cluster()`.
+
+`patroni/drill.star` is a drill on a running cluster, for a test cluster or a maintenance window. It takes `hosts` and `scope`.
+
+`drill(hosts, s)`:: Stops the leader, waits for another one and takes the first back, then restarts every host in turn. `s` holds the cluster's `scope`. It returns the leaders, before and after.
+`another(s, h, first)`:: The leader's name, once it is not `first`.
 
 == A course
 
@@ -152,7 +178,10 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 `sidera course test patroni` runs `patroni/cluster_test.star` against mocked operations, with no host. It covers:
 
 * the hash of etcd's release, read from its `SHA256SUMS`;
-* the pinned PGDG key, and the refusal of another one;
+* the pinned PGDG keys, and the refusal of another one;
+* a mixed cluster, with the packages, the paths and the processor of each host;
+* the refusal of Alpine, and of a mixed cluster whose databases sort as their system does, with nothing changed;
+* the drill;
 * the units, rendered from the real templates, and the order of the start;
 * the refusal of a fleet that is not a cluster;
 * no cluster of the package: `create_main_cluster = false` before the server package, and the `postgresql` unit stopped;
@@ -163,17 +192,23 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 
 == On the lab
 
-Applied on 2026-12-25 to the library's lab (`lab/README.md`): three Debian 12 virtual machines, with PostgreSQL 17 and etcd 3.6.5. `lab/run.sh verify` found the leader and two standbys streaming, and logged in to the leader from another member over TLS 1.3, checking its certificate.
+Applied on 2026-12-26 to the library's lab (`lab/README.md`), with PostgreSQL 17.12, Patroni 5.0.0 and etcd 3.6.5, and SELinux enforcing on Rocky Linux, with no denial for these services:
 
-[cols="1,3"]
-|===
-|First run |98 s
-|Second run |3.1 s, nothing changed
-|===
+* one cluster of Ubuntu 24.04, Debian 12 and Rocky Linux 9;
+* one of three Rocky Linux 9 hosts.
 
-The lab found two faults, fixed since: the server package's own cluster held port 5432, and every run stopped Patroni on every member.
+On both:
+
+* the leader and two standbys stream, and a login to the leader from another member uses TLS 1.3 and checks its certificate;
+* a table of 5000 accented and mixed-case texts gives the same rows in the same order on every member, by its index and without it, and `amcheck` finds no index out of order;
+* the leader is stopped and another one takes over, the first one rejoins, and the cluster is whole again after the restart of each host;
+* a second run changes nothing.
+
+On the mixed cluster, PostgreSQL reported the version of the collations `en_US.utf8` and `en-x-icu` as different on the standbys of the other systems. This is why the module does not use them.
 
 == Limits
 
 * etcd's peer and client traffic (2379 and 2380) and Patroni's REST API (8008) are plain HTTP. Keep them on a network of the members only.
-* x86-64 only, as etcd's archive is.
+* arm64 is supported, but the lab has only tested x86-64.
+* A new certificate, password or CIDR reaches a running member with its next restart, or with `systemctl reload patroni`. `max_connections`, `ttl`, `loop_wait` and `retry_timeout` count only when the cluster is made: later, change them with `patronictl edit-config`.
+* FreeBSD is not supported: no port of Patroni was found.

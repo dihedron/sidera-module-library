@@ -8,7 +8,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`cis/rocky-9`](cis/rocky-9) | CIS hardening of Rocky Linux 9, level 1 or 2, and its score with OpenSCAP |
 | [`iam`](iam) | OpenLDAP with a tree of people, groups and service accounts, and Keycloak with its realms, over TLS |
 | [`openbao`](openbao) | An OpenBao cluster on Raft, over TLS: init with PGP-encrypted shares, unseal, policies, secrets engines and auth methods |
-| [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG and etcd, over TLS |
+| [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG and etcd, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 
 Coming: a Kafka cluster.
 

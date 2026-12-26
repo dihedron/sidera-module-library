@@ -3,11 +3,18 @@
 sidera course test patroni
 """
 
-load("//patroni/cluster.star", "PGDG_FINGERPRINT", "cluster", "ready", "settings", "sha256_of")
+load("//patroni/cluster.star", "PGDG_FINGERPRINT", "PGDG_YUM_KEYS", "cluster", "ready", "settings", "sha256_of", "sorting")
 
 SUMS = """aaaa  etcd-v3.6.5-darwin-arm64.zip
 %s  etcd-v3.6.5-linux-amd64.tar.gz
-""" % ("f" * 64)
+%s  etcd-v3.6.5-linux-arm64.tar.gz
+""" % ("f" * 64, "e" * 64)
+
+def system(family, id, version, arch = "x86_64"):
+    return {"returns": {"os": {"family": family, "id": id, "version": version, "name": id + " " + version, "kernel": "Linux", "release": "6", "arch": arch, "hostname": "h"}}}
+
+UBUNTU = system("debian", "ubuntu", "24.04")
+MIXED = {"db1": UBUNTU, "db2": system("debian", "debian", "12"), "db3": system("redhat", "rocky", "9.7", arch = "aarch64")}
 
 def members_json(states):
     return json.encode([{"Member": n, "Role": r, "State": st} for n, r, st in states])
@@ -27,11 +34,14 @@ def config(hosts, **kw):
         **kw
     )
 
-def query(fingerprint, patronictl):
+def query(fingerprint, patronictl, unsafe):
     def answer(c):
-        s = c.args["script"]
+        s = c.args.get("script") or c.args["src"]
+        if s == "patroni/scripts/sorting.sh":
+            return {"returns": {"stdout": unsafe, "exit_code": 2 if unsafe == "down" else 0}}
         if "gpg" in s:
-            return {"returns": {"stdout": fingerprint + "\n"}}
+            yum = PGDG_YUM_KEYS["arm64" if c.host in MIXED and MIXED[c.host]["returns"]["os"]["arch"] == "aarch64" else "amd64"][1]
+            return {"returns": {"stdout": (fingerprint or (yum if "rpm-gpg" in c.args["args"][0] else PGDG_FINGERPRINT)) + "\n"}}
         if "os-release" in s:
             return {"returns": {"stdout": "noble\n"}}
         if "patronictl" in s:
@@ -39,11 +49,64 @@ def query(fingerprint, patronictl):
         return {"returns": {"stdout": ""}}
     return answer
 
-def installed(fingerprint = PGDG_FINGERPRINT, patronictl = READY):
+def installed(fingerprint = "", patronictl = READY, systems = {}, made = False, unsafe = ""):
+    mock.op("facts.gather", answer = lambda c: systems.get(c.host, UBUNTU))
+    mock.op("file.stat", answer = lambda c: {"returns": {"exists": made}})
     mock.op("http.get", answer = lambda c: {"returns": {"body": SUMS if c.args["url"].endswith("SHA256SUMS") else "KEY"}})
-    mock.op("cmd.query", answer = query(fingerprint, patronictl))
-    for op in ["file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.service"]:
+    mock.op("cmd.query", answer = query(fingerprint, patronictl, unsafe))
+    for op in ["cmd.ensure", "file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.service"]:
         mock.op(op)
+
+def packages(name):
+    return [c.args["name"] for c in mock.calls("pkg.package") if c.host == name]
+
+def test_mixed_cluster(ctx):
+    installed(systems = MIXED)
+    hosts = nodes()
+    cluster(hosts, config(hosts))
+    assert.eq({c.host: c.args["sha256"][0] for c in mock.calls("file.download")}, {"db1": "f", "db2": "f", "db3": "e"})
+    assert.eq(packages("db2"), ["postgresql-common", "postgresql-17", "patroni", "python3-psycopg2", "tar"])
+    # contrib is in Debian's server package: a member without it could not lead
+    assert.eq(packages("db3"), ["postgresql17-server", "postgresql17-contrib", "patroni", "patroni-etcd", "tar"])
+    files = {c.args["path"]: c.args["data"] for c in mock.calls("file.content") if c.host == "db3" and "data" in c.args}
+    assert.contains(files["/etc/yum.repos.d/pgdg.repo"], "/yum/17/redhat/rhel-9-$basearch\n")
+    assert.contains(files["/etc/yum.repos.d/pgdg.repo"], "gpgcheck=1\nrepo_gpgcheck=0\ngpgkey=file:///etc/pki/rpm-gpg/PGDG-RPM-GPG-KEY\n")
+    assert.true("/etc/apt/keyrings/pgdg.asc" not in files, "no apt on db3")
+    urls = [c.args["url"] for c in mock.calls("http.get")]
+    assert.true([u for u in urls if u.endswith("/PGDG-RPM-GPG-KEY-AARCH64-RHEL")] != [], "the yum key of the processor")
+    assert.eq([c.args["path"] for c in mock.calls("file.directory") if c.host == "db3" and c.args["path"].endswith("/17")], ["/var/lib/pgsql/17"])
+
+def test_refuses_alpine(ctx):
+    installed(systems = {"db2": system("alpine", "alpine", "3.23")})
+    hosts = nodes()
+    assert.fails(lambda: cluster(hosts, config(hosts)), "db2 runs alpine 3.23")
+    assert.eq(mock.calls("file.content") + mock.calls("pkg.package"), [])
+
+def test_sorting(ctx):
+    # text sorts the same on every host: no C library decides
+    assert.eq(sorting("17"), ["locale: C", "locale-provider: builtin", "builtin-locale: C.UTF-8"])
+    assert.eq(sorting("16"), ["locale: C"])
+
+def test_existing_cluster_sorted_by_libc(ctx):
+    hosts = nodes()
+    installed(systems = MIXED, made = True, unsafe = "app\nold\n")
+    assert.fails(lambda: cluster(hosts, config(hosts)), "app, old")
+    assert.eq(mock.calls("file.content") + mock.calls("pkg.package"), [])
+
+def test_existing_cluster_that_may_mix(ctx):
+    hosts = nodes()
+    installed(systems = MIXED, made = True)
+    assert.eq(cluster(hosts, config(hosts)), "db1")
+
+def test_existing_cluster_that_is_down(ctx):
+    hosts = nodes()
+    installed(systems = MIXED, made = True, unsafe = "down")
+    assert.fails(lambda: cluster(hosts, config(hosts)), "PostgreSQL runs on none of its members")
+
+def test_one_system_keeps_its_sorting(ctx):
+    hosts = nodes()
+    installed(made = True, unsafe = "app\n")
+    assert.eq(cluster(hosts, config(hosts)), "db1")
 
 def test_sha256_of(ctx):
     assert.eq(sha256_of(SUMS, "etcd-v3.6.5-linux-amd64.tar.gz"), "f" * 64)
@@ -66,7 +129,7 @@ def test_cluster(ctx):
     # the bootstrap member starts first, alone
     started = [c.host for c in mock.calls("service.service") if c.args["name"] == "patroni" and c.args["state"] == "started"]
     assert.eq(started[0], "db1")
-    assert.eq(len(started), 4)
+    assert.eq(sorted(started), ["db1", "db1", "db2", "db3"])
 
 def test_no_cluster_of_the_package(ctx):
     installed()
@@ -105,6 +168,13 @@ def test_refuses_what_is_not_a_cluster(ctx):
     hosts = nodes()
     s = settings(ca = "", certs = {}, keys = {}, postgres_password = secret("env:PG"), replicator_password = secret("env:R"))
     assert.fails(lambda: cluster(hosts, s), "no certificate or key for db1")
+
+def test_yum_key_pinned(ctx):
+    rocky = system("redhat", "rocky", "9.7")
+    installed(fingerprint = "0" * 40, systems = {"db1": rocky, "db2": rocky, "db3": rocky})
+    hosts = nodes()
+    assert.fails(lambda: cluster(hosts, config(hosts)), "not the pinned D4BF08AE")
+    assert.eq(mock.calls("pkg.package"), [])
 
 def test_ready(ctx):
     h = host("db1")
