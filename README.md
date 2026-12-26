@@ -7,35 +7,35 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`cis/ubuntu-24.04`](cis/ubuntu-24.04) | CIS hardening of Ubuntu 24.04, level 1 or 2, and its score with OpenSCAP |
 | [`cis/rocky-9`](cis/rocky-9) | CIS hardening of Rocky Linux 9, level 1 or 2, and its score with OpenSCAP |
 | [`iam`](iam) | OpenLDAP with a tree of people, groups and service accounts, and Keycloak with its realms, over TLS |
+| [`kafka`](kafka) | A Kafka cluster in KRaft mode, over mutual TLS |
 | [`openbao`](openbao) | An OpenBao cluster on Raft, over TLS: init with PGP-encrypted shares, unseal, policies, secrets engines and auth methods |
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG and etcd, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 
-Coming: a Kafka cluster.
-
 ## Status
 
-0.3.0: OpenBao and IAM run on Debian, Ubuntu, Rocky Linux, AlmaLinux and Alpine hosts, and one OpenBao cluster can mix them. Needs sidera 0.8 or later.
+0.4.0: every module of a service runs on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts, and all but `patroni` on Alpine; a cluster can mix them. Needs sidera 0.8 or later.
 
-New in 0.3.0:
+New in 0.4.0:
 
-- `openbao`: a cluster's hosts may run different systems. OpenBao comes from the archive of its release, for x86-64 and arm64, 2.7.4 by default. `openbao/drill.star` checks a cluster by failing over its active member and restarting every host.
-- `iam`: OpenLDAP and Keycloak on the same systems, Keycloak not on Debian 12, which lacks Java 21. `iam/site.star` can install one without the other. On RHEL-like hosts OpenLDAP's server comes from EPEL, which the module enables only with `epel = True`. Keycloak is 26.8.4 by default.
-- `lib/platform.star`: what a module asks a host before it changes anything (its family, architecture and init system), and one way to write a service for systemd and for OpenRC.
+- `kafka`: a cluster of three or five hosts in KRaft mode, each a broker and a controller, over mutual TLS. A change, or a new version, restarts one member after another. `topic()` creates topics, and `kafka/drill.star` checks a cluster by failing over its active controller and restarting every host.
+- `patroni`: Rocky Linux and AlmaLinux hosts, next to Debian and Ubuntu ones, on x86-64 and arm64. New clusters sort text with PostgreSQL's builtin `C.UTF-8` order (`C` before version 17), so that a replica on another distribution can trust its indexes. `patroni/drill.star` checks a cluster.
 
-Before upgrading from 0.2.0:
+Before upgrading from 0.3.0:
 
-- **OpenBao from the package is refused.** Take a snapshot first (`bao operator raft snapshot save`). On every member, run `systemctl stop openbao`, then `apt-get remove openbao`, never `purge`, which deletes the user that owns the data. The data stays in `/opt/openbao/data`. Then apply the module: the members start sealed, so have the key shares ready to unseal them. The cluster is down from the first step until then.
-- **An OpenLDAP directory made by 0.2.0 is refused.** Export it with `slapcat`, move the old database away, and give the entries as the `tree`.
-- **Keycloak restarts** when a realm, a certificate or a setting changes; before, the change waited for the next restart.
+- **Patroni on hosts of different systems** is refused when the cluster has a database whose order of text comes from the system, such as `en_US.UTF-8`, or the C library's `C.UTF-8`, which 0.3.0 may have taken from the host. Such a cluster on Debian and Ubuntu together must move to one system, or be dumped and loaded into a new cluster. A cluster on one system and version keeps working as it is.
+- **New Patroni clusters sort by code point**: `Z` comes before `a`. Name a collation in the query to sort for people.
+
+From 0.2.0 or earlier, first follow the notes of [0.3.0](https://github.com/dihedron/sidera-module-library/releases/tag/v0.3.0): OpenBao from its package and OpenLDAP directories made by 0.2.0 are refused.
 
 Known limits:
 
-- `patroni` still needs Debian or Ubuntu hosts, on x86-64. RHEL-like hosts come next; Alpine will not be supported. A Kafka module comes next too.
+- `patroni` does not run on Alpine: PGDG has no packages for it. FreeBSD comes later for `openbao` (sidera's B-39).
+- In `kafka`, a certificate of the CA gives every right: there are no ACLs. Give Kafka a CA of its own. Members cannot be added or removed.
 - Keycloak is unpacked once: on a host that has it, a new `version` changes nothing.
-- arm64 is supported by `openbao` and `iam`, but the lab has only tested x86-64.
+- arm64 is supported by the modules of services, but the lab has only tested x86-64.
 - On Alpine, nothing rotates the services' logs.
 
-Tested on the library's lab on 2026-12-26, with SELinux enforcing on Rocky Linux and AlmaLinux: OpenBao on five systems in one cluster and on three Rocky Linux hosts, with a failover and a restart of every host; OpenLDAP and Keycloak across systems; Patroni on Debian 12; and the upgrade of an OpenBao cluster from 0.2.0 on Debian 12, which kept its secrets. A second run changed nothing. The CIS modules have not changed since 0.2.0.
+Tested on the library's lab on 2026-12-26, with SELinux enforcing on Rocky Linux and AlmaLinux: Kafka and OpenBao on five systems in one cluster and on three Rocky Linux hosts; Patroni on Ubuntu, Debian and Rocky Linux in one cluster and on three Rocky Linux hosts; OpenLDAP and Keycloak across systems. Each cluster failed over and came back after the restart of every host, Kafka was upgraded from 4.3.2 to 4.4.0 without losing a record, and a second run changed nothing. The CIS modules have not changed since 0.2.0.
 
 ## Using a module
 
@@ -48,7 +48,7 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/site.star
 From your own project, once sidera has modules from Git (sidera 0.6):
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.3.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.4.0", "harden")
 ```
 
 `sidera module lock` pins the library to a commit and a hash of its files, and every run checks them: nothing changes under you until you run `sidera module lock --update`.
