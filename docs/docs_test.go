@@ -19,8 +19,9 @@ import (
 // root is the library's root, from docs/.
 const root = ".."
 
-// skipped are the directories that hold no module.
-var skipped = []string{".git", ".github", ".sidera", "build", "docs", "lab"}
+// skipped are the directories that hold no module: lib is what the modules
+// share.
+var skipped = []string{".git", ".github", ".sidera", "build", "docs", "lab", "lib"}
 
 // read is the text of a file, with LF line ends: a Windows checkout may turn
 // them into CRLF.

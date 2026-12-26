@@ -4,7 +4,7 @@ host keys read through LXD's agent, so that SSH accepts only those."""
 
 load("@op//local", "local")
 load("@op//lxd", "lxd")
-load("//machines.star", "MACHINES", "OWNER", "lab_params")
+load("//machines.star", "OWNER", "chosen", "lab_params")
 
 PARAMS = lab_params()
 
@@ -34,12 +34,13 @@ def main(ctx):
     lp = lxd.connect(project = p.project, owner = OWNER)
     key = local.read(src = ".state/id_ed25519.pub").out.content.strip()
     cloud = template.render(local.read(src = "user-data.yaml").out.content, key = key)
+    machines = chosen(p.only)
     listening = local.read(src = "listening.sh").out.content
-    hosts = join([spawn(machine, lp, p, m, cloud, listening) for m in MACHINES])
+    hosts = join([spawn(machine, lp, p, m, cloud, listening) for m in machines])
     if None in hosts:
         return None  # simulate: no machine to ask yet
     # its own file: the host keys change when a machine is made again
-    groups = sorted({g: True for m in MACHINES for g in m["groups"]}.keys())
+    groups = sorted({g: True for m in machines for g in m["groups"]}.keys())
     local.write(dest = ".state/fleet.star", content = template.render(FLEET, hosts = hosts, groups = groups), mode = "0600", overwrite = True)
     return [h["name"] for h in hosts]
 

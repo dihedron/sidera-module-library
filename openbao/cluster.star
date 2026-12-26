@@ -1,6 +1,6 @@
 """An OpenBao cluster on integrated storage (Raft), over TLS, and its
 management: initialization, unsealing, policies, secrets engines and auth
-methods. Debian and Ubuntu hosts; three or five members.
+methods. Debian, RHEL-like and Alpine hosts, in any mix; three or five members.
 
     cluster(hosts, settings(...))
     result = init(hosts[0], pgp_keys = [...], root_token_pgp_key = "...")
@@ -18,19 +18,22 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//http", "http")
 load("@op//local", "local")
-load("@op//service", "service")
 load("@op//pkg", "pkg")
+load("@op//user", "user")
+load("//lib/platform.star", "daemon", "platforms", "running")
 
 TOOLS = tools(
-    required = ["apt-get", "dpkg-query", "grep", "sleep"],
-    provides = provides(packages = ["curl", "openbao"], tools = ["bao", "curl"]),
+    required = ["grep", "sleep"],
+    provides = provides(packages = ["curl", "tar"], tools = ["bao", "curl", "tar"]),
 )
 
 HOME = "/opt/openbao"
 ETC = "/etc/openbao"
 INIT = ETC + "/init"
+CACHE = "/var/cache/openbao"
+FAMILIES = ["debian", "redhat", "alpine"]
 
-def settings(ca, certs, keys, version = "2.7.1", cluster_name = "openbao", api_port = 8200, cluster_port = 8201, ui = False):
+def settings(ca, certs, keys, version = "2.7.4", cluster_name = "openbao", api_port = 8200, cluster_port = 8201, ui = False):
     """What a cluster needs.
 
     ca: the PEM of the CA that signed the members' certificates.
@@ -57,27 +60,42 @@ def cluster(hosts, s):
     for h in hosts:
         if h.name not in s.certs or h.name not in s.keys:
             fail("openbao: no certificate or key for %s" % h.name)
+    ps = platforms(hosts, FAMILIES, "openbao")
+    # a package's service and program would stand next to the module's own
+    packaged = [h.name for h in hosts if file.stat(h, path = "/usr/bin/bao").out.exists]
+    if packaged:
+        fail("openbao: %s: OpenBao is installed from a package (/usr/bin/bao), which this module does not manage: remove the package first; /opt/openbao/data holds the data" % ", ".join(packaged))
     base = "https://github.com/openbao/openbao/releases/download/v" + s.version
-    deb = "openbao_%s_linux_amd64.deb" % s.version
-    sha = sha256_of(http.get(url = base + "/checksums.txt").out.body, deb)
+    sums = http.get(url = base + "/checksums.txt").out.body
+    # every archive's hash is known before any host changes
+    archives = {h.name: archive(s.version, ps[h.name]) for h in hosts}
+    shas = {a: sha256_of(sums, a) for a in archives.values()}
     hcl = local.read(src = "openbao/templates/openbao.hcl").out.content
     for h in hosts:
-        member(h, s, base + "/" + deb, sha, hcl, [p.address for p in hosts if p.name != h.name])
+        a = archives[h.name]
+        member(h, ps[h.name], s, base + "/" + a, shas[a], hcl, [p.address for p in hosts if p.name != h.name])
 
-def member(h, s, url, sha, hcl, peers):
-    pkg.package(h, name = "curl", _become = True)
-    file.directory(h, path = "/var/cache/openbao", mode = "0755", _become = True)
-    deb = "/var/cache/openbao/" + url.split("/")[-1]
-    file.download(h, url = url, sha256 = sha, dest = deb, mode = "0644", _become = True)
-    cmd.ensure(h, src = "openbao/scripts/deb.sh", args = ["openbao", s.version, deb], _become = True)
-    # the package gives these to openbao; root writes in them, so they are
-    # root's. tls is open to all, for the CA that status() reads: the key
-    # keeps a mode of its own
+def archive(version, p):
+    """The name of the release's archive for the platform p."""
+    return "openbao_%s_%s_%s.tar.gz" % (version, p.kernel, p.arch)
+
+def member(h, p, s, url, sha, hcl, peers):
+    for name in ["curl", "tar"]:
+        pkg.package(h, name = name, _become = True)
+    user.group(h, name = "openbao", system = True, _become = True)
+    user.user(h, name = "openbao", group = "openbao", system = True, home = HOME, shell = p.nologin, create_home = False, _become = True)
+    file.directory(h, path = CACHE, mode = "0755", _become = True)
+    archive = CACHE + "/" + url.split("/")[-1]
+    file.download(h, url = url, sha256 = sha, dest = archive, mode = "0644", _become = True)
+    program = cmd.ensure(h, src = "openbao/scripts/install.sh", args = [s.version, archive], _become = True)
+    # root writes in these, so they are root's. tls is open to all, for the
+    # CA that status() reads: the key keeps a mode of its own
     for d in [HOME, HOME + "/tls"]:
         file.directory(h, path = d, owner = "root", group = "root", mode = "0755", _become = True)
     file.directory(h, path = ETC, owner = "root", group = "openbao", mode = "0750", _become = True)
     file.directory(h, path = HOME + "/data", owner = "openbao", group = "openbao", mode = "0700", _become = True)
     changed = [
+        program.changed,
         file.content(h, path = HOME + "/tls/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
         file.content(h, path = HOME + "/tls/tls.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
         file.content(h, path = HOME + "/tls/tls.key", secret_data = s.keys[h.name], mode = "0600", owner = "openbao", _become = True).changed,
@@ -86,10 +104,10 @@ def member(h, s, url, sha, hcl, peers):
             api_port = s.api_port, cluster_port = s.cluster_port, ui = "true" if s.ui else "false")).changed,
         file.content(h, path = ETC + "/openbao.env", mode = "0644", _become = True,
                      data = "BAO_ADDR=https://127.0.0.1:%d\nBAO_CACERT=%s/tls/ca.crt\n" % (s.api_port, HOME)).changed,
+        daemon(h, p, "openbao", description = "OpenBao", command = "/usr/local/bin/bao", args = ["server", "-config=" + ETC + "/openbao.hcl"],
+               user = "openbao", env_file = ETC + "/openbao.env", notify = True, nofile = 65536),
     ]
-    service.service(h, name = "openbao", state = "started", enabled = True, daemon_reload = True, _become = True)
-    if any(changed):
-        service.restart(h, name = "openbao", _become = True)
+    running(h, p, "openbao", restart = any(changed))
     retry(lambda: status(h, s.api_port), attempts = 60, delay = "1s")
 
 def status(h, port = 8200):

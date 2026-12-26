@@ -1,15 +1,24 @@
 """The machines of the library's lab (lab/README.md): the same names and
 addresses as fleet.star, which up.star writes from them."""
 
-# node1-node3: the OpenBao cluster and the Patroni cluster, whose ports do not
-# overlap; ldap1 and kc1: the two hosts of iam. Keycloak needs Java 21, which
-# Debian 12 does not have.
+# bao1-bao5: the OpenBao cluster, one host of each system; el1-el3: another one,
+# all on Rocky Linux; db1-db3: the Patroni cluster; ldap1 and kc1: the two hosts
+# of iam. Keycloak needs Java 21, which Debian 12 does not have. The hosts of the
+# group selinux run it enforcing (prepare.star).
 MACHINES = [
-    {"name": "node1", "image": "images:debian/12/cloud", "host": 11, "groups": ["bao", "db"]},
-    {"name": "node2", "image": "images:debian/12/cloud", "host": 12, "groups": ["bao", "db"]},
-    {"name": "node3", "image": "images:debian/12/cloud", "host": 13, "groups": ["bao", "db"]},
+    {"name": "db1", "image": "images:debian/12/cloud", "host": 11, "groups": ["db"]},
+    {"name": "db2", "image": "images:debian/12/cloud", "host": 12, "groups": ["db"]},
+    {"name": "db3", "image": "images:debian/12/cloud", "host": 13, "groups": ["db"]},
     {"name": "ldap1", "image": "images:debian/12/cloud", "host": 14, "groups": ["iam"]},
     {"name": "kc1", "image": "ubuntu:24.04", "host": 15, "groups": ["iam"]},
+    {"name": "bao1", "image": "images:rockylinux/9/cloud", "host": 21, "groups": ["bao", "selinux"]},
+    {"name": "bao2", "image": "ubuntu:24.04", "host": 22, "groups": ["bao"]},
+    {"name": "bao3", "image": "images:alpine/3.23/cloud", "host": 23, "groups": ["bao"]},
+    {"name": "bao4", "image": "images:almalinux/9/cloud", "host": 24, "groups": ["bao", "selinux"]},
+    {"name": "bao5", "image": "images:debian/12/cloud", "host": 25, "groups": ["bao"]},
+    {"name": "el1", "image": "images:rockylinux/9/cloud", "host": 31, "groups": ["el", "selinux"]},
+    {"name": "el2", "image": "images:rockylinux/9/cloud", "host": 32, "groups": ["el", "selinux"]},
+    {"name": "el3", "image": "images:rockylinux/9/cloud", "host": 33, "groups": ["el", "selinux"]},
 ]
 
 OWNER = "user.sidera-modules-lab"
@@ -26,5 +35,14 @@ def lab_params(**more):
         cpus = param.string(default = "2"),
         memory = param.string(default = "2GiB"),
         disk = param.string(default = "8GiB"),
+        only = param.list(of = "string", default = []),  # the groups to build; empty: all
         **more
     )
+
+def chosen(only):
+    """The machines of the groups in only, or all of them."""
+    known = {g: True for m in MACHINES for g in m["groups"]}
+    for g in only:
+        if g not in known:
+            fail("no group %s: %s" % (g, ", ".join(sorted(known))))
+    return [m for m in MACHINES if not only or any([g in only for g in m["groups"]])]

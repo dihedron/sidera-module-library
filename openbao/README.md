@@ -1,8 +1,8 @@
 # OpenBao cluster
 
-An [OpenBao](https://openbao.org) cluster on integrated storage (Raft), over TLS, and its management. For Debian and Ubuntu hosts; three or five members. The installation comes from ligo's lab, which runs single servers; the cluster and its management are new.
+An [OpenBao](https://openbao.org) cluster on integrated storage (Raft), over TLS, and its management. For Debian, Ubuntu, Rocky Linux, AlmaLinux and Alpine hosts, in any mix; three or five members. The installation comes from ligo's lab, which runs single servers; the cluster and its management are new.
 
-- The package comes from OpenBao's release, checked against the published `checksums.txt`.
+- Every member runs the same version, from the archive of OpenBao's release, checked against the published `checksums.txt`. A host with OpenBao from a package is refused.
 - Each member joins the others with `retry_join`, trusting the cluster's CA.
 - The API (8200) and the cluster port (8201) are served over TLS 1.2 or later.
 
@@ -60,7 +60,7 @@ Certificates and policies are given as their contents, and keys, shares and toke
 - the active member, and a member still sealed;
 - the management helpers.
 
-Applied to the library's lab on 2026-12-25 (three Debian 12 machines): 55 s and 13 s to unseal, then 2.8 s and 1.4 s with no change; see the manual.
+Applied to the library's lab on 2026-12-26: one cluster of five systems (Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12) and one of three Rocky Linux 9 hosts, with SELinux enforcing. Both failed over, came back after the restart of every host, and did not change when applied again; see the manual.
 
 ## Manual
 
