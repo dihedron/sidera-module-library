@@ -1,6 +1,6 @@
 # OpenBao cluster
 
-An [OpenBao](https://openbao.org) cluster on integrated storage (Raft), over TLS, and its management. For Debian, Ubuntu, Rocky Linux, AlmaLinux and Alpine hosts, in any mix; three or five members. The installation comes from ligo's lab, which runs single servers; the cluster and its management are new.
+An [OpenBao](https://openbao.org) cluster on integrated storage (Raft), over TLS, and its management. For Debian, Ubuntu, Rocky Linux, AlmaLinux, Alpine, FreeBSD, OpenBSD and NetBSD hosts, in any mix; three or five members. The installation comes from ligo's lab, which runs single servers; the cluster and its management are new.
 
 - Every member runs the same version, from the archive of OpenBao's release, checked against the published `checksums.txt`. A host with OpenBao from a package is refused.
 - Each member joins the others with `retry_join`, trusting the cluster's CA.
@@ -30,12 +30,12 @@ sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.7.0",
+load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.8.0",
      "auth_method", "cluster", "policy", "ready", "secrets_engine", "settings", "unseal")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
 )
 
 def main(ctx):
@@ -65,7 +65,7 @@ Certificates and policies are given as their contents, and keys, shares and toke
 - the active member, and a member still sealed;
 - the management helpers.
 
-Applied to the library's lab on 2026-12-26: one cluster of five systems (Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12) and one of three Rocky Linux 9 hosts, with SELinux enforcing. Both failed over, came back after the restart of every host, and did not change when applied again; see the manual.
+Applied to the library's lab on 2026-12-26: one cluster of five systems (Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12) and one of three Rocky Linux 9 hosts, with SELinux enforcing; and clusters of three hosts on FreeBSD 15.2, OpenBSD 8.0 and NetBSD 11.1, of one of each, and of the three with Linux. Each failed over, came back after the restart of every host, and did not change when applied again; see the manual.
 
 ## Manual
 

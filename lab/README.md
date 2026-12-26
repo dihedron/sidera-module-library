@@ -8,8 +8,10 @@ LXD virtual machines that the modules of services (`etcd`, `iam`, `kafka`, `open
 | `iam1` to `iam4` | Ubuntu 24.04, Rocky Linux 9, Alpine 3.23, Debian 12 | 10.245.0.14 to .17 | OpenLDAP on each, and Keycloak on all but Debian 12 (it lacks Java 21), with the people of another host's OpenLDAP |
 | `bao1` to `bao5` | Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12 | 10.245.0.21 to .25 | an OpenBao, an etcd and a Kafka cluster on five systems |
 | `el1`, `el2`, `el3` | Rocky Linux 9 | 10.245.0.31 to .33 | a Patroni, an OpenBao and a Kafka cluster on Rocky Linux |
+| `mix1`, `mix2` | Rocky Linux 9, Alpine 3.23 | 10.245.0.41 and .42 | an OpenBao cluster together with the three BSDs |
+| `freebsd`, `openbsd`, `netbsd` | FreeBSD 15.2, OpenBSD 8.0, NetBSD 11.1 | 10.243.0.11 to .13 | an OpenBao cluster, of the three alone (`bsd`) or with `mix1` and `mix2` (`mix`) |
 
-`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="db"` is Patroni on three systems only; the groups are `db`, `iam`, `bao` and `el`. Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
+`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="db"` is Patroni on three systems only; the groups are `db`, `iam`, `bao` and `el`, and two that are built only when named, `bsd` and `mix`. Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
 
 Each has 2 CPUs, 2 GiB and 8 GiB of disk, in the LXD project `sidera-modules-lab`, on the network `sr-modlab` (10.245.0.0/24) and the ZFS pool `sidera-modules-lab` (dataset `data/sidera-modules-lab`). The plugin removes only what carries the owner key `user.sidera-modules-lab`. The settings are the parameters of `machines.star`.
 
@@ -26,11 +28,23 @@ SIDERA=sidera lab/run.sh down     # destroy the lab and .state
 
 The plugin: `sidera plugin install lxd@VERSION FILE` here, with the binary of a checked release of sidera-lxd-plugin. `verify` also needs `sidera plugin install vault@VERSION FILE` in `vault/`, with sidera-vault-plugin's, and sidera 0.13.0 or later. `vault/` is a project apart because a pinned plugin starts, with its settings, on every command of its project, and OpenBao's CA and token do not exist before `apply`.
 
+## The BSDs
+
+LXD's plugin does not make their machines, as LXD has no agent for a BSD: they are those of the engine's own lab, in a checkout of sidera. `LAB_BSD` names its state directory. `bsd` and `mix` take the same machines, so `lab.sh reset` comes between the two.
+
+```bash
+../sidera/test/lab/bsd/lab.sh reset
+export LAB_BSD=$PWD/../sidera/test/lab/bsd/.state LAB_GROUPS=bsd
+lab/run.sh up # then apply, verify, again and failover
+```
+
+`down` leaves them to `lab.sh down`.
+
 ## What `.state` holds
 
 All of it is git-ignored, readable by its owner only, and removed by `down`:
 
-- `id_ed25519`: the key of the user `deploy`, which `run.sh` gives sidera through an `ssh-agent` of its own.
+- `id_ed25519`: the key of the user `deploy`, which `run.sh` gives sidera through an `ssh-agent` of its own. `id_ed25519.bsd` is that of the BSDs.
 - `fleet.star`: the machines, with the host keys read through LXD's agent.
 - `pki/`: a CA, and a certificate and key for each machine, valid for 30 days.
 - `gnupg/` and `pgp/`: throwaway PGP keys, without passphrases, for the root token and the five key shares, and the public keys that `openbao/main.star` reads.

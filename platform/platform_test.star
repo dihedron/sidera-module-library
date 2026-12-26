@@ -5,17 +5,21 @@ sidera course test platform
 
 load("//platform/platform.star", "daemon", "platforms", "running")
 
-def system(family, id, arch = "x86_64", version = "1"):
-    return {"returns": {"os": {"family": family, "id": id, "version": version, "name": id + " " + version, "kernel": "Linux", "release": "6", "arch": arch, "hostname": "h"}}}
+def system(family, id, arch = "x86_64", version = "1", kernel = "Linux"):
+    return {"returns": {"os": {"family": family, "id": id, "version": version, "name": id + " " + version, "kernel": kernel, "release": "6", "arch": arch, "hostname": "h"}}}
 
 SYSTEMS = {
     "ubuntu": system("debian", "ubuntu"),
     "rocky": system("redhat", "rocky", arch = "aarch64", version = "9.7"),
     "alpine": system("alpine", "alpine"),
+    "freebsd": system("freebsd", "freebsd", arch = "amd64", kernel = "FreeBSD"),
+    "openbsd": system("openbsd", "openbsd", arch = "amd64", kernel = "OpenBSD"),
+    "netbsd": system("netbsd", "netbsd", arch = "amd64", kernel = "NetBSD"),
     "suse": system("suse", "opensuse-leap"),
     "old": system("debian", "debian", arch = "i686"),
 }
-ALL = ["debian", "redhat", "alpine"]
+BSDS = ["freebsd", "openbsd", "netbsd"]
+ALL = ["debian", "redhat", "alpine"] + BSDS
 
 def of(*names):
     mock.op("facts.gather", answer = lambda c: SYSTEMS[c.host])
@@ -50,6 +54,29 @@ def test_daemon(ctx):
     assert.contains(script["data"], "respawn_max=0\nno_new_privs=yes\nrc_ulimit=")
     daemon(hosts[0], ps["ubuntu"], "demo", description = "Demo", command = "/bin/demo", user = "root", confined = True)
     assert.contains(mock.calls("file.content")[2].args["data"], "LimitCORE=0\n\n[Install]\n")
+
+def test_daemon_on_the_bsds(ctx):
+    hosts, ps = of(*BSDS)
+    assert.eq([(ps[n].init, ps[n].kernel, ps[n].arch, ps[n].root_group) for n in BSDS], [(n, n, "amd64", "wheel") for n in BSDS])
+    mock.op("file.directory")
+    mock.op("file.content")
+    for h in hosts:
+        assert.eq(daemon(h, ps[h.name], "demo", description = "Demo", command = "/usr/local/bin/demo", args = ["serve", "a b"], user = "demo", run_dir = "demo",
+                         env_file = "/etc/demo/demo.env", env = {"HEAP": "-Xmx1g"}, nofile = 65536, after = ["db"]), False)
+    fb, login, ob, nb = [c.args for c in mock.calls("file.content")]
+    assert.eq([fb["path"], login["path"], ob["path"], nb["path"]], ["/usr/local/etc/rc.d/demo", "/etc/login.conf.d/demo", "/etc/rc.d/demo", "/etc/rc.d/demo"])
+    for line in ["REQUIRE: LOGIN NETWORKING db\n", ' -u demo /usr/bin/limits -c 0 /usr/local/bin/demo serve \\"a b\\""\n', '"/var/run/demo"\n', "export HEAP=-Xmx1g\n", '"${demo_enable:=NO}"\n', 'done <"/etc/demo/demo.env"\n']:
+        assert.contains(fb["data"], line)
+    assert.eq(login["data"], "demo:\\\n\t:openfiles=65536:\\\n\t:coredumpsize=0:\\\n\t:tc=daemon:\n")
+    for line in ['daemon_flags=\'serve "a b"\'\n', 'daemon_user="demo"\n', "export HEAP=-Xmx1g; while", 'done <"/etc/demo/demo.env"; ', '"/var/run/demo"\n']:
+        assert.contains(ob["data"], line)
+    for line in ["REQUIRE: LOGIN NETWORKING db\n", "su -m \"demo\" -c '/usr/local/bin/demo serve \"a b\" </dev/null", "ulimit -n 65536\n", '"${demo:=NO}"\n', '"/var/run/demo"\n']:
+        assert.contains(nb["data"], line)
+    # rc.d makes shell variables of the name
+    assert.fails(lambda: daemon(hosts[0], ps["freebsd"], "de-mo", description = "Demo", command = "/bin/demo", user = "demo"), "takes letters, digits and _")
+    # a changed login class restarts the service too
+    mock.op("file.content", answer = lambda c: {"changed": c.args["path"].startswith("/etc/login.conf.d/")})
+    assert.true(daemon(hosts[1], ps["openbsd"], "demo", description = "Demo", command = "/bin/demo", user = "demo", nofile = 1024))
 
 def test_daemon_refuses_what_an_init_expands(ctx):
     hosts, ps = of("alpine")

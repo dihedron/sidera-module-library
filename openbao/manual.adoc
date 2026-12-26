@@ -37,8 +37,8 @@ Nothing secret is written in the clear, neither on the hosts nor in the project:
 
 == What it needs
 
-Hosts:: Three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64. Any other number of hosts, or another system, is refused before anything changes. The module installs `curl` and `tar`.
-No OpenBao package:: A host that has OpenBao from a package (`/usr/bin/bao`) is refused: its service and program would stand next to the module's. Versions of this module before 0.3.0 installed the package. On every member, run `systemctl stop openbao`, then `apt-get remove openbao`, never `purge`, which deletes the user that owns the data; the data stays in `/opt/openbao/data`. The module then starts every member, sealed: unseal them again.
+Hosts:: Three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux), Alpine, FreeBSD, OpenBSD or NetBSD, on x86-64 or arm64. Any other number of hosts, or another system, is refused before anything changes. The module installs `curl`, and on Linux `tar`.
+No OpenBao package:: A host that has OpenBao from a package is refused, by its program: `/usr/bin/bao`, `/usr/pkg/bin/bao` on NetBSD, or a `/usr/local/bin/bao` that belongs to a package on FreeBSD or OpenBSD: its service and program would stand next to the module's. Versions of this module before 0.3.0 installed the package. On every member, run `systemctl stop openbao`, then `apt-get remove openbao`, never `purge`, which deletes the user that owns the data; the data stays in `/opt/openbao/data`. The module then starts every member, sealed: unseal them again.
 Firewall and SELinux:: The module opens no port in a host's firewall, and it works with SELinux enforcing, whose mode it never changes.
 Network:: The members reach each other on 8200 and 8201. They reach `github.com`, for the release.
 TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`.
@@ -47,6 +47,18 @@ Secrets:: The decrypted key shares, for `unseal`, and a token, for the managemen
 
 OpenBao lives in `/usr/local/bin/bao`, `/opt/openbao` (its data and certificates) and `/etc/openbao` (its configuration). It runs as the user `openbao`, as a systemd unit, or on Alpine as an OpenRC service that `supervise-daemon` watches, with its log in `/var/log/openbao.log`. OpenRC offers less isolation than the systemd unit, which also protects the system's directories: on Alpine, the user and the modes of the files protect the host.
 
+=== FreeBSD, OpenBSD and NetBSD
+
+OpenBao publishes its own programs for the three, and the members are the same as on Linux. What differs:
+
+* The service is a script of the system's rc.d, with no isolation but its user and the modes of the files. Core dumps are off.
+* On FreeBSD, `daemon(8)` starts OpenBao again if it ends by itself. On OpenBSD and NetBSD it stays down, and the other members go on: watch it, or run the course again and unseal.
+* The log is `/var/log/openbao.log` on FreeBSD and NetBSD, and syslog on OpenBSD, in `/var/log/daemon`.
+* The module makes `/opt`, which none of them has. OpenBSD's installer gives `/` only a gigabyte or so: give `/opt` a partition of its own on a host whose data will grow.
+* The number of open files is at most the kernel's `kern.maxfiles`: 7030 on OpenBSD and 3404 on NetBSD as they come. Raise it on a busy member.
+* OpenBSD 8.0 now and then resets an SSH connection as it accepts it. sidera 0.13.1 tries again; 0.13.0 fails the run.
+* Becoming root needs `doas` or `sudo`, which FreeBSD and NetBSD take from a package: see sidera's manual.
+
 === What it runs and installs
 
 Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools, and what it installs; sidera checks the declarations before the course runs (`course preflight`) and probes the hosts for the required tools once per run. `sidera module show FILE` prints a file's declaration.
@@ -54,7 +66,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 [cols="2,3,2,3,2",options="header"]
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
-| `cluster.star` | `grep`, `sleep` | - | `curl`, `tar` | `bao`, `curl`, `tar`
+| `cluster.star` | `grep`, `mktemp`, `sleep`, `uname` | `pkg`, `pkg_info` | `curl`, `tar` | `bao`, `curl`, `tar`
 |===
 
 == Settings
@@ -148,13 +160,13 @@ sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.7.0",
+load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.8.0",
      "auth_method", "cluster", "policy", "ready", "secrets_engine",
      "settings", "unseal")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
 )
 
 def main(ctx):
@@ -187,7 +199,7 @@ Certificates and policies are given as their contents, and keys, shares and toke
 * the active member, and a member still sealed;
 * the management helpers;
 * the directories that root writes in, which are root's;
-* clusters of mixed systems and processors, and that nothing changes when one host is refused;
+* clusters of mixed systems and processors, and of the three BSDs, and that nothing changes when one host is refused;
 * the drill.
 
 == On the lab
@@ -204,10 +216,22 @@ Applied on 2026-12-26 to the library's lab (`lab/README.md`) of LXD virtual mach
 
 The five systems were Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9 and Debian 12, in one cluster. After the drill, every member was unsealed and a Raft voter, one was active, and a KV secret read back through sidera's `vault:` source. SELinux was enforcing on Rocky Linux and AlmaLinux, and denied nothing. On Alpine, the server ran as `openbao` with no capabilities, and `supervise-daemon` started it again after it was killed.
 
+On the BSDs, with one cluster of three hosts for each system, and one of five that mixes them with Linux: FreeBSD 15.2, OpenBSD 8.0, NetBSD 11.1, Rocky Linux 9 and Alpine 3.23.
+
+[cols="3,1,1,1,1",options="header"]
+|===
+|Step |FreeBSD |OpenBSD |NetBSD |Mixed
+|Install, start, initialize and unseal |53 s |43 s |64 s |76 s
+|The same again, with no change |3 s |10 s |4 s |8 s
+|The drill: failover, then the restart of every host |111 s |98 s |121 s |161 s
+|===
+
+A cluster of one host of each BSD passed the same. On FreeBSD, the server came back after it was killed.
+
 Raft makes a new member a voter only once it has been stable for about ten seconds: until then, `ready()` succeeds, and the cluster does not yet survive the loss of a member.
 
 == Limits
 
 * arm64 is supported, but the lab has only tested x86-64.
-* On Alpine, nothing rotates `/var/log/openbao.log`: give it a rule of `logrotate`, or the like.
+* On Alpine, FreeBSD and NetBSD, nothing rotates `/var/log/openbao.log`: give it a rule of `logrotate`, or the like.
 * `disable_mlock` is on: OpenBao's memory can go to swap. Run the members without swap, or with encrypted swap.

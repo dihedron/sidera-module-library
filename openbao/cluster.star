@@ -1,6 +1,7 @@
 """An OpenBao cluster on integrated storage (Raft), over TLS, and its
 management: initialization, unsealing, policies, secrets engines and auth
-methods. Debian, RHEL-like and Alpine hosts, in any mix; three or five members.
+methods. Debian, RHEL-like, Alpine, FreeBSD, OpenBSD and NetBSD hosts, in any
+mix; three or five members.
 
     cluster(hosts, settings(...))
     result = init(hosts[0], pgp_keys = [...], root_token_pgp_key = "...")
@@ -25,7 +26,8 @@ load("//platform/platform.star", "daemon", "platforms", "running")
 REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(
-    required = ["grep", "sleep"],
+    required = ["grep", "mktemp", "sleep", "uname"],
+    optional = ["pkg", "pkg_info"],
     provides = provides(packages = ["curl", "tar"], tools = ["bao", "curl", "tar"]),
 )
 
@@ -33,7 +35,7 @@ HOME = "/opt/openbao"
 ETC = "/etc/openbao"
 INIT = ETC + "/init"
 CACHE = "/var/cache/openbao"
-FAMILIES = ["debian", "redhat", "alpine"]
+FAMILIES = ["debian", "redhat", "alpine", "freebsd", "openbsd", "netbsd"]
 
 def settings(ca, certs, keys, version = "2.7.4", cluster_name = "openbao", api_port = 8200, cluster_port = 8201, ui = False):
     """What a cluster needs.
@@ -64,9 +66,9 @@ def cluster(hosts, s):
             fail("openbao: no certificate or key for %s" % h.name)
     ps = platforms(hosts, FAMILIES, "openbao")
     # a package's service and program would stand next to the module's own
-    packaged = [h.name for h in hosts if file.stat(h, path = "/usr/bin/bao").out.exists]
+    packaged = ["%s (%s)" % (h.name, f) for h in hosts for f in [cmd.query(h, src = "openbao/scripts/packaged.sh").out.stdout.strip()] if f]
     if packaged:
-        fail("openbao: %s: OpenBao is installed from a package (/usr/bin/bao), which this module does not manage: on each member, systemctl stop openbao, then apt-get remove openbao (not purge); /opt/openbao/data keeps the data" % ", ".join(packaged))
+        fail("openbao: %s: OpenBao is installed from a package, which this module does not manage: on each member, stop the service, then remove the package but not its data (apt-get remove, never purge); /opt/openbao/data keeps the data" % ", ".join(packaged))
     base = "https://github.com/openbao/openbao/releases/download/v" + s.version
     sums = http.get(url = base + "/checksums.txt").out.body
     # every archive's hash is known before any host changes
@@ -82,7 +84,8 @@ def archive(version, p):
     return "openbao_%s_%s_%s.tar.gz" % (version, p.kernel, p.arch)
 
 def member(h, p, s, url, sha, hcl, peers):
-    for name in ["curl", "tar"]:
+    # a BSD has its own tar
+    for name in ["curl", "tar"] if p.kernel == "linux" else ["curl"]:
         pkg.package(h, name = name, _become = True)
     user.group(h, name = "openbao", system = True, _become = True)
     user.user(h, name = "openbao", group = "openbao", system = True, home = HOME, shell = p.nologin, create_home = False, _become = True)
@@ -90,10 +93,12 @@ def member(h, p, s, url, sha, hcl, peers):
     archive = CACHE + "/" + url.split("/")[-1]
     file.download(h, url = url, sha256 = sha, dest = archive, mode = "0644", _become = True)
     program = cmd.ensure(h, src = "openbao/scripts/install.sh", args = [s.version, archive], _become = True)
+    if p.kernel != "linux":  # no BSD has /opt
+        file.directory(h, path = "/opt", owner = "root", group = p.root_group, mode = "0755", _become = True)
     # root writes in these, so they are root's. tls is open to all, for the
     # CA that status() reads: the key keeps a mode of its own
     for d in [HOME, HOME + "/tls"]:
-        file.directory(h, path = d, owner = "root", group = "root", mode = "0755", _become = True)
+        file.directory(h, path = d, owner = "root", group = p.root_group, mode = "0755", _become = True)
     file.directory(h, path = ETC, owner = "root", group = "openbao", mode = "0750", _become = True)
     file.directory(h, path = HOME + "/data", owner = "openbao", group = "openbao", mode = "0700", _become = True)
     changed = [

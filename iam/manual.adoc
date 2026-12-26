@@ -81,14 +81,14 @@ sidera course apply -f fleet.star -p ldap=host:ldap1 -p keycloak=host:kc1 \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.7.0",
+load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.8.0",
      "base_of", "directory", "ldap_settings", "tree")
-load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.7.0",
+load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.8.0",
      "keycloak", "keycloak_settings")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
 )
 
 def main(ctx):
