@@ -13,7 +13,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.5.0: needs sidera 0.12.0 or later, and says so itself: every module declares the versions of sidera it works with, and sidera compares them before a run. The modules do what they did in 0.4.1.
+0.5.0: needs sidera 0.12.0 or later, and says so itself: every module declares the versions of sidera it works with, and sidera compares them before a run. The modules do what they did in 0.4.1, but for one fix: `kafka` failed to make a cluster whose `cluster_id` starts with `-`, as one random identifier in 64 does.
 
 Before upgrading:
 
