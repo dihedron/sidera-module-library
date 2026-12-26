@@ -7,7 +7,7 @@ sidera-module-library
 :sectnums:
 :title-page:
 :title-logo-image: image:logo.png[width=150pt]
-:description: The openldap module of sidera-module-library: OpenLDAP over TLS, with a tree of people, groups and service accounts
+:description: The openldap module of sidera-module-library: OpenLDAP over TLS, on one host or replicated, with a tree of people, groups and service accounts
 
 [preface]
 == About this manual
@@ -18,21 +18,32 @@ sidera's own manual covers the engine: courses, the fleet, parameters, secrets a
 
 == What it does
 
-It installs slapd from the distribution's packages on one host, and serves `ldaps://` with the certificate it is given.
+It installs slapd from the distribution's packages on one host, or on two or three that replicate to each other, and serves `ldaps://` with the certificates it is given.
 
 * The configuration is the module's own and the same on every system: a `slapd.conf`, a database apart from the package's, and a service, `iam-openldap`. The package's own service stays off.
 * It can add a tree once: `ou=people`, `ou=groups` and `ou=services`, with people (`inetOrgPerson`), groups (`groupOfNames`) and the service accounts that applications bind as (`simpleSecurityObject`). `tree()` builds the LDIF, as a secret when it holds passwords.
 
 The `iam` module loads this one, with `keycloak`.
 
+=== Several hosts
+
+Each host accepts writes and sends them to the others (OpenLDAP's multi-provider replication, `syncrepl`), over TLS, checking the certificate. Clients name all of them, such as `ldaps://ldap1 ldaps://ldap2`, and use the first that answers.
+
+* The hosts read each other as `cn=replicator,BASE`, an account that reads everything, password hashes included, and writes nothing.
+* The entries are made on one host and reach the others by replication. The module returns when all hold the same.
+* A change of the configuration restarts one host after another.
+* When the same entry is changed on two hosts at once, the later change wins, by the hosts' clocks: keep them in step (NTP).
+
+A directory on one host becomes one of several by naming more hosts: the module finds the host that has the entries, and the others copy it. Add each new host at the end, as the order gives the hosts their server IDs. A host that lost its data gets it back in the same way. Hosts that hold directories made apart are refused.
+
 == What it needs
 
 Host:: Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64.
 EPEL:: RHEL-like systems do not ship OpenLDAP's server; the EPEL repository does. The module enables EPEL only with `epel = True`. Without it, a repository of the host must have `openldap-servers`.
 No other directory:: A host whose package already holds a directory (`data.mdb`) is refused, and nothing changes. Versions of this module before 0.3.0 made such a directory: export it with `slapcat`, move the database away, and give the entries as the `tree`.
-Network:: Clients reach OpenLDAP on 636 (`ldaps://`).
-TLS:: A CA, and a certificate and key for the host, for the names clients use.
-Secrets:: The password of `cn=admin`, and those of the tree's people and service accounts. None of them reaches the logbook.
+Network:: Clients reach OpenLDAP on 636 (`ldaps://`), and so do the hosts each other.
+TLS:: A CA, and a certificate and key for each host, for the names clients use. With several hosts, also for the address in the fleet, by which they reach each other.
+Secrets:: The password of `cn=admin`, that of `cn=replicator` with several hosts, and those of the tree's people and service accounts. None of them reaches the logbook.
 
 OpenLDAP's configuration is `iam.conf`, with the certificates in `tls/`, in `/etc/ldap` on Debian and Ubuntu and in `/etc/openldap` elsewhere. Its database is `/var/lib/ldap/iam`, or `/var/lib/openldap/iam` on Alpine. Root of the host is the directory's administrator through `ldapi:///`, without a password.
 
@@ -45,7 +56,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 [cols="2,3,2,3,2",options="header"]
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
-| `openldap.star` | `grep`, `head` | `debconf-set-selections`, `debconf-show` | `slapd`, `ldap-utils`; `epel-release`, `openldap-servers`, `openldap-clients`; `openldap`, `openldap-back-mdb` | `ldapadd`, `ldappasswd`, `ldapsearch`, `ldapwhoami`
+| `openldap.star` | `grep`, `head`, `sort` | `debconf-set-selections`, `debconf-show` | `slapd`, `ldap-utils`; `epel-release`, `openldap-servers`, `openldap-clients`; `openldap`, `openldap-back-mdb`, `openldap-overlay-syncprov` | `ldapadd`, `ldappasswd`, `ldapsearch`, `ldapwhoami`, `slapcat`
 |===
 
 == Settings
@@ -58,10 +69,11 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |===
 |Parameter |Default |What it is
 
-|`host` |`host:ldap1` |The host: a selection of one.
-|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for the host.
+|`hosts` |`group:ldap` |The hosts: 1, 2 or 3. Add a new one at the end.
+|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each host.
 |`domain` |(required) |The DNS domain of the directory, such as `example.org`, which gives its base DN.
 |`admin_password` |(required) |The password of `cn=admin`, a secret reference such as `env:LDAP_ADMIN`.
+|`replicator_password` |`env:LDAP_REPLICATOR` |The password of `cn=replicator`, a secret reference. Read only with several hosts.
 |`epel` |`False` |On RHEL-like hosts, enable EPEL, which has OpenLDAP's server.
 |===
 
@@ -74,8 +86,9 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`domain` |(required) |The directory's DNS domain, which gives the base DN (`base_of`).
 |`admin_password` |(required) |The password of `cn=admin,BASE`, a secret.
 |`ca` |(required) |The PEM of the CA.
-|`cert` |(required) |The PEM of the server's certificate, for the names clients use.
-|`key` |(required) |The server's key, a secret.
+|`certs` |(required) |By host name, the PEM of each host's certificate, for the names clients use, and its address with several hosts.
+|`keys` |(required) |By host name, each host's key, a secret.
+|`replicator_password` |`None` |The password of `cn=replicator`, a secret. Needed with several hosts.
 |`organization` |`""` |The `o` of the base entry; empty is the domain.
 |`tree` |`None` |The entries to add once, as LDIF (a secret if it holds passwords), such as `tree()` makes. `None` adds nothing.
 |`epel` |`False` |On RHEL-like hosts, enable the EPEL repository.
@@ -86,11 +99,16 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `openldap/openldap.star` holds the module; `openldap/main.star` is the course that applies it as it is.
 
 `base_of(domain)`:: The base DN of a DNS domain: `example.org` is `dc=example,dc=org`. It refuses a domain that is not one.
-`ldap_settings(domain, admin_password, ca, cert, key, ...)`:: What a directory needs: see the table above.
+`ldap_settings(domain, admin_password, ca, certs, keys, ...)`:: What a directory needs: see the table above.
 `tree(base, people = {}, groups = {}, services = {}, mail_domain = "")`:: The LDIF of `ou=people`, `ou=groups` and `ou=services` under `base`, as a secret. `people` maps a uid to its password, a secret; each gets the mail `uid@mail_domain` when `mail_domain` is set. `groups` maps a cn to the uids of its members; it refuses an empty group and a member who is not a person. `services` maps a cn to its password.
 `system(h, p, s)`:: Installs the packages of the platform `p`, and returns what they call things. `directory()` calls it.
 `answers(h)`:: Fails until slapd answers on its local socket.
-`directory(h, s)`:: Installs slapd on `h`, with TLS and the tree of `s`, and sets the password of `cn=admin` when it differs. slapd serves `ldap:///`, `ldaps:///` and `ldapi:///`.
+`directory(hosts, s)`:: Installs slapd on `hosts`, with TLS and the tree of `s`, and sets the passwords of `cn=admin` and `cn=replicator` when they differ. It returns when every host holds the same entries. slapd serves `ldap:///`, `ldaps:///` and `ldapi:///`.
+`account(hosts, dn, password)`:: An account that an application binds as, such as `cn=app,ou=services,dc=example,dc=org`, in the directory of `hosts`: added if it is missing, and its password, a secret, set if it is another. Unlike the `services` of `tree()`, it can come later, and change.
+`add(h, ldif)`:: Adds the entries of `ldif`, a text or a secret, to the directory of `h`, if the first of them is not there.
+`in_sync(hosts, base)`:: Fails until every host holds the last change of each of the others.
+`base_id(h, p, s)`:: The `entryUUID` of the base entry on `h`, or an empty text; `directory()` finds with it the host that has the entries.
+`server(h, p, s, id, others)`:: The files and the service of one host, with the server ID `id`, which reads `others`. `directory()` calls it.
 `main(ctx)`:: The course of `main.star`: the directory, with its three empty branches.
 
 == A course
@@ -99,8 +117,9 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 [source,bash]
 ----
-sidera course apply -f fleet.star -p host=host:ldap1 -p tls=pki \
+sidera course apply -f fleet.star -p hosts=group:ldap -p tls=pki \
   -p domain=example.org -p admin_password=env:LDAP_ADMIN \
+  -p replicator_password=env:LDAP_REPLICATOR \
   openldap/main.star
 ----
 
@@ -110,18 +129,21 @@ sidera course apply -f fleet.star -p host=host:ldap1 -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.8.0",
+load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.9.0",
      "base_of", "directory", "ldap_settings", "tree")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
 )
 
 def main(ctx):
-    directory(ctx.fleet.host("ldap1"), ldap_settings(
+    hosts = [h for h in ctx.fleet.select("group:ldap")]
+    directory(hosts, ldap_settings(
         domain = "example.org", admin_password = secret("vault:ldap/admin"),
-        ca = ca_pem, cert = ldap_cert_pem, key = secret("vault:pki/ldap"),
+        replicator_password = secret("vault:ldap/replicator"), ca = ca_pem,
+        certs = {h.name: cert_pem[h.name] for h in hosts},
+        keys = {h.name: secret("vault:pki/ldap/" + h.name) for h in hosts},
         tree = tree(base_of("example.org"),
             people = {"alice": secret("vault:ldap/alice")},
             groups = {"admins": ["alice"]},
@@ -138,15 +160,26 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 * the base DN;
 * the LDIF of a tree, and its refusals;
 * the order of slapd's set-up, and its files, also with a tree without secrets;
+* three hosts: their configuration, the one host that the entries are made on, and the refusals;
 * the packages and paths of each family, EPEL only when asked, and the refusal of a directory made by others.
 
 == On the lab
 
-Applied on 2026-12-26 to the library's lab (`lab/README.md`): Ubuntu 24.04, Rocky Linux 9 and Alpine 3.23 through the `iam` module, and Debian 12 by its own course. A person was added to each and logged in over `ldaps://`, and a second run changed nothing. SELinux was enforcing on Rocky Linux, with slapd in its own domain, and AppArmor's profile confined slapd on Ubuntu; neither denied anything it needs.
+Applied on 2026-12-27 to the library's lab (`lab/README.md`), through the `iam` module: a directory of three hosts, on Ubuntu 24.04, Rocky Linux 9 and Alpine 3.23, and one of a single host on Debian 12. A person added to one host logged in on all of them over `ldaps://`, nobody could read a password hash without an account, and a second run changed nothing.
+
+* A directory made by version 0.8.0 on one host grew to three and kept its entries.
+* A person changed their password while a host was down. That host had the new one, and refused the old one, once it was back.
+* A host that lost its database had every entry again after the next run.
+* After a restart of the three hosts at once, all was as before.
+
+SELinux was enforcing on Rocky Linux, with slapd in its own domain, and AppArmor's profile confined slapd on Ubuntu; neither denied anything it needs.
 
 == Limits
 
-* One host: there is no replication yet.
+* The course refuses `--limit`, which would set up a member of a cluster as if it were alone.
+* A host that comes back after a change makes the others read all their entries once: `entryUUID` and `entryCSN` have no index. With many thousands of entries, that takes a while.
+* From two or three hosts back to one, stop slapd on the hosts that leave: the module changes only the hosts it is given.
 * slapd also serves plain `ldap://` on 389. Close it with a firewall if clients must not use it.
+* Whoever reaches slapd can read the entries without logging in, but for the passwords.
 * On Alpine, nothing rotates the service's log, `/var/log/iam-openldap.log`.
 * arm64 is supported, but the lab has only tested x86-64.

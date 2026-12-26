@@ -1,8 +1,9 @@
 """OpenLDAP: slapd from the distribution's archive, serving ldaps:// with the
 certificate given, and a tree of people, groups and service accounts.
-Debian, RHEL-like and Alpine hosts, with the same configuration.
+Debian, RHEL-like and Alpine hosts, with the same configuration. One host, or
+two or three that replicate to each other and all accept writes.
 
-    directory(h, ldap_settings(...))
+    directory(hosts, ldap_settings(...))
 
 Certificates and keys are given as their contents (keys as secrets), not as
 paths: a module from Git reads the files of its own repository, not those of
@@ -19,11 +20,11 @@ load("//platform/platform.star", "daemon", "platforms", "running")
 REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(
-    required = ["grep", "head"],
+    required = ["grep", "head", "sort"],
     optional = ["debconf-set-selections", "debconf-show"],
     provides = provides(
-        packages = ["epel-release", "ldap-utils", "openldap", "openldap-back-mdb", "openldap-clients", "openldap-servers", "slapd"],
-        tools = ["ldapadd", "ldappasswd", "ldapsearch", "ldapwhoami"],
+        packages = ["epel-release", "ldap-utils", "openldap", "openldap-back-mdb", "openldap-clients", "openldap-overlay-syncprov", "openldap-servers", "slapd"],
+        tools = ["ldapadd", "ldappasswd", "ldapsearch", "ldapwhoami", "slapcat"],
     ),
 )
 
@@ -42,7 +43,7 @@ LAYOUTS = {
         data = "/var/lib/ldap/iam", others = ["/var/lib/ldap/data.mdb"], run_dir = "", socket_dir = "",
     ),
     "alpine": struct(
-        packages = ["openldap", "openldap-back-mdb", "openldap-clients"], etc = "/etc/openldap", user = "ldap", modules = "/usr/lib/openldap",
+        packages = ["openldap", "openldap-back-mdb", "openldap-overlay-syncprov", "openldap-clients"], etc = "/etc/openldap", user = "ldap", modules = "/usr/lib/openldap",
         data = "/var/lib/openldap/iam", others = ["/var/lib/openldap/openldap-data/data.mdb"], run_dir = "", socket_dir = "/var/lib/openldap/run",
     ),
 }
@@ -54,13 +55,17 @@ def base_of(domain):
         fail("openldap: invalid domain %r" % domain)
     return ",".join(["dc=" + p for p in parts])
 
-def ldap_settings(domain, admin_password, ca, cert, key, organization = "", tree = None, epel = False):
+def ldap_settings(domain, admin_password, ca, certs, keys, replicator_password = None, organization = "", tree = None, epel = False):
     """What a directory needs.
 
     domain: its DNS domain, which gives the base DN (base_of).
     admin_password: the password of cn=admin,BASE, a secret.
-    ca, cert, key: the PEM of the CA, of the server's certificate (for the
-      names clients use) and of its key, a secret.
+    ca: the PEM of the CA that signed the hosts' certificates.
+    certs, keys: by host name, the PEM of each host's certificate (for the
+      names clients use, and its address if there are several hosts) and its
+      key, a secret.
+    replicator_password: the password of cn=replicator,BASE, a secret: the
+      hosts read each other with it. Needed with several hosts.
     organization: the o of the base entry (default: the domain).
     tree: the entries to add once, as LDIF (a secret if it holds passwords),
       such as tree(...) makes; None adds nothing.
@@ -69,7 +74,7 @@ def ldap_settings(domain, admin_password, ca, cert, key, organization = "", tree
     """
     return struct(
         domain = domain, base = base_of(domain), admin_password = admin_password,
-        ca = ca, cert = cert, key = key, organization = organization or domain, tree = tree, epel = epel,
+        ca = ca, certs = certs, keys = keys, replicator_password = replicator_password, organization = organization or domain, tree = tree, epel = epel,
     )
 
 def tree(base, people = {}, groups = {}, services = {}, mail_domain = ""):
@@ -115,27 +120,69 @@ def system(h, p, s):
         pkg.package(h, name = name, update_cache = i == 0, _become = True)
     return f
 
-def directory(h, s):
-    """Installs slapd on h, with TLS and the tree of s."""
-    p = platforms([h], sorted(LAYOUTS), "openldap")[h.name]
+def directory(hosts, s):
+    """Installs slapd on hosts, with TLS and the tree of s; returns when every
+    host holds the same entries. The order of hosts gives each its server ID:
+    add a new host at the end."""
+    if len(hosts) not in [1, 2, 3]:
+        fail("openldap: %d hosts: a directory has 1, 2 or 3" % len(hosts))
+    for h in hosts:
+        if h.name not in s.certs or h.name not in s.keys:
+            fail("openldap: no certificate or key for %s" % h.name)
+    if len(hosts) > 1 and s.replicator_password == None:
+        fail("openldap: several hosts need a replicator_password")
+    ps = platforms(hosts, sorted(LAYOUTS), "openldap")
+    for h in hosts:
+        for path in LAYOUTS[ps[h.name].family].others:
+            if file.stat(h, path = path, _become = True).out.exists:
+                fail("openldap: %s has a directory that this module did not make, in %s: export it with slapcat, move it away, and give its entries as the tree" % (h.name, path.rpartition("/")[0]))
+    ids = {h.name: base_id(h, ps[h.name], s) for h in hosts}
+    made = [h for h in hosts if ids[h.name]]
+    if len({ids[h.name]: True for h in made}) > 1:
+        fail("openldap: %s have directories made apart, which cannot replicate: keep one, and move the data of the others away" % ", ".join([h.name for h in made]))
+    join([spawn(system, h, ps[h.name], s) for h in hosts])
+    # one after another: clients go on with the others
+    for i, h in enumerate(hosts):
+        server(h, ps[h.name], s, i + 1, [o for o in hosts if o.name != h.name])
+
+    # entries are made on one host only, one that has them already if there is
+    # any, and reach the others by replication
+    first = made[0] if made else hosts[0]
+    dc = s.domain.split(".")[0]
+    add(first, "dn: %s\nobjectClass: top\nobjectClass: dcObject\nobjectClass: organization\no: %s\ndc: %s" % (s.base, s.organization, dc))
+    account([first], "cn=admin," + s.base, s.admin_password)
+    if len(hosts) > 1:
+        account([first], "cn=replicator," + s.base, s.replicator_password)
+    if s.tree != None:
+        add(first, s.tree)
+    retry(lambda: in_sync(hosts, s.base), attempts = 60, delay = "2s")
+
+def base_id(h, p, s):
+    """The entryUUID of the base entry in the module's own database on h, or
+    "" if there is none yet."""
     f = LAYOUTS[p.family]
-    for path in f.others:
-        if file.stat(h, path = path, _become = True).out.exists:
-            fail("openldap: %s has a directory that this module did not make, in %s: export it with slapcat, move it away, and give its entries as the tree" % (h.name, path.rpartition("/")[0]))
-    system(h, p, s)
+    if not file.stat(h, path = f.data + "/data.mdb", _become = True).out.exists:
+        return ""
+    return cmd.query(h, src = "openldap/scripts/base-id.sh", args = [f.etc + "/iam.conf", s.base], _become = True).out.stdout.strip()
+
+def server(h, p, s, id, others):
+    """The files and the service of one host, which replicates from others."""
+    f = LAYOUTS[p.family]
     tls = f.etc + "/tls"
     file.directory(h, path = tls, owner = "root", group = f.user, mode = "0750", _become = True)
     # as the user the package gives the parent to
     file.directory(h, path = f.data, mode = "0700", _become = f.user)
     if f.socket_dir:
         file.directory(h, path = f.socket_dir, mode = "0755", _become = f.user)
+    conf = template.render(
+        local.read(src = "openldap/templates/slapd.conf").out.content,
+        schemas = ["core", "cosine", "inetorgperson", "nis"], etc = f.etc, modules = f.modules, tls = tls, base = s.base, data = f.data,
+        id = id, others = [o.address for o in others], replicator = s.replicator_password if others else "")
     changed = [
         file.content(h, path = tls + "/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
-        file.content(h, path = tls + "/server.crt", data = s.cert, mode = "0644", _become = True).changed,
-        file.content(h, path = tls + "/server.key", secret_data = s.key, mode = "0640", group = f.user, _become = True).changed,
-        file.content(h, path = f.etc + "/iam.conf", mode = "0640", group = f.user, _become = True, data = template.render(
-            local.read(src = "openldap/templates/slapd.conf").out.content,
-            schemas = ["core", "cosine", "inetorgperson", "nis"], etc = f.etc, modules = f.modules, tls = tls, base = s.base, data = f.data)).changed,
+        file.content(h, path = tls + "/server.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
+        file.content(h, path = tls + "/server.key", secret_data = s.keys[h.name], mode = "0640", group = f.user, _become = True).changed,
+        file.content(h, path = f.etc + "/iam.conf", mode = "0640", group = f.user, _become = True, **({"secret_data": conf} if type(conf) == "secret" else {"data": conf})).changed,
         # slapd opens its ports as root, and then changes to its user
         daemon(h, p, SERVICE, description = "OpenLDAP", command = "/usr/sbin/slapd", user = "root", run_dir = f.run_dir, nofile = 65536, confined = True,
                args = ["-d", "0", "-u", f.user, "-g", f.user, "-f", f.etc + "/iam.conf", "-h", "ldap:/// ldaps:/// ldapi:///"]),
@@ -145,19 +192,29 @@ def directory(h, s):
         service.service(h, name = "slapd", state = "stopped", enabled = False, _become = True)
     running(h, p, SERVICE, restart = any(changed))
     retry(lambda: answers(h), attempts = 30, delay = "1s")
-    dc = s.domain.split(".")[0]
-    cmd.ensure(h, src = "openldap/scripts/ldap-base.sh", args = [s.base], secret_env = {"ADMIN": s.admin_password}, _become = True, env = {
-        "BASE": "dn: %s\nobjectClass: top\nobjectClass: dcObject\nobjectClass: organization\no: %s\ndc: %s" % (s.base, s.organization, dc),
-        "ENTRY": "dn: cn=admin,%s\nobjectClass: organizationalRole\nobjectClass: simpleSecurityObject\ncn: admin\nuserPassword: {SSHA}none" % s.base,
-    })
-    if s.tree != None:
-        # a tree without passwords renders as plain text
-        env, secret_env = {}, {}
-        if type(s.tree) == "secret":
-            secret_env["LDIF"] = s.tree
-        else:
-            env["LDIF"] = s.tree
-        cmd.ensure(h, src = "openldap/scripts/ldap-add.sh", env = env, secret_env = secret_env, _become = True)
+
+def add(h, ldif):
+    """Adds the entries of ldif to the directory of h, if the first of them is
+    not there."""
+    env, secret_env = {}, {}
+    if type(ldif) == "secret":
+        secret_env["LDIF"] = ldif
+    else:
+        env["LDIF"] = ldif
+    cmd.ensure(h, src = "openldap/scripts/ldap-add.sh", env = env, secret_env = secret_env, _become = True)
+
+def account(hosts, dn, password):
+    """An account that applications bind as, such as
+    cn=app,ou=services,dc=example,dc=org, with its password, a secret: added if
+    it is missing, and its password set if it is another. The entry above it
+    must be there. hosts: those of the directory; the first one is written to."""
+    cmd.ensure(hosts[0], src = "openldap/scripts/account.sh", args = [dn], secret_env = {"PW": password}, _become = True)
+
+def in_sync(hosts, base):
+    """Fails until every host holds the last change of each of the others."""
+    states = {h.name: cmd.query(h, src = "openldap/scripts/state.sh", args = [base], _become = True).out.stdout for h in hosts}
+    if len(hosts) > 1 and ("" in states.values() or len({v: True for v in states.values()}) > 1):
+        fail("openldap: the hosts differ: %s" % states)
 
 def answers(h):
     """Fails until slapd answers on its local socket, which only root and slapd

@@ -1,14 +1,13 @@
 # Identity: OpenLDAP and Keycloak
 
-The [`openldap`](../openldap) and [`keycloak`](../keycloak) modules, applied together to one host each. Either can be left out.
+The [`openldap`](../openldap) and [`keycloak`](../keycloak) modules together, each on one host or as a cluster: the people of the directory log in to a realm of Keycloak. The [`patroni`](../patroni) module makes the database of a cluster of Keycloak, unless there is one.
 
 ```bash
-sidera course apply -f fleet.star -p ldap=host:ldap1 -p keycloak=host:kc1 -p tls=pki -p domain=example.org \
-  -p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN \
-  iam/main.star
+sidera course apply -f fleet.star -p ldap=group:ldap -p keycloak=group:kc -p db=group:db \
+  -p keycloak_url=https://id.example.org -p tls=pki -p domain=example.org -p realm=acme iam/main.star
 ```
 
-`pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for the two hosts. `-p realm=realms/acme.json` imports a realm export of the project, which names the directory as its user federation: the course does not connect the two. The manual shows a course of a project that loads both modules.
+`pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each host. The passwords come from environment variables, such as `LDAP_ADMIN` and `KC_ADMIN`, or from any other secret source: the manual lists them. `keycloak_url` is the address of your load balancer. With one host of each, `-p ldap=host:ldap1 -p keycloak=host:kc1` is enough, without `db` and `keycloak_url`.
 
 ## Manual
 

@@ -6,7 +6,7 @@ PostgreSQL from [PGDG](https://www.postgresql.org/download/linux/), managed by [
 - Patroni reaches etcd over mutual TLS. A cluster made by the library before 0.7.0, whose etcd was in the clear, is moved without stopping PostgreSQL: see the manual.
 - The first host bootstraps the cluster and the others join it. Replication is synchronous in quorum mode with one synchronous standby, `pg_rewind` is on, and clients connect with TLS 1.3 and SCRAM.
 - Text sorts the same on every system: databases use PostgreSQL's builtin `C.UTF-8` order (the locale `C` before version 17), so a replica on another distribution can trust its indexes.
-- `pg_hba` admits the members, and the CIDRs of `clients`.
+- `pg_hba` admits the members, and the CIDRs of `clients`. `database()` makes a database and its role.
 
 ## Running it
 
@@ -21,11 +21,11 @@ sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.8.0", "cluster", "settings")
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.9.0", "cluster", "settings")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
 )
 
 def main(ctx):

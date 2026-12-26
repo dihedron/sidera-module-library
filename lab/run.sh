@@ -7,13 +7,13 @@
 #   lab/run.sh verify   verify.star: every service answers, over TLS; and
 #                       vault/verify.star: a secret read back through vault:
 #   lab/run.sh again    apply again: no operation may change anything
-#   lab/run.sh failover the drills of openbao, etcd, patroni and kafka: each cluster
+#   lab/run.sh failover the drills of openbao, etcd, patroni, kafka and iam: each cluster
 #                       loses its leader and takes it back, then every host
 #                       restarts; apply unseals openbao after it
 #   lab/run.sh down     destroy the lab and .state
 #
 # LAB_GROUPS names the groups of machines to build and to test, separated by
-# spaces: db (Patroni on three systems), iam, bao (OpenBao, etcd and Kafka, one host
+# spaces: db (Patroni on three systems), iam (which needs db), bao (OpenBao, etcd and Kafka, one host
 # of each system) and el (Patroni, OpenBao and Kafka on Rocky Linux). Default:
 # all of them. Two more take the machines of sidera's BSD lab (its
 # test/lab/bsd/lab.sh up), whose state directory LAB_BSD names: bsd (OpenBao on
@@ -48,7 +48,7 @@ secrets() {
 	[ -f "$state/secrets.env" ] || {
 		umask 077
 		{
-			for v in PG_PASSWORD REPL_PASSWORD LDAP_ADMIN KC_ADMIN KV_VALUE ALICE; do
+			for v in PG_PASSWORD REPL_PASSWORD LDAP_ADMIN LDAP_REPLICATOR KC_ADMIN KC_LDAP KC_DB_PASSWORD KV_VALUE ALICE ALICE_NEW; do
 				printf '%s=%s\n' "$v" "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
 			done
 			printf 'KAFKA_ID=%s\n' "$(head -c 16 /dev/urandom | base64 | tr +/ -_ | tr -d =)"
@@ -132,40 +132,25 @@ etcd() {
 	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki etcd/main.star
 }
 
-# iam LDAP KEYCLOAK ARGS: OpenLDAP on the host LDAP, and Keycloak on KEYCLOAK,
-# if any, with the realm people, whose people are those of LDAP.
+# iam ARGS: OpenLDAP and Keycloak as clusters on three systems, with the
+# PostgreSQL of the group db; and one host of each, in the same realm.
 iam() {
-	ldap=$1 kc=$2
-	shift 2
-	realm=
-	[ -z "$kc" ] || {
-		realm="lab/.state/$kc/people.json"
-		mkdir -p "$root/lab/.state/$kc"
-		url="ldaps://$(hosts | sed -n "s/^$ldap=//p")"
-		(umask 077 && jq --arg url "$url" '.components[][0].config += {connectionUrl: [$url], bindCredential: [env.LDAP_ADMIN]}' \
-			"$lab/files/realm.json" >"$root/$realm")
-	}
-	module "$@" -p "ldap=host:$ldap" -p "keycloak=${kc:+host:$kc}" -p "realm=$realm" -p epel=true -p tls=lab/.state/pki \
-		-p domain=example.org -p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN iam/main.star
+	module "$@" -p ldap=group:identity -p keycloak=group:identity -p db=group:db -p keycloak_url=https://id.modules.lab:8443 \
+		-p realm=people -p realm_export=lab/files/people.json -p epel=true -p tls=lab/.state/pki -p domain=example.org iam/main.star
+	module "$@" -p ldap=host:iam4 -p keycloak=host:iam5 -p keycloak_url=https://id.modules.lab:8443 \
+		-p realm=people -p realm_export=lab/files/people.json -p tls=lab/.state/pki -p domain=example.org iam/main.star
 }
 
 apply() {
-	! has db || patroni db "$@"
+	# iam makes the cluster of db, and lets Keycloak in
+	! has db || has iam || patroni db "$@"
 	! has el || patroni el "$@"
 	! has bao || etcd bao "$@"
 	! has bao || openbao bao "$@"
 	for c in el bsd mix; do ! has "$c" || openbao "$c" "$@"; done
 	! has bao || kafka bao "$@"
 	! has el || kafka el "$@"
-	# each Keycloak reads the people of the OpenLDAP of another system
-	! has iam || {
-		iam iam2 iam1 "$@"
-		iam iam3 iam2 "$@"
-		iam iam1 iam3 "$@"
-		# and one directory by its own course
-		module "$@" -p host=host:iam4 -p epel=true -p tls=lab/.state/pki -p domain=example.org \
-			-p admin_password=env:LDAP_ADMIN openldap/main.star
-	}
+	! has iam || iam "$@"
 }
 
 case "${1:-}" in
@@ -176,6 +161,7 @@ up)
 	mkdir -p "$state"
 	chmod 700 "$state"
 	[ -f "$state/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C "$PROJECT" -f "$state/id_ed25519"
+	! has iam || has db || die "iam needs the group db, whose PostgreSQL it uses"
 	! has bsd || ! has mix || die "bsd and mix take the same machines: one at a time"
 	if [ "$(only)" = "[]" ]; then
 		: >"$state/fleet.star"
@@ -227,6 +213,7 @@ verify)
 		-p alice_password=env:ALICE verify.star:iam_only)
 	;;
 failover)
+	secrets
 	# openbao first: the restarts of the others seal it again
 	for c in $OPENBAO; do
 		! has "$c" || {
@@ -244,6 +231,12 @@ failover)
 	for c in bao el; do
 		! has "$c" || module -p "hosts=group:$c" kafka/drill.star
 	done
+	! has iam || {
+		(cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p alice_password=env:ALICE -p new_password=env:ALICE_NEW drill.star)
+		# another password for Keycloak's account in the directory, and back
+		(KC_LDAP="$KC_LDAP-2" && export KC_LDAP && iam && iam --detailed-exitcode)
+		iam
+	}
 	;;
 down)
 	(cd "$lab" && "$SIDERA" course apply -o plain down.star -p destroy="$PROJECT")

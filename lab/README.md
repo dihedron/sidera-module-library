@@ -5,13 +5,14 @@ LXD virtual machines that the modules of services (`etcd`, `iam`, `kafka`, `open
 | Machine | System | Address | Runs |
 | --- | --- | --- | --- |
 | `db1`, `db2`, `db3` | Ubuntu 24.04, Debian 12, Rocky Linux 9 | 10.245.0.11 to .13 | a Patroni cluster on three systems |
-| `iam1` to `iam4` | Ubuntu 24.04, Rocky Linux 9, Alpine 3.23, Debian 12 | 10.245.0.14 to .17 | OpenLDAP on each, and Keycloak on all but Debian 12 (it lacks Java 21), with the people of another host's OpenLDAP |
+| `iam1`, `iam2`, `iam3` | Ubuntu 24.04, Rocky Linux 9, Alpine 3.23 | 10.245.0.14 to .16 | OpenLDAP and Keycloak, each a cluster on three systems, with the PostgreSQL of `db1` to `db3` |
+| `iam4`, `iam5` | Debian 12, Ubuntu 24.04 | 10.245.0.17 and .18 | one OpenLDAP and one Keycloak with its embedded database |
 | `bao1` to `bao5` | Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12 | 10.245.0.21 to .25 | an OpenBao, an etcd and a Kafka cluster on five systems |
 | `el1`, `el2`, `el3` | Rocky Linux 9 | 10.245.0.31 to .33 | a Patroni, an OpenBao and a Kafka cluster on Rocky Linux |
 | `mix1`, `mix2` | Rocky Linux 9, Alpine 3.23 | 10.245.0.41 and .42 | an OpenBao cluster together with the three BSDs |
 | `freebsd`, `openbsd`, `netbsd` | FreeBSD 15.2, OpenBSD 8.0, NetBSD 11.1 | 10.243.0.11 to .13 | an OpenBao cluster, of the three alone (`bsd`) or with `mix1` and `mix2` (`mix`) |
 
-`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="db"` is Patroni on three systems only; the groups are `db`, `iam`, `bao` and `el`, and two that are built only when named, `bsd` and `mix`. Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
+`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="db"` is Patroni on three systems only; the groups are `db`, `iam` (which needs `db`), `bao` and `el`, and two that are built only when named, `bsd` and `mix`. Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
 
 Each has 2 CPUs, 2 GiB and 8 GiB of disk, in the LXD project `sidera-modules-lab`, on the network `sr-modlab` (10.245.0.0/24) and the ZFS pool `sidera-modules-lab` (dataset `data/sidera-modules-lab`). The plugin removes only what carries the owner key `user.sidera-modules-lab`. The settings are the parameters of `machines.star`.
 
@@ -22,7 +23,7 @@ SIDERA=sidera lab/run.sh up       # the machines, .state/fleet.star with their h
 SIDERA=sidera lab/run.sh apply    # patroni, etcd, openbao (init, then open with three shares), kafka, iam
 SIDERA=sidera lab/run.sh verify   # each service answers, over TLS, and a KV secret reads back through vault:
 SIDERA=sidera lab/run.sh again    # apply again: it fails if any operation changes something
-SIDERA=sidera lab/run.sh failover # each cluster of Patroni, etcd, Kafka and OpenBao loses its leader, then every host restarts
+SIDERA=sidera lab/run.sh failover # each cluster of Patroni, etcd, Kafka and OpenBao loses its leader, then every host restarts; alice changes her password while a host of OpenLDAP and Keycloak is down
 SIDERA=sidera lab/run.sh down     # destroy the lab and .state
 ```
 

@@ -2,7 +2,8 @@
 Patroni's leader and two streaming standbys, a login over TLS, and the same order
 of text on every member; OpenBao
 unsealed, with one active member and three Raft peers; an LDAP bind over
-ldaps://; Keycloak's issuer and an admin token over https; Kafka's records, read back from
+ldaps://, with the same people on every host; Keycloak's members in one cluster,
+and a person of the directory logged in on each; Kafka's records, read back from
 every member, and nobody let in without a certificate."""
 
 load("@op//cmd", "cmd")
@@ -33,9 +34,30 @@ def openbao_only(ctx):
 
 def iam_only(ctx):
     p = ctx.params
-    hosts = [h for h in ctx.fleet.select("group:iam")]
-    ldaps = {h.name: ldap(h, p) for h in hosts}
-    return {"ldap": ldaps, "keycloak": {h.name: keycloak(h, p) for h in hosts if h.name != "iam4"}}
+    three = [h for h in ctx.fleet.select("group:identity")]
+    alone = ctx.fleet.host("iam4")
+    ldaps = {}
+    for hosts in [three, [alone]]:
+        # alice is added to one host, and the others know her
+        cmd.ensure(hosts[0], args = at_ldap(hosts[0], p), secret_env = {"ALICE": secret(p.alice_password)}, _become = True, src = "alice.sh")
+        for h in hosts:
+            ldaps[h.name] = retry(lambda: ldap(h, p), attempts = 10, delay = "1s")
+    members = three + [ctx.fleet.host("iam5")]
+    for i, h in enumerate(members):
+        # her session is known to another member too
+        keycloak(h, three[i - 1] if h in three else h, p)
+    return {"ldap": ldaps, "keycloak": [h.name for h in members], "members": one_cluster(ctx, len(three))}
+
+def one_cluster(ctx, n):
+    """The members of Keycloak's cluster as they stand in its database: one
+    coordinator, or they do not see each other."""
+    db = [h for h in ctx.fleet.select("group:db")][0]
+    def seen():
+        got = cmd.query(db, script = "psql -XAt -d keycloak -c 'select count(*), count(*) filter (where coord) from jgroups_ping'", _become = "postgres").out.stdout.strip()
+        if got != "%d|1" % n:
+            fail("keycloak: members and coordinators: %s, not %d|1" % (got, n))
+        return n
+    return retry(seen, attempts = 20, delay = "3s")
 
 def etcd_only(ctx):
     return etcd([h for h in ctx.fleet.select(ctx.params.hosts)])
@@ -134,33 +156,38 @@ def openbao(hosts, p):
     return {"active": active[0].name, "voters": voters}
 
 # the CAs are in directories of root and the service's group: root reads them
-def ldap(h, p):
+def at_ldap(h, p):
+    """The address, the base and the CA of the directory on h."""
     ca = [d + "/tls/ca.crt" for d in ["/etc/ldap", "/etc/openldap"] if file.stat(h, path = d + "/tls/ca.crt", _become = True).out.exists][0]
-    base = ",".join(["dc=" + part for part in p.domain.split(".")])
-    args = [h.address, base, ca]
-    env = {"PW": secret(p.ldap_admin_password), "ALICE": secret(p.alice_password)}
-    who = cmd.sh(h, script = 'printf %s "$PW" | LDAPTLS_CACERT="$3" ldapwhoami -H "ldaps://$1" -x -D "cn=admin,$2" -y /dev/stdin',
-                 args = args, secret_env = env, _become = True).out.stdout.strip()
-    # a person, with the password in the clear in the request: slapd hashes it
-    cmd.ensure(h, args = args, secret_env = env, _become = True, src = "alice.sh")
+    return [h.address, ",".join(["dc=" + part for part in p.domain.split(".")]), ca]
+
+def ldap(h, p):
+    args = at_ldap(h, p)
+    who = [cmd.sh(h, script = 'printf %s "$PW" | LDAPTLS_CACERT="$3" ldapwhoami -H "ldaps://$1" -x -D "$4,$2" -y /dev/stdin',
+                  args = args + [dn], secret_env = {"PW": secret(ref)}, _become = True).out.stdout.strip()
+           for dn, ref in [("cn=admin", p.ldap_admin_password), ("uid=alice,ou=people", p.alice_password)]]
     ous = cmd.query(h, script = 'LDAPTLS_CACERT="$3" ldapsearch -LLL -H "ldaps://$1" -x -b "$2" -s one "(objectClass=organizationalUnit)" ou',
                     args = args, _become = True).out.stdout
+    # nobody reads a password, and strangers read no more than names
+    seen = cmd.query(h, script = 'LDAPTLS_CACERT="$3" ldapsearch -LLL -H "ldaps://$1" -x -b "$2" userPassword', args = args, _become = True).out.stdout
+    if "userPassword:" in seen:
+        fail("%s: passwords can be read" % h.name)
     # but for root's right to read any file, which slapd tries and does without
     denied = cmd.query(h, script = """dmesg | awk '/avc: +denied|apparmor="DENIED"/ && /slapd|java/ && !/capname="dac_/'""", _become = True).out.stdout
     if denied:
         fail("%s: denied: %s" % (h.name, denied))
     return {"whoami": who, "ous": sorted([l.split(": ")[1] for l in ous.splitlines() if l.startswith("ou: ")])}
 
-def keycloak(h, p):
-    url = "https://%s:8443" % h.address
-    issuer = json.decode(cmd.query(h, script = 'curl -fsS --cacert /etc/keycloak/ca.crt "$1/realms/master/.well-known/openid-configuration"', args = [url], _become = True).out.stdout)["issuer"]
-    token = cmd.sh(h, script = 'printf %s "$PW" | curl -fsS --cacert /etc/keycloak/ca.crt -d grant_type=password -d client_id=admin-cli -d username=admin --data-urlencode password@- "$1/realms/master/protocol/openid-connect/token" | grep -c access_token',
-                      args = [url], secret_env = {"PW": secret(p.keycloak_admin_password)}, _become = True).out.stdout.strip()
-    if token != "1":
-        fail("keycloak: no admin token")
-    # alice is in the OpenLDAP of another host
-    alice = cmd.sh(h, script = 'printf %s "$PW" | curl -sS --cacert /etc/keycloak/ca.crt -d grant_type=password -d client_id=lab -d username=alice --data-urlencode password@- "$1/realms/people/protocol/openid-connect/token"',
-                   args = [url], secret_env = {"PW": secret(p.alice_password)}, _become = True, _name = "log alice in").out.stdout
-    if "access_token" not in alice:
-        fail("keycloak: %s: alice cannot log in: %s" % (h.name, alice))
-    return {"issuer": issuer, "admin_token": True, "alice": True}
+def keycloak(h, other, p):
+    logs_in(h, h, secret(p.keycloak_admin_password), realm = "master", client = "admin-cli", user = "admin")
+    return logs_in(h, other, secret(p.alice_password))
+
+def logs_in(h, other, password, ok = True, realm = "people", client = "lab", user = "alice"):
+    """Logs user in on h, and goes on with the session on the host other."""
+    got = cmd.sh(h, src = "login.sh", args = [h.address, realm, client, user, other.address], secret_env = {"PW": password}, _become = True).out.stdout.strip()
+    if ok and got != "in":
+        fail("keycloak: %s: %s cannot log in: %s" % (h.name, user, got))
+    return got
+
+def ready(h):
+    cmd.query(h, script = "curl -fsk https://127.0.0.1:9000/health/ready | grep -q UP")

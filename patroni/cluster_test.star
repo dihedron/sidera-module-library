@@ -3,7 +3,7 @@
 sidera course test patroni
 """
 
-load("//patroni/cluster.star", "PGDG_FINGERPRINT", "PGDG_YUM_KEYS", "cluster", "ready", "settings", "sorting")
+load("//patroni/cluster.star", "PGDG_FINGERPRINT", "PGDG_YUM_KEYS", "cluster", "database", "ready", "settings", "sorting")
 
 SUMS = """aaaa  etcd-v3.6.5-darwin-arm64.zip
 %s  etcd-v3.6.5-linux-amd64.tar.gz
@@ -60,7 +60,7 @@ def installed(fingerprint = "", patronictl = READY, systems = {}, made = False, 
     mock.op("file.stat", answer = lambda c: {"returns": {"exists": plain if c.args["path"].endswith("/patroni-etcd.service") else made}})
     mock.op("http.get", answer = lambda c: {"returns": {"body": SUMS if c.args["url"].endswith("SHA256SUMS") else "KEY"}})
     mock.op("cmd.query", answer = query(fingerprint, patronictl, unsafe, paused))
-    for op in ["cmd.ensure", "cmd.sh", "file.absent", "file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.restart", "service.service", "user.group", "user.user"]:
+    for op in ["cmd.ensure", "cmd.sh", "file.absent", "file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.reload", "service.restart", "service.service", "user.group", "user.user"]:
         mock.op(op)
 
 def packages(name):
@@ -224,3 +224,20 @@ def test_etcd_elsewhere(ctx):
     cluster(hosts, config(hosts, etcd_endpoints = ["10.0.0.9:2379"]))
     assert.eq(len(mock.calls("file.download")), 1)  # that of the first cluster
     assert.fails(lambda: config(hosts, etcd_hosts = apart, etcd_endpoints = ["10.0.0.9:2379"]), "give one of them")
+
+def test_a_running_member_reads_a_change(ctx):
+    installed()
+    # one that this run starts has read it already
+    mock.op("file.content", answer = lambda c: {"changed": c.args["path"].endswith("/pg.yml") and c.host != "db3"})
+    mock.op("service.service", answer = lambda c: {"changed": c.host == "db1" and c.args.get("state") == "started"})
+    hosts = nodes()
+    cluster(hosts, config(hosts, clients = ["10.0.0.9/32"]))
+    assert.eq([c.host for c in mock.calls("service.reload")], ["db2"])
+
+def test_database(ctx):
+    installed()
+    hosts = nodes()
+    database(hosts, config(hosts), "keycloak", secret("env:KC"))
+    c = mock.calls("cmd.ensure")[0]
+    assert.eq((c.host, c.args["args"]), ("db1", ["keycloak", "10.0.0.1"]))
+    assert.fails(lambda: database(hosts, config(hosts), "key-cloak", secret("env:KC")), "want letters")

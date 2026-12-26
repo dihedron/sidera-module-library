@@ -4,17 +4,18 @@ addresses as fleet.star, which up.star writes from them."""
 # bao1-bao5: the OpenBao cluster, one host of each system; el1-el3: another one,
 # all on Rocky Linux, and a Patroni cluster; mix1-mix2: the Linux members of an
 # OpenBao cluster with the three BSDs (run.sh); db1-db3: a Patroni cluster on three
-# systems; iam1-iam4: OpenLDAP on each
-# system, and Keycloak on all but Debian 12, which has no Java 21. The hosts of
+# systems, whose PostgreSQL also serves iam1-iam3: OpenLDAP and Keycloak, each a
+# cluster on three systems; iam4 and iam5: one host of each. The hosts of
 # the group selinux run it enforcing (prepare.star).
 MACHINES = [
     {"name": "db1", "image": "ubuntu:24.04", "host": 11, "groups": ["db"]},
     {"name": "db2", "image": "images:debian/12/cloud", "host": 12, "groups": ["db"]},
     {"name": "db3", "image": "images:rockylinux/9/cloud", "host": 13, "groups": ["db", "selinux"]},
-    {"name": "iam1", "image": "ubuntu:24.04", "host": 14, "groups": ["iam"]},
-    {"name": "iam2", "image": "images:rockylinux/9/cloud", "host": 15, "groups": ["iam", "selinux"]},
-    {"name": "iam3", "image": "images:alpine/3.23/cloud", "host": 16, "groups": ["iam"]},
+    {"name": "iam1", "image": "ubuntu:24.04", "host": 14, "groups": ["iam", "identity"]},
+    {"name": "iam2", "image": "images:rockylinux/9/cloud", "host": 15, "groups": ["iam", "identity", "selinux"]},
+    {"name": "iam3", "image": "images:alpine/3.23/cloud", "host": 16, "groups": ["iam", "identity"]},
     {"name": "iam4", "image": "images:debian/12/cloud", "host": 17, "groups": ["iam"]},
+    {"name": "iam5", "image": "ubuntu:24.04", "host": 18, "groups": ["iam"]},
     {"name": "bao1", "image": "images:rockylinux/9/cloud", "host": 21, "groups": ["bao", "selinux"]},
     {"name": "bao2", "image": "ubuntu:24.04", "host": 22, "groups": ["bao"]},
     {"name": "bao3", "image": "images:alpine/3.23/cloud", "host": 23, "groups": ["bao"]},
