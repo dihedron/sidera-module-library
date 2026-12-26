@@ -10,6 +10,8 @@ each host.
 load("@op//local", "local")
 load("//kafka/cluster.star", "cluster", "settings")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 PARAMS = params(
     hosts = param.string(default = "group:kafka", doc = "the members: 3 or 5 hosts, always in the same order"),
     tls = param.string(doc = "directory of the project with ca.crt, NAME.crt and NAME.key"),

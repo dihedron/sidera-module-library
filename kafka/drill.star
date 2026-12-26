@@ -10,6 +10,8 @@ load("@op//service", "service")
 load("@op//system", "system")
 load("//kafka/cluster.star", "ready", "status")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 PARAMS = params(
     hosts = param.string(doc = "the members of the cluster, in the order of its course"),
 )

@@ -4,6 +4,8 @@ on a host, so that no value leaves the secrets."""
 
 load("@op//cmd", "cmd")
 
+REQUIRES = requires(sidera = ">=0.12.0", plugins = {"vault": ">=0.2.0"})
+
 TOOLS = tools(required = ["bao", "grep"])
 
 PARAMS = params(

@@ -192,8 +192,13 @@ sidera course apply -f fleet.star -p level=2 -p reboot=true \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.4.1",
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.5.0",
      "harden")
+
+REQUIRES = requires(
+    sidera = ">=0.12.0",
+    modules = {"github.com/dihedron/sidera-module-library": ">=0.5.0"},
+)
 ----
 
 A project calls `harden(h, p)` on its own hosts, with `p` holding the fields of the table above. `sidera module lock` pins the library to a commit and a hash of its files before the first run.

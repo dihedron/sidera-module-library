@@ -13,7 +13,14 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.4.1: needs sidera 0.10.3 or later. It drops the library's own way around a fault of `daemon_reload`, which sidera 0.10.3 fixes: with an earlier sidera, a service that takes the place of a package's one, as when OpenBao is upgraded from 0.2.0, may go on running the package's.
+0.5.0: needs sidera 0.12.0 or later, and says so itself: every module declares the versions of sidera it works with, and sidera compares them before a run. The modules do what they did in 0.4.1, but for one fix: `kafka` failed to make a cluster whose `cluster_id` starts with `-`, as one random identifier in 64 does.
+
+Before upgrading:
+
+- Install sidera 0.12.0, and the new versions of the plugins your project pins.
+- A course that loads the library says which versions of it it works with: `REQUIRES = requires(sidera = ">=0.12.0", modules = {"github.com/dihedron/sidera-module-library": ">=0.5.0"})`.
+
+0.4.1 drops the library's own way around a fault of `daemon_reload`, which sidera 0.10.3 fixes: with an earlier sidera, a service that takes the place of a package's one, as when OpenBao is upgraded from 0.2.0, may go on running the package's.
 
 Since 0.4.0, every module of a service runs on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts, and all but `patroni` on Alpine; a cluster can mix them.
 
@@ -47,10 +54,15 @@ From a clone, on your fleet:
 sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/site.star
 ```
 
-From your own project, once sidera has modules from Git (sidera 0.6):
+From your own project:
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.4.1", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.5.0", "harden")
+
+REQUIRES = requires(
+    sidera = ">=0.12.0",
+    modules = {"github.com/dihedron/sidera-module-library": ">=0.5.0"},
+)
 ```
 
 `sidera module lock` pins the library to a commit and a hash of its files, and every run checks them: nothing changes under you until you run `sidera module lock --update`.
@@ -59,6 +71,7 @@ load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star
 
 - Each module is a directory. Paths in loads and in `src` start at the root of the library: `load("//cis/ubuntu-24.04/rules/common.star", ...)`, `src = "cis/ubuntu-24.04/rules/setup_modules.sh"`.
 - A module's scripts are POSIX `sh`, next to the code that runs them, and pass `shellcheck -s sh`.
+- Every module that a project can load or apply says in `REQUIRES` which versions of sidera it works with. Raise the lower bound when a module needs a newer one.
 - Every module has tests in `*_test.star`, run by `sidera course test` against mocked operations, with no host.
 - Every module has a manual, `MODULE/manual.adoc`: `make docs` builds them, and each release attaches them as PDFs, `sidera-module-NAME-manual-VERSION.pdf`, with their `checksums.txt`.
 - [`lab/`](lab) applies the modules that install services to LXD virtual machines before a release, and checks that a second run changes nothing.

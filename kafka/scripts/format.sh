@@ -11,5 +11,5 @@ apply() {
 		echo "/var/lib/kafka/data belongs to another cluster: $(grep '^cluster.id=' "$meta"), not $1" >&2
 		return 1
 	fi
-	LOG_DIR=/var/lib/kafka /opt/kafka/bin/kafka-storage.sh format --cluster-id "$1" --config /etc/kafka/server.properties >&2
+	LOG_DIR=/var/lib/kafka /opt/kafka/bin/kafka-storage.sh format "--cluster-id=$1" --config /etc/kafka/server.properties >&2
 }

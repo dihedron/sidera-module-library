@@ -10,6 +10,8 @@ load("@op//service", "service")
 load("@op//system", "system")
 load("//patroni/cluster.star", "leader", "ready")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 PARAMS = params(
     hosts = param.string(doc = "the members of the cluster"),
     scope = param.string(default = "pg", doc = "the name of the cluster"),
