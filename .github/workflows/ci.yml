@@ -38,10 +38,8 @@ jobs:
         with:
           go-version: stable
 
-      # course test is newer than the latest release: sidera's main until
-      # the release that has it
       - name: Install sidera
-        run: go install github.com/dihedron/sidera/cmd/sidera@main
+        run: go install github.com/dihedron/sidera/cmd/sidera@v0.12.0
 
       - name: Check
         run: make check

@@ -3,9 +3,9 @@
   "plugins": [
     {
       "name": "vault",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "sha256": {
-        "linux_amd64": "962d5f594a717c7a610d706b4e3094a65b9dd36725dc15401c4251c3ad3078cf"
+        "linux_amd64": "8006e9638167897a96e47f731119904e02eb54e6ff7a1a372460dc563a849757"
       }
     }
   ]
