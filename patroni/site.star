@@ -9,6 +9,8 @@ each host.
 load("@op//local", "local")
 load("//patroni/cluster.star", "PGDG_FINGERPRINT", "cluster", "settings")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 PARAMS = params(
     hosts = param.string(default = "group:db", doc = "the members: 3 or 5 hosts; the first bootstraps"),
     tls = param.string(doc = "directory of the project with ca.crt, NAME.crt and NAME.key"),

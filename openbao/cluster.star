@@ -22,6 +22,8 @@ load("@op//pkg", "pkg")
 load("@op//user", "user")
 load("//lib/platform.star", "daemon", "platforms", "running")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(
     required = ["grep", "sleep"],
     provides = provides(packages = ["curl", "tar"], tools = ["bao", "curl", "tar"]),

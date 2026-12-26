@@ -7,6 +7,8 @@ load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//system", "system")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(
     optional = ["getenforce", "setenforce"],
     provides = provides(packages = ["selinux-policy-targeted"]),

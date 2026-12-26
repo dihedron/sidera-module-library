@@ -16,6 +16,8 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("//lib/platform.star", "daemon", "platforms", "running")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(
     required = ["grep", "head"],
     optional = ["debconf-set-selections", "debconf-show"],

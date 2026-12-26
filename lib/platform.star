@@ -12,6 +12,8 @@ load("@op//file", "file")
 load("@op//local", "local")
 load("@op//service", "service")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 # uname -m, to the names that releases use
 ARCHS = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 

@@ -11,6 +11,8 @@ load("@op//service", "service")
 load("@op//system", "system")
 load("//openbao/cluster.star", "ready", "status", "unseal")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 PARAMS = params(
     hosts = param.string(doc = "the members of the cluster"),
     unseal_keys = param.list(of = "string", doc = "references of the key shares, such as env:K1: at least the threshold"),

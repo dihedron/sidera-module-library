@@ -9,6 +9,8 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 
+REQUIRES = requires(sidera = ">=0.12.0")
+
 TOOLS = tools(
     required = ["mount", "tr", "unshare"],
     provides = provides(packages = ["openscap-scanner", "scap-security-guide"], tools = ["oscap"]),
