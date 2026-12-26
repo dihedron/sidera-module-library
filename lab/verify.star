@@ -2,13 +2,14 @@
 Patroni's leader and two streaming standbys, a login over TLS, and the same order
 of text on every member; OpenBao
 unsealed, with one active member and three Raft peers; an LDAP bind over
-ldaps://; Keycloak's issuer and an admin token over https."""
+ldaps://; Keycloak's issuer and an admin token over https; Kafka's records, read back from
+every member, and nobody let in without a certificate."""
 
 load("@op//cmd", "cmd")
 load("@op//file", "file")
 
 # each tool runs on some hosts only: optional, so no host is probed for all
-TOOLS = tools(optional = ["bao", "curl", "dmesg", "grep", "ldapadd", "ldapsearch", "ldapwhoami", "patronictl", "psql"])
+TOOLS = tools(optional = ["bao", "curl", "dmesg", "grep", "kafka-console-consumer.sh", "kafka-console-producer.sh", "kafka-topics.sh", "ldapadd", "ldapsearch", "ldapwhoami", "patronictl", "psql", "sort"])
 
 PARAMS = params(
     domain = param.string(default = "example.org"),
@@ -33,6 +34,9 @@ def iam_only(ctx):
     hosts = [h for h in ctx.fleet.select("group:iam")]
     ldaps = {h.name: ldap(h, p) for h in hosts}
     return {"ldap": ldaps, "keycloak": {h.name: keycloak(h, p) for h in hosts if h.name != "iam4"}}
+
+def kafka_only(ctx):
+    return kafka([h for h in ctx.fleet.select(ctx.params.hosts)])
 
 def patroni(hosts, p):
     out = cmd.query(hosts[0], script = "patronictl -c /etc/patroni/pg.yml list -f json", _become = "postgres").out.stdout
@@ -67,6 +71,28 @@ def sorted_as(h, want):
     got = cmd.query(h, src = "sorting.sh", _become = "postgres").out.stdout.split("\n")
     if got != want:
         fail("patroni: %s sorts otherwise: %s, not %s" % (h.name, got, want))
+
+def kafka(hosts):
+    at = lambda h: h.address + ":9092"
+    cmd.sh(hosts[0], src = "kafka.sh", args = ["send", at(hosts[0]), "lab"], _become = "kafka")
+
+    # every host reads what the first one wrote, with each compression, and lets
+    # in nobody without a certificate
+    def check(h):
+        # a slow disk of the lab can move the controller while a consumer joins
+        retry(lambda: read_back(h, at(h)), attempts = 5, delay = "2s")
+        cmd.sh(h, src = "kafka.sh", args = ["strangers", at(h)], _become = "kafka")
+        denied = cmd.query(h, script = """dmesg | awk '/avc: +denied/ && /java|kafka/'""", _become = True).out.stdout
+        if denied:
+            fail("%s: SELinux denied: %s" % (h.name, denied))
+
+    join([spawn(check, h) for h in hosts])
+    return {"read by": [h.name for h in hosts]}
+
+def read_back(h, server):
+    got = cmd.sh(h, src = "kafka.sh", args = ["read", server, "lab"], _become = "kafka").out.stdout.splitlines()
+    if got != ["%s é 中" % z for z in ["gzip", "lz4", "none", "snappy", "zstd"]]:
+        fail("kafka: %s reads %s" % (h.name, got))
 
 def openbao(hosts, p):
     active = []

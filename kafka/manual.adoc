@@ -1,0 +1,201 @@
+= The kafka Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The kafka module of sidera-module-library: an Apache Kafka cluster in KRaft mode, over mutual TLS
+
+[preface]
+== About this manual
+
+It describes the `kafka` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+The module installs an Apache Kafka cluster of three or five members in KRaft mode, without ZooKeeper. Each member is a broker and a controller.
+
+* The hosts may run different systems, in any mix: each host is asked what it runs before anything changes, and one that is not supported stops the course.
+* Kafka comes from Apache's release archive, checked against the SHA-256 that you give.
+* Every connection uses TLS 1.2 or later and shows a certificate of the cluster's CA, between the members and from the clients. There is no listener without TLS.
+* Each partition of a new topic is on three hosts, and a write with `acks=all` counts once two have it. The cluster keeps working when one host of three fails, or two of five for its controllers; a partition needs two of its three hosts for such writes.
+* Topics are made on purpose, with `topic()`: `auto.create.topics.enable` is off.
+* When a setting, a certificate or the version changes, the members restart one after another, each once the cluster is whole again.
+
+The course returns the name of the active controller, once every member is in the quorum, every broker serves, and no partition lacks a replica.
+
+== What it needs
+
+Hosts:: Three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64. Any other number of hosts, or another system, is refused before anything changes.
+The same order:: The order of the hosts gives them their node ids, from 1. Never change it. A member whose id changed does not start: its storage holds the old one.
+Java:: The module installs Java 21, or Java 17 on Debian 12, which has no Java 21. Kafka supports both.
+Memory:: 1 GiB for the heap of each member (`heap`), and as much again for the system's cache.
+Disk:: A disk of its own, or one that is not busy. A controller that cannot write for 2 seconds gives up its role: the cluster goes on, but clients wait meanwhile.
+Firewall and SELinux:: The module opens no port in a host's firewall, and it works with SELinux enforcing, whose mode it never changes.
+Network:: The members reach each other on 9092 (brokers) and 9093 (controllers); clients reach every broker on 9092. The hosts reach the `mirror`, for the release.
+TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`, and is for a server and a client (`serverAuth` and `clientAuth`). The key is in PKCS#8: its file begins with `BEGIN PRIVATE KEY`.
+A CA of its own:: Whoever holds a certificate of the CA can read, write and administer everything. Do not use a CA that signs certificates for anything else.
+
+Kafka lives in `/opt/kafka`, a link to the release's directory, with its configuration in `/etc/kafka` and its data in `/var/lib/kafka`. It runs as the user `kafka`, as a systemd unit, or on Alpine as an OpenRC service that `supervise-daemon` watches. Its log goes to the journal, or on Alpine to `/var/log/kafka.log`.
+
+=== What it runs and installs
+
+Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools, and what it installs; sidera checks the declarations before the course runs (`course preflight`) and probes the hosts for the required tools once per run. `sidera module show FILE` prints a file's declaration.
+
+[cols="2,2,2,4,4",options="header"]
+|===
+| File | Required on the hosts | Used when present | Packages it installs | Tools it installs
+| `cluster.star` | `grep` | - | `openjdk-21-jre-headless`, `openjdk-17-jre-headless`, `java-21-openjdk-headless`, `openjdk21-jre-headless`, `bash`, `gcompat`, `curl`, `tar` | `kafka-cluster.sh`, `kafka-metadata-quorum.sh`, `kafka-storage.sh`, `kafka-topics.sh`, `bash`, `curl`, `tar`
+|===
+
+== Settings
+
+=== The course's parameters
+
+`kafka/site.star` takes these parameters (`-p NAME=VALUE`):
+
+[cols="2,3,5"]
+|===
+|Parameter |Default |What it is
+
+|`hosts` |`group:kafka` |The members: 3 or 5 hosts, always in the same order.
+|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member.
+|`cluster_id` |(required) |The cluster's id: 16 random bytes in URL-safe base64, 22 characters. Make it once and keep it.
+|`version` |(required) |Kafka's release, such as `4.4.0`.
+|`sha256` |(required) |The SHA-256 of `kafka_2.13-VERSION.tgz`.
+|`mirror` |`https://downloads.apache.org/kafka` |Where `VERSION/kafka_2.13-VERSION.tgz` is. The default keeps recent releases only; `https://archive.apache.org/dist/kafka` keeps them all.
+|`heap` |`1g` |The most memory of Java's heap.
+|===
+
+Make the cluster's id with:
+
+[source,bash]
+----
+head -c 16 /dev/urandom | base64 | tr +/ -_ | tr -d =
+----
+
+Apache publishes the SHA-512 of each release, and sidera checks SHA-256. Download the archive, compare it with its `.sha512` file, and take its SHA-256 with `sha256sum`. That of `kafka_2.13-4.4.0.tgz` is `5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d`.
+
+=== The fields of `settings()`
+
+A project that loads the module gives `cluster()` the result of `settings()`. Its fields are the course's parameters, with certificates and keys as their contents, and a few more.
+
+[cols="2,3,5"]
+|===
+|Field |Default |What it is
+
+|`ca` |(required) |The PEM of the CA that signs the certificates of the members and of the clients.
+|`certs` |(required) |By host name, the PEM of each member's certificate.
+|`keys` |(required) |By host name, each member's key, a secret.
+|`cluster_id` |(required) |As the parameter.
+|`version` |(required) |As the parameter.
+|`sha256` |(required) |The SHA-256 of `kafka_SCALA-VERSION.tgz`.
+|`scala` |`2.13` |The version of Scala in the archive's name.
+|`mirror` |`https://downloads.apache.org/kafka` |As the parameter.
+|`port` |`9092` |The port of the brokers.
+|`controller_port` |`9093` |The port of the controllers.
+|`heap` |`1g` |As the parameter.
+|`retention_hours` |`168` |How long a topic keeps its records, unless it says otherwise.
+|===
+
+== Functions
+
+`kafka/cluster.star` holds the module; `kafka/site.star` is the course that applies it from a checkout.
+
+`settings(ca, certs, keys, cluster_id, version, sha256, ...)`:: What a cluster needs: see the table above.
+`cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns the name of its active controller.
+`member(s, hosts, i, p)`:: Java, Kafka, the configuration, the storage and the service of the `i`-th member, on the platform `p`. `cluster()` calls it for each host.
+`topic(h, name, partitions, replication, port)`:: Creates a topic, once, with 1 partition on 3 hosts unless told otherwise. A topic that exists stays as it is.
+`status(h, port)`:: The state of the cluster as `h` sees it: `leader`, `controllers`, `brokers` and `lagging`.
+`ready(hosts, port)`:: The name of the active controller, once the whole cluster works. It fails otherwise; `cluster()` retries it.
+`main(ctx)`:: The course of `site.star`: it reads the certificates from `tls` and calls `cluster()`.
+
+`kafka/drill.star` is a drill on a running cluster, for a test cluster or a maintenance window. It takes `hosts`.
+
+`drill(hosts)`:: Stops the active controller, waits for another one and takes the first back, then restarts every host in turn. It returns the active controllers, before and after.
+`another(hosts, h, first)`:: The active controller as `h` sees it, once it is not `first`.
+
+== A course
+
+=== From a checkout
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p hosts=group:kafka -p tls=pki \
+  -p cluster_id=ID -p version=4.4.0 -p sha256=HASH \
+  kafka/site.star
+----
+
+=== From a project
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.4.0",
+     "cluster", "settings", "topic")
+
+def main(ctx):
+    hosts = [h for h in ctx.fleet.select("group:kafka")]
+    cluster(hosts, settings(
+        ca = ca_pem,
+        certs = {h.name: cert_pem[h.name] for h in hosts},
+        keys = {h.name: secret("vault:pki/kafka/" + h.name) for h in hosts},
+        cluster_id = "VEHtzLVKTLKyRLXla3Z9IA",
+        version = "4.4.0", sha256 = kafka_sha256,
+    ))
+    topic(hosts[0], "orders", partitions = 6)
+----
+
+Certificates are given as text and keys as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+
+=== Kafka's own tools
+
+On a member, as `kafka`, with the member's certificate:
+
+[source,bash]
+----
+/opt/kafka/bin/kafka-topics.sh --bootstrap-server ADDRESS:9092 \
+  --command-config /etc/kafka/client.properties --list
+----
+
+=== A new version
+
+Give the new `version` and `sha256`: the members restart on it one after another. Then, once you will not go back to the old version, let the cluster use the new features with `kafka-features.sh upgrade --release-version VERSION`, which the module does not do.
+
+== Tests
+
+`sidera course test kafka` runs the module's tests against mocked operations, with no host. They cover:
+
+* a cluster of five systems: Java, the packages, the configuration and the service of each;
+* the key, a secret in the operations;
+* the restart of one member after another when something changes, and none when nothing does;
+* the refusal of what is not a cluster, of an unsupported system and of a wrong id, with nothing changed;
+* what makes a cluster ready;
+* the drill.
+
+== On the lab
+
+Applied on 2026-12-26 to the library's lab (`lab/README.md`), with Kafka 4.4.0, and SELinux enforcing on Rocky Linux and AlmaLinux, with no denial for Kafka:
+
+* one cluster of Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9 and Debian 12;
+* one of three Rocky Linux 9 hosts.
+
+On both:
+
+* records written with each compression (none, gzip, snappy, lz4 and zstd) read back from every member, and a client without a certificate is refused by every member;
+* the active controller is stopped and another one takes over, the first one rejoins, and the cluster is whole again after the restart of each host;
+* a second run changes nothing.
+
+The cluster of five systems was made with Kafka 4.3.2 and then upgraded to 4.4.0 by the module, in 3 minutes, while a producer wrote with `acks=all` and retries: all of its 757 records were there afterwards.
+
+== Limits
+
+* A certificate of the CA gives every right: the module sets no ACLs, and SASL is not supported.
+* The members cannot be added to or removed from a cluster: its controllers are a fixed list (`controller.quorum.voters`).
+* A new CA cannot be brought in while the cluster runs: members with the old one and with the new one would refuse each other. First give a `ca` that holds both.
+* On Alpine, nothing rotates `/var/log/kafka.log`: give it a rule of `logrotate`, or the like.
+* arm64 is supported, but the lab has only tested x86-64.

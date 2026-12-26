@@ -87,10 +87,11 @@ def daemon(h, p, name, description, command, user, args = [], env_file = "", env
 
 def running(h, p, name, restart = False):
     """Starts the service name, now and at boot; restart restarts it, if it ran
-    already."""
+    already. Returns whether it started it."""
     if p.init == "systemd":
         cmd.ensure(h, src = "lib/scripts/reload.sh", args = [name], _become = True)
     service.service(h, name = name, enabled = True, daemon_reload = p.init == "systemd", _become = True)
     started = service.service(h, name = name, state = "started", _become = True).changed
     if restart and not started:
         service.restart(h, name = name, _become = True)
+    return started

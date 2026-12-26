@@ -1,20 +1,21 @@
 #!/bin/sh
-# The library's lab (README.md): LXD virtual machines that iam, openbao and
-# patroni are applied to for real, with sidera and its LXD plugin.
+# The library's lab (README.md): LXD virtual machines that the modules of
+# services are applied to for real, with sidera and its LXD plugin.
 #
 #   lab/run.sh up       the machines, .state/fleet.star, the keys, the passwords
-#   lab/run.sh apply    patroni, openbao (init, then open) and iam
+#   lab/run.sh apply    patroni, openbao (init, then open), kafka and iam
 #   lab/run.sh verify   verify.star: every service answers, over TLS; and
 #                       vault/verify.star: a secret read back through vault:
 #   lab/run.sh again    apply again: no operation may change anything
-#   lab/run.sh failover the drills of openbao and patroni: each cluster loses its
-#                       leader and takes it back, then every host restarts;
-#                       apply unseals openbao after it
+#   lab/run.sh failover the drills of openbao, patroni and kafka: each cluster
+#                       loses its leader and takes it back, then every host
+#                       restarts; apply unseals openbao after it
 #   lab/run.sh down     destroy the lab and .state
 #
 # LAB_GROUPS names the groups of machines to build and to test, separated by
-# spaces: db (Patroni on three systems), iam, bao (OpenBao, one host of each
-# system) and el (Patroni and OpenBao on Rocky Linux). Default: all of them.
+# spaces: db (Patroni on three systems), iam, bao (OpenBao and Kafka, one host
+# of each system) and el (Patroni, OpenBao and Kafka on Rocky Linux). Default:
+# all of them.
 #
 # SIDERA names the sidera to use (default: sidera on the PATH). The courses of
 # the modules run from the library's root, as a project would; the lab's own
@@ -42,9 +43,12 @@ hosts() { sed -n 's/^host("\([^"]*\)", address = "\([^"]*\)".*/\1=\2/p' "$state/
 secrets() {
 	[ -f "$state/secrets.env" ] || {
 		umask 077
-		for v in PG_PASSWORD REPL_PASSWORD LDAP_ADMIN KC_ADMIN KV_VALUE ALICE; do
-			printf '%s=%s\n' "$v" "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
-		done >"$state/secrets.env"
+		{
+			for v in PG_PASSWORD REPL_PASSWORD LDAP_ADMIN KC_ADMIN KV_VALUE ALICE; do
+				printf '%s=%s\n' "$v" "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
+			done
+			printf 'KAFKA_ID=%s\n' "$(head -c 16 /dev/urandom | base64 | tr +/ -_ | tr -d =)"
+		} >"$state/secrets.env"
 	}
 	set -a
 	# shellcheck disable=SC1091
@@ -100,6 +104,14 @@ patroni() {
 		-p replicator_password=env:REPL_PASSWORD patroni/site.star
 }
 
+# kafka CLUSTER ARGS: the cluster on the hosts of the group CLUSTER
+kafka() {
+	c=$1
+	shift
+	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p cluster_id="$KAFKA_ID" -p heap=512m \
+		-p version=4.4.0 -p sha256=5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d kafka/site.star
+}
+
 # iam LDAP KEYCLOAK ARGS: OpenLDAP on the host LDAP, and Keycloak on KEYCLOAK,
 # if any, with the realm people, whose people are those of LDAP.
 iam() {
@@ -122,6 +134,8 @@ apply() {
 	! has el || patroni el "$@"
 	! has bao || openbao bao "$@"
 	! has el || openbao el "$@"
+	! has bao || kafka bao "$@"
+	! has el || kafka el "$@"
 	# each Keycloak reads the people of the OpenLDAP of another system
 	! has iam || {
 		iam iam2 iam1 "$@"
@@ -164,6 +178,9 @@ verify)
 				-p bao_token=env:BAO_TOKEN verify.star:openbao_only)
 		}
 	done
+	for c in bao el; do
+		! has "$c" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" verify.star:kafka_only)
+	done
 	! has bao || {
 		shares bao
 		(cd "$lab/vault" && agent "$SIDERA" course apply -o plain -f ../.state/fleet.star -p bao_token=env:BAO_TOKEN \
@@ -188,13 +205,16 @@ failover)
 	for c in db el; do
 		! has "$c" || module -p "hosts=group:$c" patroni/drill.star
 	done
+	for c in bao el; do
+		! has "$c" || module -p "hosts=group:$c" kafka/drill.star
+	done
 	;;
 down)
 	(cd "$lab" && "$SIDERA" course apply -o plain down.star -p destroy="$PROJECT")
 	rm -rf "$state"
 	;;
 *)
-	sed -n '2,22s/^# \{0,1\}//p' "$0"
+	sed -n '2,23s/^# \{0,1\}//p' "$0"
 	exit 2
 	;;
 esac
