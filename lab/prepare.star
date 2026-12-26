@@ -7,7 +7,7 @@ load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//system", "system")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(
     optional = ["getenforce", "setenforce"],

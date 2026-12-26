@@ -13,7 +13,7 @@ load("//cis/ubuntu-24.04/rules/services.star", "services")
 load("//cis/ubuntu-24.04/rules/setup.star", "setup")
 load("//cis/ubuntu-24.04/rules/storage.star", "storage")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 PARAMS = params(
     hosts = param.string(default = "host:*", doc = "the hosts to harden"),

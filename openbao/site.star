@@ -23,7 +23,7 @@ each member. A member's certificate names its address and 127.0.0.1.
 load("@op//local", "local")
 load("//openbao/cluster.star", "cluster", "init", "ready", "settings", "unseal")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 PARAMS = params(
     hosts = param.string(default = "group:bao", doc = "the members: 3 or 5 hosts; the first is initialized"),

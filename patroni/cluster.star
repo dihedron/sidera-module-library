@@ -17,7 +17,7 @@ load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("//lib/platform.star", "platforms", "running")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(
     required = ["gpg"],

@@ -8,7 +8,7 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(
     required = ["mount", "tr", "unshare"],

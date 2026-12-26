@@ -14,7 +14,7 @@ load("//cis/rocky-9/rules/services.star", "services")
 load("//cis/rocky-9/rules/setup.star", "setup")
 load("//cis/rocky-9/rules/storage.star", "storage")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(
     required = ["getenforce"],

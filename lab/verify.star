@@ -8,7 +8,7 @@ every member, and nobody let in without a certificate."""
 load("@op//cmd", "cmd")
 load("@op//file", "file")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 # each tool runs on some hosts only: optional, so no host is probed for all
 TOOLS = tools(optional = ["bao", "curl", "dmesg", "grep", "kafka-console-consumer.sh", "kafka-console-producer.sh", "kafka-topics.sh", "ldapadd", "ldapsearch", "ldapwhoami", "patronictl", "psql", "sort"])
