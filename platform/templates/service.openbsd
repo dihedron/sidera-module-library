@@ -1,0 +1,28 @@
+#!/bin/ksh
+# Managed by sidera (sidera-module-library).
+
+daemon="{{.command}}"
+daemon_flags='{{.args}}'
+daemon_user="{{.user}}"
+daemon_logger="daemon.info"
+
+. /etc/rc.d/rc.subr
+
+rc_bg=YES
+{{- if .run_dir}}
+
+rc_pre() {
+	install -d -m 0755 -o "{{.user}}" -g "{{.user}}" "/var/run/{{.run_dir}}"
+}
+{{- end}}
+
+# rc_exec gives the program a clean environment. The shell in it, the service's
+# user, reads the file: each line as it is, nothing expanded
+rc_start() {
+	rc_exec '
+{{- range .env}}export {{.}}; {{end}}
+{{- if .env_file}}while IFS= read -r line; do case $line in ""|"#"*) ;; *) export "$line" ;; esac; done <"{{.env_file}}"; {{end -}}
+	'"${daemon} ${daemon_flags}"
+}
+
+rc_cmd $1

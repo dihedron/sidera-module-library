@@ -18,9 +18,22 @@ REQUIRES = requires(sidera = "[0.13.0,)")
 ARCHS = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 
 FAMILIES = {
-    "debian": struct(init = "systemd", nologin = "/usr/sbin/nologin"),
-    "redhat": struct(init = "systemd", nologin = "/sbin/nologin"),
-    "alpine": struct(init = "openrc", nologin = "/sbin/nologin"),
+    "debian": struct(init = "systemd", nologin = "/usr/sbin/nologin", root_group = "root"),
+    "redhat": struct(init = "systemd", nologin = "/sbin/nologin", root_group = "root"),
+    "alpine": struct(init = "openrc", nologin = "/sbin/nologin", root_group = "root"),
+    # the init system of each is its own rc.d
+    "freebsd": struct(init = "freebsd", nologin = "/usr/sbin/nologin", root_group = "wheel"),
+    "openbsd": struct(init = "openbsd", nologin = "/sbin/nologin", root_group = "wheel"),
+    "netbsd": struct(init = "netbsd", nologin = "/sbin/nologin", root_group = "wheel"),
+}
+
+# where each init system keeps the definition of a service, and its mode
+DEFINITIONS = {
+    "systemd": ("/etc/systemd/system/%s.service", "0644"),
+    "openrc": ("/etc/init.d/%s", "0755"),
+    "freebsd": ("/usr/local/etc/rc.d/%s", "0755"),
+    "openbsd": ("/etc/rc.d/%s", "0755"),
+    "netbsd": ("/etc/rc.d/%s", "0755"),
 }
 
 # what an argument of a service may hold: systemd and OpenRC's shell each
@@ -29,7 +42,8 @@ SAFE = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=,@+"
 
 def platforms(hosts, supported, module):
     """The platform of each host, by its name: family, os_id, version, kernel
-    (linux), arch (amd64 or arm64), init (systemd or openrc) and nologin.
+    (linux, freebsd, openbsd or netbsd), arch (amd64 or arm64), init (systemd,
+    openrc, or the name of the BSD), nologin and root_group (root or wheel).
 
     Fails, naming every host the module does not support, before anything
     changes on any."""
@@ -43,7 +57,7 @@ def platforms(hosts, supported, module):
             f = FAMILIES[os.family]
             out[h.name] = struct(
                 family = os.family, os_id = os.id, version = os.version, kernel = os.kernel.lower(),
-                arch = ARCHS[os.arch], init = f.init, nologin = f.nologin,
+                arch = ARCHS[os.arch], init = f.init, nologin = f.nologin, root_group = f.root_group,
             )
     if wrong:
         fail("%s: %s: supported are the families %s, on amd64 and arm64" % (module, "; ".join(wrong), ", ".join(supported)))
@@ -51,18 +65,24 @@ def platforms(hosts, supported, module):
 
 def daemon(h, p, name, description, command, user, args = [], env_file = "", env = {}, run_dir = "", notify = False, nofile = 0, after = [], confined = False):
     """Writes the definition of the service name for the init system of h: a
-    systemd unit, or an OpenRC script. Returns whether it changed.
+    systemd unit, or an OpenRC or rc.d script. Returns whether it changed.
+
+    On OpenBSD and NetBSD, nothing starts a program again that ends by itself.
 
     command, args: the program, by its whole path, and its arguments, which
       may hold spaces.
     user: the user, and the group of the same name, it runs as; root for a
       program that changes to its own user.
-    run_dir: a directory of /run to make for user before each start, by name.
-    env_file: a file of NAME=VALUE lines, read as they are, without quotes.
+    run_dir: a directory of /run (/var/run on a BSD) to make for user before
+      each start, by name.
+    env_file: a file of NAME=VALUE lines, read as they are, without quotes. On
+      OpenBSD, user must be able to read it.
     env: further variables.
     notify: the program tells systemd when it is ready.
-    nofile: the limit of open files; 0 keeps the system's.
-    after: services of the same host to start first.
+    nofile: the limit of open files; 0 keeps the system's. FreeBSD already
+      gives as many as the system allows.
+    after: services of the same host to start first. OpenBSD starts them in
+      the order they were enabled.
     confined: the distributions' SELinux and AppArmor policies have a domain
       or a profile for the program (slapd). systemd's own isolation is then
       left off: NoNewPrivileges keeps a program out of its SELinux domain,
@@ -72,17 +92,25 @@ def daemon(h, p, name, description, command, user, args = [], env_file = "", env
         for c in a.elems():
             if c not in SAFE and not (c == " " and a in args):
                 fail("service %s: %r holds %r, which the init system may expand" % (name, a, c))
-    systemd = p.init == "systemd"
-    src = "platform/templates/service.systemd" if systemd else "platform/templates/service.openrc"
-    # OpenRC reads command_args twice: the quotes are for the second time
-    quote = '"%s"' if systemd else '\\"%s\\"'
+    if p.kernel != "linux" and not name.replace("_", "").isalnum():
+        fail("service %s: the rc.d of a BSD takes letters, digits and _ in a name" % name)
+    path, mode = DEFINITIONS[p.init]
+    # OpenRC and FreeBSD read command_args twice: the quotes are for the second time
+    quote = '\\"%s\\"' if p.init in ["openrc", "freebsd"] else '"%s"'
     text = template.render(
-        local.read(src = src).out.content,
+        local.read(src = "platform/templates/service." + p.init).out.content,
         name = name, description = description, command = command, args = " ".join([quote % a if " " in a else a for a in args]), run_dir = run_dir, user = user,
         env_file = env_file, env = ["%s=%s" % (k, env[k]) for k in sorted(env)], notify = notify, nofile = nofile, after = after, confined = confined,
     )
-    path = "/etc/systemd/system/%s.service" % name if systemd else "/etc/init.d/" + name
-    return file.content(h, path = path, data = text, mode = "0644" if systemd else "0755", _become = True).changed
+    changed = False
+    if p.init == "freebsd":
+        file.directory(h, path = "/usr/local/etc/rc.d", _become = True)
+    if p.init == "openbsd" and nofile:
+        # the login class of the service's name: the system's gives 128 files
+        file.directory(h, path = "/etc/login.conf.d", _become = True)
+        changed = file.content(h, path = "/etc/login.conf.d/" + name, mode = "0644", _become = True,
+                               data = "%s:\\\n\t:openfiles=%d:\\\n\t:coredumpsize=0:\\\n\t:tc=daemon:\n" % (name, nofile)).changed
+    return file.content(h, path = path % name, data = text, mode = mode, _become = True).changed or changed
 
 def running(h, p, name, restart = False):
     """Starts the service name, now and at boot; restart restarts it, if it ran

@@ -30,6 +30,9 @@ Every module of the library that installs a service loads this one, and any proj
 |`debian` |Debian, Ubuntu |systemd |`/usr/sbin/nologin`
 |`redhat` |Rocky Linux, AlmaLinux |systemd |`/sbin/nologin`
 |`alpine` |Alpine |OpenRC |`/sbin/nologin`
+|`freebsd` |FreeBSD |its rc.d |`/usr/sbin/nologin`
+|`openbsd` |OpenBSD |its rc.d |`/sbin/nologin`
+|`netbsd` |NetBSD |its rc.d |`/sbin/nologin`
 |===
 
 A module names the families it supports. Its own differences, such as the names of packages, stay in the module.
@@ -40,8 +43,8 @@ Hosts of those families, on x86-64 or arm64. It installs nothing.
 
 == Functions
 
-`platforms(hosts, supported, module)`:: The platform of each host, by its name, with these fields: `family`; `os_id` and `version`, as the system says them; `kernel` (`linux`); `arch` (`amd64` or `arm64`, as releases call them); `init` (`systemd` or `openrc`); and `nologin`. It fails with the name of every host whose family is not in `supported`; `module` starts the message.
-`daemon(h, p, name, description, command, user, ...)`:: Writes the systemd unit, or the OpenRC script, of the service `name` on the platform `p`. It returns whether the file changed. Further arguments are in the table below.
+`platforms(hosts, supported, module)`:: The platform of each host, by its name, with these fields: `family`; `os_id` and `version`, as the system says them; `kernel` (`linux`, `freebsd`, `openbsd` or `netbsd`); `arch` (`amd64` or `arm64`, as releases call them); `init` (`systemd`, `openrc`, or the name of the BSD); `nologin`; and `root_group`, the group of root's files (`root`, or `wheel` on a BSD). It fails with the name of every host whose family is not in `supported`; `module` starts the message.
+`daemon(h, p, name, description, command, user, ...)`:: Writes the systemd unit, or the OpenRC or rc.d script, of the service `name` on the platform `p`. It returns whether the file changed. Further arguments are in the table below.
 `running(h, p, name, restart = False)`:: Starts the service `name`, now and at boot, and returns whether it had to. With `restart`, it restarts one that ran already.
 
 [cols="2,1,5"]
@@ -51,12 +54,12 @@ Hosts of those families, on x86-64 or arm64. It installs nothing.
 |`command` |(required) |The program, by its whole path.
 |`user` |(required) |The user, and the group of the same name, it runs as; `root` for a program that changes to its own user.
 |`args` |`[]` |Its arguments, which may hold spaces. Characters that systemd or the shell would expand are refused.
-|`env_file` |`""` |A file of `NAME=VALUE` lines, read as they are.
+|`env_file` |`""` |A file of `NAME=VALUE` lines, read as they are. On OpenBSD, `user` must be able to read it.
 |`env` |`{}` |Further variables.
-|`run_dir` |`""` |A directory of `/run` to make for the user before each start.
+|`run_dir` |`""` |A directory of `/run`, or of `/var/run` on a BSD, to make for the user before each start.
 |`notify` |`False` |The program tells systemd when it is ready.
-|`nofile` |`0` |The limit of open files; 0 keeps the system's.
-|`after` |`[]` |Services of the same host to start first.
+|`nofile` |`0` |The limit of open files; 0 keeps the system's. The kernel's own limit holds on a BSD, and FreeBSD already gives all of it.
+|`after` |`[]` |Services of the same host to start first. OpenBSD starts them in the order they were enabled.
 |`confined` |`False` |The distribution has a SELinux domain or an AppArmor profile for the program: systemd's own isolation is left off, as it would keep the program out of it.
 |===
 
@@ -64,12 +67,12 @@ Hosts of those families, on x86-64 or arm64. It installs nothing.
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:platform/platform.star@v0.7.0",
+load("@git//github.com/dihedron/sidera-module-library:platform/platform.star@v0.8.0",
      "daemon", "platforms", "running")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
 )
 
 def main(ctx):
@@ -83,9 +86,22 @@ def main(ctx):
 
 == Tests
 
-`sidera course test platform` runs `platform/platform_test.star` against mocked operations, with no host: the platforms, the refusals, both kinds of service definition, rendered from the real templates, and the start. On the lab, every module of a service goes through it, on all the systems above.
+`sidera course test platform` runs `platform/platform_test.star` against mocked operations, with no host: the platforms, the refusals, every kind of service definition, rendered from the real templates, and the start. On the lab, every module of a service goes through it, on all the systems above.
+
+== On the BSDs
+
+[cols="1,2,2,3"]
+|===
+|System |The service |Its log |When the program ends by itself
+|FreeBSD |`/usr/local/etc/rc.d/NAME`, under `daemon(8)` |`/var/log/NAME.log` |`daemon` starts it again after five seconds
+|OpenBSD |`/etc/rc.d/NAME`, and the login class `/etc/login.conf.d/NAME` with the limits |syslog, `/var/log/daemon` |it stays down
+|NetBSD |`/etc/rc.d/NAME` |`/var/log/NAME.log` |it stays down
+|===
+
+A service runs as its user, with core dumps off. The rc.d scripts have nothing like the isolation of a systemd unit: the user and the modes of the files protect the host. The name of a service holds letters, digits and `_` only, as rc.d makes shell variables of it.
 
 == Limits
 
-* systemd and OpenRC only.
+* systemd, OpenRC and the rc.d of the three BSDs only.
+* On OpenBSD and NetBSD, nothing starts a program again that ends by itself.
 * arm64 is supported, but the lab has only tested x86-64.

@@ -8,8 +8,12 @@ check() {
 }
 
 apply() {
-	trap 'rm -f /usr/local/bin/bao.new' EXIT
-	tar -xzOf "$2" bao >/usr/local/bin/bao.new
-	chmod 0755 /usr/local/bin/bao.new
-	mv /usr/local/bin/bao.new /usr/local/bin/bao
+	mkdir -p /usr/local/bin # NetBSD has none
+	# a directory: OpenBSD's tar cannot write to standard output
+	new=$(mktemp -d /usr/local/bin/.bao.XXXXXXXX)
+	trap 'rm -rf "$new"' EXIT
+	(cd "$new" && tar -xzf "$2" bao)
+	chown 0:0 "$new/bao"
+	chmod 0755 "$new/bao"
+	mv "$new/bao" /usr/local/bin/bao
 }

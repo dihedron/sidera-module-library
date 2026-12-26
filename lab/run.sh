@@ -15,7 +15,10 @@
 # LAB_GROUPS names the groups of machines to build and to test, separated by
 # spaces: db (Patroni on three systems), iam, bao (OpenBao, etcd and Kafka, one host
 # of each system) and el (Patroni, OpenBao and Kafka on Rocky Linux). Default:
-# all of them.
+# all of them. Two more take the machines of sidera's BSD lab (its
+# test/lab/bsd/lab.sh up), whose state directory LAB_BSD names: bsd (OpenBao on
+# FreeBSD, OpenBSD and NetBSD) and mix (the same three with Rocky Linux and
+# Alpine). Run one of the two at a time, and lab.sh reset between them.
 #
 # SIDERA names the sidera to use (default: sidera on the PATH). The courses of
 # the modules run from the library's root, as a project would; the lab's own
@@ -30,6 +33,7 @@ SIDERA="${SIDERA:-sidera}"
 PROJECT=sidera-modules-lab
 SHARES=5 THRESHOLD=3
 LAB_GROUPS="${LAB_GROUPS:-db iam bao el}"
+OPENBAO="bao el bsd mix" # the groups with an OpenBao cluster
 
 die() {
 	echo "lab: $*" >&2
@@ -60,7 +64,7 @@ secrets() {
 # (the library's root has no sidera.yaml to name it)
 agent() {
 	# shellcheck disable=SC2016 # expanded by the inner sh
-	ssh-agent sh -c 'ssh-add -q "$0" && exec "$@"' "$state/id_ed25519" "$@"
+	ssh-agent sh -c 'ssh-add -q "$0" && { [ ! -f "$0.bsd" ] || ssh-add -q "$0.bsd"; } && exec "$@"' "$state/id_ed25519" "$@"
 }
 
 # module ARGS: sidera course apply ARGS from the library's root
@@ -70,8 +74,17 @@ module() {
 
 has() { case " $LAB_GROUPS " in *" $1 "*) return 0 ;; esac; return 1; }
 
-# only: LAB_GROUPS as a list parameter; selinux adds no machine of its own
-only() { printf '%s' "$LAB_GROUPS" | jq -Rc 'split(" ") | map(select(. != ""))'; }
+# only: LAB_GROUPS as a list parameter, without bsd, whose machines LXD's
+# plugin does not make; selinux adds no machine of its own
+only() { printf '%s' "$LAB_GROUPS" | jq -Rc 'split(" ") | map(select(. != "" and . != "bsd"))'; }
+
+# bsds GROUP: the machines of sidera's BSD lab join the fleet
+bsds() {
+	[ -f "${LAB_BSD:-}/fleet.star" ] || die "LAB_BSD must name the state directory of sidera's test/lab/bsd, with its machines up"
+	(umask 077 && cp "$LAB_BSD/id_ed25519" "$state/id_ed25519.bsd")
+	grep -q "^group(\"$1\")" "$state/fleet.star" || printf 'group("%s")\n' "$1" >>"$state/fleet.star"
+	sed "s/, user = /, groups = [\"$1\"]&/" "$LAB_BSD/fleet.star" >>"$state/fleet.star"
+}
 
 # shares CLUSTER: its key shares, decrypted by their "holders": the lab's own
 # GnuPG home.
@@ -141,7 +154,7 @@ apply() {
 	! has el || patroni el "$@"
 	! has bao || etcd bao "$@"
 	! has bao || openbao bao "$@"
-	! has el || openbao el "$@"
+	for c in el bsd mix; do ! has "$c" || openbao "$c" "$@"; done
 	! has bao || kafka bao "$@"
 	! has el || kafka el "$@"
 	# each Keycloak reads the people of the OpenLDAP of another system
@@ -163,7 +176,13 @@ up)
 	mkdir -p "$state"
 	chmod 700 "$state"
 	[ -f "$state/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C "$PROJECT" -f "$state/id_ed25519"
-	(cd "$lab" && "$SIDERA" course apply -o plain -p "only=$(only)" up.star)
+	! has bsd || ! has mix || die "bsd and mix take the same machines: one at a time"
+	if [ "$(only)" = "[]" ]; then
+		: >"$state/fleet.star"
+	else
+		(cd "$lab" && "$SIDERA" course apply -o plain -p "only=$(only)" up.star)
+	fi
+	for c in bsd mix; do ! has "$c" || bsds "$c"; done
 	! grep -q '^group("selinux")' "$state/fleet.star" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star prepare.star)
 	# shellcheck disable=SC2046 # one argument per host
 	sh "$lab/pki.sh" "$state/pki" $(hosts)
@@ -181,7 +200,7 @@ again)
 	;;
 verify)
 	secrets
-	for c in bao el; do
+	for c in $OPENBAO; do
 		! has "$c" || {
 			shares "$c"
 			(cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" \
@@ -209,7 +228,7 @@ verify)
 	;;
 failover)
 	# openbao first: the restarts of the others seal it again
-	for c in bao el; do
+	for c in $OPENBAO; do
 		! has "$c" || {
 			shares "$c"
 			module -p "hosts=group:$c" -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/drill.star
@@ -231,7 +250,7 @@ down)
 	rm -rf "$state"
 	;;
 *)
-	sed -n '2,23s/^# \{0,1\}//p' "$0"
+	sed -n '2,28s/^# \{0,1\}//p' "$0"
 	exit 2
 	;;
 esac

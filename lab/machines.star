@@ -2,7 +2,8 @@
 addresses as fleet.star, which up.star writes from them."""
 
 # bao1-bao5: the OpenBao cluster, one host of each system; el1-el3: another one,
-# all on Rocky Linux, and a Patroni cluster; db1-db3: a Patroni cluster on three
+# all on Rocky Linux, and a Patroni cluster; mix1-mix2: the Linux members of an
+# OpenBao cluster with the three BSDs (run.sh); db1-db3: a Patroni cluster on three
 # systems; iam1-iam4: OpenLDAP on each
 # system, and Keycloak on all but Debian 12, which has no Java 21. The hosts of
 # the group selinux run it enforcing (prepare.star).
@@ -22,6 +23,8 @@ MACHINES = [
     {"name": "el1", "image": "images:rockylinux/9/cloud", "host": 31, "groups": ["el", "selinux"]},
     {"name": "el2", "image": "images:rockylinux/9/cloud", "host": 32, "groups": ["el", "selinux"]},
     {"name": "el3", "image": "images:rockylinux/9/cloud", "host": 33, "groups": ["el", "selinux"]},
+    {"name": "mix1", "image": "images:rockylinux/9/cloud", "host": 41, "groups": ["mix", "selinux"]},
+    {"name": "mix2", "image": "images:alpine/3.23/cloud", "host": 42, "groups": ["mix"]},
 ]
 
 OWNER = "user.sidera-modules-lab"

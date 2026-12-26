@@ -110,12 +110,12 @@ sidera course apply -f fleet.star -p host=host:ldap1 -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.7.0",
+load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.8.0",
      "base_of", "directory", "ldap_settings", "tree")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
 )
 
 def main(ctx):

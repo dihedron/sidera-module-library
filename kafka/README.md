@@ -26,11 +26,11 @@ Keep the hosts in the same order: it gives them their node ids.
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.7.0", "cluster", "settings", "topic")
+load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.8.0", "cluster", "settings", "topic")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.8.0,)"},
 )
 
 def main(ctx):

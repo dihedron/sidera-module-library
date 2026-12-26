@@ -1,0 +1,44 @@
+#!/bin/sh
+# Managed by sidera (sidera-module-library).
+#
+# PROVIDE: {{.name}}
+# REQUIRE: LOGIN NETWORKING{{range .after}} {{.}}{{end}}
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="{{.name}}"
+rcvar="{{.name}}"
+pidfile="/var/run/{{.name}}.pid"
+procname="{{.command}}"
+start_cmd="{{.name}}_start"
+
+{{.name}}_start() {
+	echo "Starting $name."
+	[ -e "/var/log/{{.name}}.log" ] || install -m 0640 -o "{{.user}}" -g "{{.user}}" /dev/null "/var/log/{{.name}}.log"
+{{- if .run_dir}}
+	install -d -m 0755 -o "{{.user}}" -g "{{.user}}" "/var/run/{{.run_dir}}"
+{{- end}}
+	ulimit -c 0
+{{- if .nofile}}
+	ulimit -n {{.nofile}}
+{{- end}}
+{{- range .env}}
+	export {{.}}
+{{- end}}
+{{- if .env_file}}
+	# each line as it is, nothing expanded
+	while IFS= read -r line; do
+		case $line in
+		'' | '#'*) ;;
+		*) export "$line" ;;
+		esac
+	done <"{{.env_file}}"
+{{- end}}
+	# the user's shell is nologin: su -m takes this one
+	SHELL=/bin/sh su -m "{{.user}}" -c '{{.command}}{{if .args}} {{.args}}{{end}} </dev/null >>/var/log/{{.name}}.log 2>&1 & echo $!' >"$pidfile"
+}
+
+load_rc_config "$name"
+: "${ {{- .name}}:=NO}"
+run_rc_command "$1"
