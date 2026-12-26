@@ -20,11 +20,11 @@ sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.5.0", "cluster", "settings")
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.6.0", "cluster", "settings")
 
 REQUIRES = requires(
-    sidera = ">=0.12.0",
-    modules = {"github.com/dihedron/sidera-module-library": ">=0.5.0"},
+    sidera = "[0.13.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"},
 )
 
 def main(ctx):

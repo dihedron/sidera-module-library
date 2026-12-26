@@ -24,7 +24,7 @@ SIDERA=sidera lab/run.sh failover # each cluster of Patroni, Kafka and OpenBao l
 SIDERA=sidera lab/run.sh down     # destroy the lab and .state
 ```
 
-The plugin: `sidera plugin install lxd@VERSION FILE` here, with the binary of a checked release of sidera-lxd-plugin. `verify` also needs `sidera plugin install vault@VERSION FILE` in `vault/`, with sidera-vault-plugin's, and sidera 0.12.0 or later. `vault/` is a project apart because a pinned plugin starts, with its settings, on every command of its project, and OpenBao's CA and token do not exist before `apply`.
+The plugin: `sidera plugin install lxd@VERSION FILE` here, with the binary of a checked release of sidera-lxd-plugin. `verify` also needs `sidera plugin install vault@VERSION FILE` in `vault/`, with sidera-vault-plugin's, and sidera 0.13.0 or later. `vault/` is a project apart because a pinned plugin starts, with its settings, on every command of its project, and OpenBao's CA and token do not exist before `apply`.
 
 ## What `.state` holds
 

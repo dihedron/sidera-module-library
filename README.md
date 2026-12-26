@@ -13,12 +13,14 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.5.0: needs sidera 0.12.0 or later, and says so itself: every module declares the versions of sidera it works with, and sidera compares them before a run. The modules do what they did in 0.4.1, but for one fix: `kafka` failed to make a cluster whose `cluster_id` starts with `-`, as one random identifier in 64 does.
+0.6.0: needs sidera 0.13.0 or later. Its ranges of versions are the intervals that sidera 0.13.0 reads. The modules do what they did in 0.5.0.
 
 Before upgrading:
 
-- Install sidera 0.12.0, and the new versions of the plugins your project pins.
-- A course that loads the library says which versions of it it works with: `REQUIRES = requires(sidera = ">=0.12.0", modules = {"github.com/dihedron/sidera-module-library": ">=0.5.0"})`.
+- Install sidera 0.13.0, and the new versions of the plugins your project pins.
+- Write the ranges of your courses again: `REQUIRES = requires(sidera = "[0.13.0,)", modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"})`.
+
+Since 0.5.0, every module declares the versions of sidera it works with, and `kafka` accepts a `cluster_id` that starts with `-`, as one random identifier in 64 does: 0.4.1 failed to make such a cluster.
 
 0.4.1 drops the library's own way around a fault of `daemon_reload`, which sidera 0.10.3 fixes: with an earlier sidera, a service that takes the place of a package's one, as when OpenBao is upgraded from 0.2.0, may go on running the package's.
 
@@ -57,11 +59,11 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/site.star
 From your own project:
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.5.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.6.0", "harden")
 
 REQUIRES = requires(
-    sidera = ">=0.12.0",
-    modules = {"github.com/dihedron/sidera-module-library": ">=0.5.0"},
+    sidera = "[0.13.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"},
 )
 ```
 

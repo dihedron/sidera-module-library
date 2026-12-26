@@ -14,7 +14,7 @@ load("@op//local", "local")
 load("//iam/keycloak.star", "keycloak", "keycloak_settings")
 load("//iam/openldap.star", "base_of", "directory", "ldap_settings", "tree")
 
-REQUIRES = requires(sidera = ">=0.12.0")
+REQUIRES = requires(sidera = "[0.13.0,)")
 
 PARAMS = params(
     ldap = param.string(default = "host:ldap1", doc = "the host of OpenLDAP, a selection of one host; empty: none"),
