@@ -156,7 +156,7 @@ sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.4.0",
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.4.1",
      "cluster", "settings")
 
 def main(ctx):

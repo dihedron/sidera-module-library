@@ -34,7 +34,7 @@ def test_directory(ctx):
     h = host("ldap1")
     directory(h, ldap_settings(domain = "example.org", admin_password = secret("env:ADMIN"), ca = "CA", cert = "CERT", key = secret("env:KEY"),
                                tree = tree("dc=example,dc=org", people = {"alice": secret("env:ALICE")})))
-    ensures = [c for c in mock.calls("cmd.ensure") if c.args["src"].startswith("iam/")]
+    ensures = mock.calls("cmd.ensure")
     assert.eq([c.args["src"] for c in ensures], ["iam/scripts/preseed.sh", "iam/scripts/ldap-base.sh", "iam/scripts/ldap-add.sh"])
     assert.contains(ensures[1].args["env"]["BASE"], "dn: dc=example,dc=org\n")
     assert.eq(sorted(ensures[1].args["secret_env"].keys()), ["ADMIN"])
@@ -74,7 +74,7 @@ def test_directory_refuses_one_it_did_not_make(ctx):
 def test_directory_without_secrets_in_its_tree(ctx):
     installed()
     directory(host("ldap1"), ldap_settings(domain = "example.org", admin_password = secret("env:ADMIN"), ca = "CA", cert = "CERT", key = secret("env:KEY"), tree = tree("dc=example,dc=org")))
-    add = [c for c in mock.calls("cmd.ensure") if c.args["src"].startswith("iam/")][2]
+    add = mock.calls("cmd.ensure")[2]
     assert.contains(add.args["env"]["LDIF"], "dn: ou=people,dc=example,dc=org")
 
 def kc(**kw):
