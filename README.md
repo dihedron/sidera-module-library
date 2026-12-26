@@ -14,17 +14,28 @@ Coming: a Kafka cluster.
 
 ## Status
 
-0.2.0: every module declares in `TOOLS` what it runs beyond `sh` and the base tools, and what it installs (sidera's B-35); each manual lists the declarations, and `sidera module show FILE` prints one. Needs sidera 0.8 or later.
+0.3.0: OpenBao and IAM run on Debian, Ubuntu, Rocky Linux, AlmaLinux and Alpine hosts, and one OpenBao cluster can mix them. Needs sidera 0.8 or later.
 
-New in 0.2.0:
+New in 0.3.0:
 
-- `TOOLS` in every module file that runs commands or installs packages.
-- Scripts that sidera cannot read are rewritten: no `eval` (OpenBao's unseal, AppArmor's patterns), no `sh -c` (the OpenSCAP scan), no `find -exec`, no `runuser` (patronictl runs as `postgres` with `_become`), no `.` of `/etc/os-release`.
-- The manuals are set by aldvs 0.21.1.
+- `openbao`: a cluster's hosts may run different systems. OpenBao comes from the archive of its release, for x86-64 and arm64, 2.7.4 by default. `openbao/drill.star` checks a cluster by failing over its active member and restarting every host.
+- `iam`: OpenLDAP and Keycloak on the same systems, Keycloak not on Debian 12, which lacks Java 21. `iam/site.star` can install one without the other. On RHEL-like hosts OpenLDAP's server comes from EPEL, which the module enables only with `epel = True`. Keycloak is 26.8.4 by default.
+- `lib/platform.star`: what a module asks a host before it changes anything (its family, architecture and init system), and one way to write a service for systemd and for OpenRC.
 
-Before upgrading: a project that loads the library at 0.2.0 needs sidera 0.8; its own modules need their `TOOLS` too.
+Before upgrading from 0.2.0:
 
-Known limits: the rewritten scripts passed `course preflight`, the course tests and shellcheck; they were not applied again on a lab. 0.1.0's CIS modules were scored with OpenSCAP on sidera's lab, and iam, openbao and patroni were applied to the library's lab on 2026-12-25.
+- **OpenBao from the package is refused.** Take a snapshot first (`bao operator raft snapshot save`). On every member, run `systemctl stop openbao`, then `apt-get remove openbao`, never `purge`, which deletes the user that owns the data. The data stays in `/opt/openbao/data`. Then apply the module: the members start sealed, so have the key shares ready to unseal them. The cluster is down from the first step until then.
+- **An OpenLDAP directory made by 0.2.0 is refused.** Export it with `slapcat`, move the old database away, and give the entries as the `tree`.
+- **Keycloak restarts** when a realm, a certificate or a setting changes; before, the change waited for the next restart.
+
+Known limits:
+
+- `patroni` still needs Debian or Ubuntu hosts, on x86-64. RHEL-like hosts come next; Alpine will not be supported. A Kafka module comes next too.
+- Keycloak is unpacked once: on a host that has it, a new `version` changes nothing.
+- arm64 is supported by `openbao` and `iam`, but the lab has only tested x86-64.
+- On Alpine, nothing rotates the services' logs.
+
+Tested on the library's lab on 2026-12-26, with SELinux enforcing on Rocky Linux and AlmaLinux: OpenBao on five systems in one cluster and on three Rocky Linux hosts, with a failover and a restart of every host; OpenLDAP and Keycloak across systems; Patroni on Debian 12; and the upgrade of an OpenBao cluster from 0.2.0 on Debian 12, which kept its secrets. A second run changed nothing. The CIS modules have not changed since 0.2.0.
 
 ## Using a module
 
@@ -37,7 +48,7 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/site.star
 From your own project, once sidera has modules from Git (sidera 0.6):
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.2.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.3.0", "harden")
 ```
 
 `sidera module lock` pins the library to a commit and a hash of its files, and every run checks them: nothing changes under you until you run `sidera module lock --update`.

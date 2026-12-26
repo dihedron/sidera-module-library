@@ -20,8 +20,8 @@ sidera course apply -f fleet.star -p ldap=host:ldap1 -p keycloak=host:kc1 -p tls
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:iam/openldap.star@v0.2.0", "base_of", "directory", "ldap_settings", "tree")
-load("@git//github.com/dihedron/sidera-module-library:iam/keycloak.star@v0.2.0", "keycloak", "keycloak_settings")
+load("@git//github.com/dihedron/sidera-module-library:iam/openldap.star@v0.3.0", "base_of", "directory", "ldap_settings", "tree")
+load("@git//github.com/dihedron/sidera-module-library:iam/keycloak.star@v0.3.0", "keycloak", "keycloak_settings")
 
 def main(ctx):
     base = base_of("example.org")

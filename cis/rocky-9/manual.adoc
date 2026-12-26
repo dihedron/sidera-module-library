@@ -200,7 +200,7 @@ sidera course apply -f fleet.star -p level=2 -p reboot=true \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/site.star@v0.2.0",
+load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/site.star@v0.3.0",
      "harden")
 ----
 

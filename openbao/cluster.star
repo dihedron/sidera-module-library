@@ -64,7 +64,7 @@ def cluster(hosts, s):
     # a package's service and program would stand next to the module's own
     packaged = [h.name for h in hosts if file.stat(h, path = "/usr/bin/bao").out.exists]
     if packaged:
-        fail("openbao: %s: OpenBao is installed from a package (/usr/bin/bao), which this module does not manage: remove the package first; /opt/openbao/data holds the data" % ", ".join(packaged))
+        fail("openbao: %s: OpenBao is installed from a package (/usr/bin/bao), which this module does not manage: on each member, systemctl stop openbao, then apt-get remove openbao (not purge); /opt/openbao/data keeps the data" % ", ".join(packaged))
     base = "https://github.com/openbao/openbao/releases/download/v" + s.version
     sums = http.get(url = base + "/checksums.txt").out.body
     # every archive's hash is known before any host changes
