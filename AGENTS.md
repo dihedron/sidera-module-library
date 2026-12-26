@@ -6,11 +6,11 @@ A library of modules for sidera (`github.com/dihedron/sidera`). Its design is th
 * **Check:** `make check` (course preflight, course test, shellcheck, and the tests of the manuals in `docs/`), as CI does
 * **Manuals:** `make docs` builds `MODULE/manual.adoc` into `build/docs/sidera-module-NAME-manual-VERSION.pdf`, with aldvs in the `sidera` theme
 * **Tests of one module:** `sidera course test cis/ubuntu-24.04`
-* **Lab:** `lab/run.sh up|apply|verify|again|down` applies iam, kafka, openbao and patroni to LXD virtual machines (`lab/README.md`); about 10 minutes from nothing
+* **Lab:** `lab/run.sh up|apply|verify|again|down` applies etcd, iam (openldap and keycloak), kafka, openbao and patroni to LXD virtual machines (`lab/README.md`); about 10 minutes from nothing
 * **Before committing:** `make secrets` (gitleaks and TruffleHog)
 
 ## Rules
-1. **One directory per module**; paths in `load` and in `src` start at the library's root.
+1. **One directory per module, one product per module**: a module for a whole service loads those it needs. `main.star` is the course to apply as it is. Paths in `load` and in `src` start at the library's root.
 2. **Tests first:** every module has `_test.star` tests of its logic against mocked operations (`mock.op`, `assert`), run with no host.
 3. **Target-side shell:** scripts are POSIX `sh`, in files of their own next to the code (never built by string concatenation), checked with `shellcheck -s sh`.
 4. **Parameters:** a course declares its parameters with `params()`, with defaults and a doc for each; secrets come from `secret()`, never as literals.

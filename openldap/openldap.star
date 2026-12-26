@@ -14,7 +14,7 @@ load("@op//file", "file")
 load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
-load("//lib/platform.star", "daemon", "platforms", "running")
+load("//platform/platform.star", "daemon", "platforms", "running")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 
@@ -107,7 +107,7 @@ def system(h, p, s):
     """The packages of p's family, and what they call things: etc, user, data
     (the module's own, apart from the package's) and modules."""
     if p.family == "debian":
-        cmd.ensure(h, src = "iam/scripts/preseed.sh", _become = True)
+        cmd.ensure(h, src = "openldap/scripts/preseed.sh", _become = True)
     elif p.family == "redhat" and s.epel:
         pkg.package(h, name = "epel-release", _become = True)
     f = LAYOUTS[p.family]
@@ -134,7 +134,7 @@ def directory(h, s):
         file.content(h, path = tls + "/server.crt", data = s.cert, mode = "0644", _become = True).changed,
         file.content(h, path = tls + "/server.key", secret_data = s.key, mode = "0640", group = f.user, _become = True).changed,
         file.content(h, path = f.etc + "/iam.conf", mode = "0640", group = f.user, _become = True, data = template.render(
-            local.read(src = "iam/templates/slapd.conf").out.content,
+            local.read(src = "openldap/templates/slapd.conf").out.content,
             schemas = ["core", "cosine", "inetorgperson", "nis"], etc = f.etc, modules = f.modules, tls = tls, base = s.base, data = f.data)).changed,
         # slapd opens its ports as root, and then changes to its user
         daemon(h, p, SERVICE, description = "OpenLDAP", command = "/usr/sbin/slapd", user = "root", run_dir = f.run_dir, nofile = 65536, confined = True,
@@ -146,7 +146,7 @@ def directory(h, s):
     running(h, p, SERVICE, restart = any(changed))
     retry(lambda: answers(h), attempts = 30, delay = "1s")
     dc = s.domain.split(".")[0]
-    cmd.ensure(h, src = "iam/scripts/ldap-base.sh", args = [s.base], secret_env = {"ADMIN": s.admin_password}, _become = True, env = {
+    cmd.ensure(h, src = "openldap/scripts/ldap-base.sh", args = [s.base], secret_env = {"ADMIN": s.admin_password}, _become = True, env = {
         "BASE": "dn: %s\nobjectClass: top\nobjectClass: dcObject\nobjectClass: organization\no: %s\ndc: %s" % (s.base, s.organization, dc),
         "ENTRY": "dn: cn=admin,%s\nobjectClass: organizationalRole\nobjectClass: simpleSecurityObject\ncn: admin\nuserPassword: {SSHA}none" % s.base,
     })
@@ -157,7 +157,7 @@ def directory(h, s):
             secret_env["LDIF"] = s.tree
         else:
             env["LDIF"] = s.tree
-        cmd.ensure(h, src = "iam/scripts/ldap-add.sh", env = env, secret_env = secret_env, _become = True)
+        cmd.ensure(h, src = "openldap/scripts/ldap-add.sh", env = env, secret_env = secret_env, _become = True)
 
 def answers(h):
     """Fails until slapd answers on its local socket, which only root and slapd

@@ -16,7 +16,7 @@ load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
-load("//lib/platform.star", "daemon", "platforms", "running")
+load("//platform/platform.star", "daemon", "platforms", "running")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 

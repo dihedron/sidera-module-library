@@ -18,10 +18,10 @@ Nothing secret is written in the clear, neither on the hosts nor in the project:
 
 ```bash
 # 1. install, start and initialize: the encrypted result goes to openbao-init.json
-sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki -p pgp_keys=pgp openbao/site.star
+sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki -p pgp_keys=pgp openbao/main.star
 # 2. each holder decrypts a share; then unseal and wait for the active member
 sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
-  -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/site.star:open
+  -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/main.star:open
 ```
 
 - `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`.
@@ -30,12 +30,12 @@ sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.6.0",
+load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.7.0",
      "auth_method", "cluster", "policy", "ready", "secrets_engine", "settings", "unseal")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
 )
 
 def main(ctx):

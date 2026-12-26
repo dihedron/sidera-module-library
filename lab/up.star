@@ -38,7 +38,10 @@ def main(ctx):
     cloud = template.render(local.read(src = "user-data.yaml").out.content, key = key)
     machines = chosen(p.only)
     listening = local.read(src = "listening.sh").out.content
-    hosts = join([spawn(machine, lp, p, m, cloud, listening) for m in machines])
+    # two at a time: LXD gives up on an image whose volume a busy disk holds for 5 minutes
+    hosts = []
+    for i in range(0, len(machines), 2):
+        hosts += join([spawn(machine, lp, p, m, cloud, listening) for m in machines[i:i + 2]])
     if None in hosts:
         return None  # simulate: no machine to ask yet
     # its own file: the host keys change when a machine is made again

@@ -2,7 +2,7 @@
 # Makes the throwaway PGP keys of the lab's OpenBao in a GnuPG home of its own:
 # one for the root token and one for each key share, without passphrases,
 # exported as DIR/root.b64 and DIR/share-1.b64 to DIR/share-N.b64, the form
-# that openbao/site.star reads. Kept when they exist.
+# that openbao/main.star reads. Kept when they exist.
 #
 #   pgp.sh GNUPGHOME DIR N
 set -eu

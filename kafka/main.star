@@ -1,7 +1,7 @@
 """A Kafka cluster on the fleet's hosts (kafka/cluster.star).
 
     sidera course apply -f fleet.star -p hosts=group:kafka -p tls=pki \\
-        -p cluster_id=ID -p version=4.4.0 -p sha256=HASH kafka/site.star
+        -p cluster_id=ID -p version=4.4.0 -p sha256=HASH kafka/main.star
 
 tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
 each host.

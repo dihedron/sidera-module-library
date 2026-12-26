@@ -1,9 +1,9 @@
-"""Tests of lib/platform.star against mocked operations.
+"""Tests of platform/platform.star against mocked operations.
 
-sidera course test lib
+sidera course test platform
 """
 
-load("//lib/platform.star", "daemon", "platforms", "running")
+load("//platform/platform.star", "daemon", "platforms", "running")
 
 def system(family, id, arch = "x86_64", version = "1"):
     return {"returns": {"os": {"family": family, "id": id, "version": version, "name": id + " " + version, "kernel": "Linux", "release": "6", "arch": arch, "hostname": "h"}}}

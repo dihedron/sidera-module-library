@@ -9,8 +9,8 @@ This is not a CIS product and has no certification. It cites the numbers of the 
 From a clone of this library, on your fleet:
 
 ```bash
-sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/site.star   # level 1
-sidera course apply -f fleet.star -p level=2 -p reboot=true cis/ubuntu-24.04/site.star   # both levels, restarting if needed
+sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/main.star   # level 1
+sidera course apply -f fleet.star -p level=2 -p reboot=true cis/ubuntu-24.04/main.star   # both levels, restarting if needed
 sidera course apply -f fleet.star -p level=2 cis/ubuntu-24.04/audit.star   # score, with OpenSCAP
 ```
 
@@ -22,10 +22,10 @@ export SUDO_HASH="$(openssl passwd -6 "$SUDO_PASSWORD")"
 sidera course apply -f fleet.star -p level=2 -p reboot=true \
   -p disk=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lxd_data \
   -p sudo_password_hash=env:SUDO_HASH \
-  -p grub_password_hash="$(cat grub.hash)" cis/ubuntu-24.04/site.star
+  -p grub_password_hash="$(cat grub.hash)" cis/ubuntu-24.04/main.star
 ```
 
-`fleet.star` is your fleet; for level 2, its hosts need a `become_password`. `sidera course preflight cis/ubuntu-24.04/site.star` lists the parameters. Those to decide on:
+`fleet.star` is your fleet; for level 2, its hosts need a `become_password`. `sidera course preflight cis/ubuntu-24.04/main.star` lists the parameters. Those to decide on:
 
 - `keep`: packages the course would otherwise **remove**, such as `nginx`, `samba` or `rsync`.
 - `tcp_ports`: ports to open. The firewall drops everything else, except the SSH port of the connection.
@@ -42,11 +42,11 @@ Try it on a copy of the host first. Two effects of level 2 are easy to miss: a h
 A project loads the course's functions and calls them on its own hosts, once sidera has modules from Git (sidera 0.6):
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.6.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.7.0", "harden")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
 )
 ```
 

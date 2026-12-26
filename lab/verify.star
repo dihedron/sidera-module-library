@@ -11,7 +11,7 @@ load("@op//file", "file")
 REQUIRES = requires(sidera = "[0.13.0,)")
 
 # each tool runs on some hosts only: optional, so no host is probed for all
-TOOLS = tools(optional = ["bao", "curl", "dmesg", "grep", "kafka-console-consumer.sh", "kafka-console-producer.sh", "kafka-topics.sh", "ldapadd", "ldapsearch", "ldapwhoami", "patronictl", "psql", "sort"])
+TOOLS = tools(optional = ["bao", "curl", "dmesg", "etcdctl", "grep", "kafka-console-consumer.sh", "kafka-console-producer.sh", "kafka-topics.sh", "ldapadd", "ldapsearch", "ldapwhoami", "patronictl", "psql", "sort"])
 
 PARAMS = params(
     domain = param.string(default = "example.org"),
@@ -36,6 +36,9 @@ def iam_only(ctx):
     hosts = [h for h in ctx.fleet.select("group:iam")]
     ldaps = {h.name: ldap(h, p) for h in hosts}
     return {"ldap": ldaps, "keycloak": {h.name: keycloak(h, p) for h in hosts if h.name != "iam4"}}
+
+def etcd_only(ctx):
+    return etcd([h for h in ctx.fleet.select(ctx.params.hosts)])
 
 def kafka_only(ctx):
     return kafka([h for h in ctx.fleet.select(ctx.params.hosts)])
@@ -73,6 +76,18 @@ def sorted_as(h, want):
     got = cmd.query(h, src = "sorting.sh", _become = "postgres").out.stdout.split("\n")
     if got != want:
         fail("patroni: %s sorts otherwise: %s, not %s" % (h.name, got, want))
+
+def etcd(hosts):
+    # every member answers those with a certificate, and nobody else, nor in
+    # the clear
+    def check(h):
+        cmd.query(h, src = "etcd.sh", args = [h.address], _become = "etcd")
+        denied = cmd.query(h, script = """dmesg | awk '/avc: +denied/ && /etcd/'""", _become = True).out.stdout
+        if denied:
+            fail("%s: SELinux denied: %s" % (h.name, denied))
+
+    join([spawn(check, h) for h in hosts])
+    return {"answers": [h.name for h in hosts]}
 
 def kafka(hosts):
     at = lambda h: h.address + ":9092"

@@ -1,8 +1,9 @@
 # Patroni cluster
 
-PostgreSQL from [PGDG](https://www.postgresql.org/download/linux/), managed by [Patroni](https://patroni.readthedocs.io), with an [etcd](https://etcd.io) member on each host, over TLS. For Debian, Ubuntu, Rocky Linux and AlmaLinux hosts, in any mix; three or five members. Not for Alpine, which PGDG has no packages for. Taken from the state store of veho's lab.
+PostgreSQL from [PGDG](https://www.postgresql.org/download/linux/), managed by [Patroni](https://patroni.readthedocs.io), with the [etcd module](../etcd) on the same hosts, or on others, over TLS. For Debian, Ubuntu, Rocky Linux and AlmaLinux hosts, in any mix; three or five members. Not for Alpine, which PGDG has no packages for. Taken from the state store of veho's lab.
 
-- PGDG's signing key is trusted only when its fingerprint is the pinned one, and etcd comes from its release, checked against the published `SHA256SUMS`.
+- PGDG's signing key is trusted only when its fingerprint is the pinned one.
+- Patroni reaches etcd over mutual TLS. A cluster made by the library before 0.7.0, whose etcd was in the clear, is moved without stopping PostgreSQL: see the manual.
 - The first host bootstraps the cluster and the others join it. Replication is synchronous in quorum mode with one synchronous standby, `pg_rewind` is on, and clients connect with TLS 1.3 and SCRAM.
 - Text sorts the same on every system: databases use PostgreSQL's builtin `C.UTF-8` order (the locale `C` before version 17), so a replica on another distribution can trust its indexes.
 - `pg_hba` admits the members, and the CIDRs of `clients`.
@@ -12,19 +13,19 @@ PostgreSQL from [PGDG](https://www.postgresql.org/download/linux/), managed by [
 ```bash
 sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
   -p postgres_password=env:PG_PASSWORD -p replicator_password=env:REPL_PASSWORD \
-  patroni/site.star
+  patroni/main.star
 ```
 
-`pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`. `sidera course preflight patroni/site.star` lists the other parameters, such as `pg_major`, `etcd_version` and `clients`.
+`pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, for a server and a client. `sidera course preflight patroni/main.star` lists the other parameters, such as `pg_major`, `etcd_hosts` and `clients`.
 
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.6.0", "cluster", "settings")
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.7.0", "cluster", "settings")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
 )
 
 def main(ctx):
@@ -42,7 +43,7 @@ def main(ctx):
 
 ## Tests
 
-`sidera course test patroni` covers the hash of etcd's release, the pinned PGDG keys, a mixed cluster, the refusals, the units (rendered from the real templates) and the order of the start, and the cluster's readiness. `patroni.yml` holds the passwords, so it is rendered only when a run reveals them, never in a test. Applied to the library's lab on 2026-12-26: a cluster of Ubuntu 24.04, Debian 12 and Rocky Linux 9, and one of three Rocky Linux 9 hosts, with SELinux enforcing. Both failed over, came back after the restart of every host, sorted text alike on every member, and did not change when applied again; see the manual.
+`sidera course test patroni` covers the pinned PGDG keys, a mixed cluster, the refusals, the units (rendered from the real templates), the order of the start, the move off an etcd in the clear, and the cluster's readiness. `patroni.yml` holds the passwords, so it is rendered only when a run reveals them, never in a test. Applied to the library's lab on 2026-12-26: a cluster of Ubuntu 24.04, Debian 12 and Rocky Linux 9, and one of three Rocky Linux 9 hosts, with SELinux enforcing. Both failed over, came back after the restart of every host, sorted text alike on every member, and did not change when applied again; see the manual.
 
 ## Manual
 

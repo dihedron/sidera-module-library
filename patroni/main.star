@@ -1,9 +1,9 @@
 """A Patroni cluster on the fleet's hosts (patroni/cluster.star).
 
-sidera course apply -f fleet.star -p tls=pki -p hosts=group:db patroni/site.star
+sidera course apply -f fleet.star -p tls=pki -p hosts=group:db patroni/main.star
 
 tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
-each host.
+each host, those of etcd_hosts too.
 """
 
 load("@op//local", "local")
@@ -22,20 +22,23 @@ PARAMS = params(
     etcd_version = param.string(default = "3.6.5", doc = "etcd's version"),
     pgdg_fingerprint = param.string(default = PGDG_FINGERPRINT, doc = "fingerprint of the signing key of PGDG's apt repository"),
     pgdg_yum_fingerprint = param.string(default = "", doc = "fingerprint of the signing key of PGDG's yum repositories; empty: the pinned one"),
+    etcd_hosts = param.string(default = "", doc = "where to install etcd: 1, 3 or 5 hosts; empty: the members"),
     clients = param.list(of = "string", default = [], doc = "CIDRs that may connect, besides the members"),
 )
 
 def main(ctx):
     p = ctx.params
     hosts = [h for h in ctx.fleet.select(p.hosts)]
+    etcd_hosts = [h for h in ctx.fleet.select(p.etcd_hosts)] if p.etcd_hosts else []
+    certified = {h.name: True for h in hosts + etcd_hosts}
     read = lambda f: local.read(src = p.tls + "/" + f).out.content
     return cluster(hosts, settings(
         ca = read("ca.crt"),
-        certs = {h.name: read(h.name + ".crt") for h in hosts},
-        keys = {h.name: secret("file:%s/%s.key" % (p.tls, h.name)) for h in hosts},
+        certs = {n: read(n + ".crt") for n in certified},
+        keys = {n: secret("file:%s/%s.key" % (p.tls, n)) for n in certified},
         postgres_password = p.postgres_password,
         replicator_password = p.replicator_password,
         scope = p.scope, pg_major = p.pg_major, patroni_version = p.patroni_version,
-        etcd_version = p.etcd_version, pgdg_fingerprint = p.pgdg_fingerprint,
+        etcd_version = p.etcd_version, etcd_hosts = etcd_hosts, pgdg_fingerprint = p.pgdg_fingerprint,
         pgdg_yum_fingerprint = p.pgdg_yum_fingerprint, clients = p.clients,
     ))

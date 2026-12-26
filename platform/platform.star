@@ -73,7 +73,7 @@ def daemon(h, p, name, description, command, user, args = [], env_file = "", env
             if c not in SAFE and not (c == " " and a in args):
                 fail("service %s: %r holds %r, which the init system may expand" % (name, a, c))
     systemd = p.init == "systemd"
-    src = "lib/templates/service.systemd" if systemd else "lib/templates/service.openrc"
+    src = "platform/templates/service.systemd" if systemd else "platform/templates/service.openrc"
     # OpenRC reads command_args twice: the quotes are for the second time
     quote = '"%s"' if systemd else '\\"%s\\"'
     text = template.render(

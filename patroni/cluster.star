@@ -1,5 +1,5 @@
-"""A Patroni cluster: PostgreSQL from PGDG, Patroni, and an etcd member on
-each host, over TLS. Debian, Ubuntu and RHEL-like hosts, in any mix; three or
+"""A Patroni cluster: PostgreSQL from PGDG, Patroni, and an etcd cluster
+(etcd/cluster.star), on the same hosts or on others, over TLS. Debian, Ubuntu and RHEL-like hosts, in any mix; three or
 five members. Not Alpine: PGDG has no packages for it.
 
     cluster(hosts, settings(...))
@@ -15,14 +15,15 @@ load("@op//http", "http")
 load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
-load("//lib/platform.star", "platforms", "running")
+load("//etcd/cluster.star", etcd = "cluster", etcd_settings = "settings")
+load("//platform/platform.star", "platforms", "running")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(
-    required = ["gpg"],
+    required = ["gpg", "grep"],
     optional = ["psql"],
-    provides = provides(packages = ["postgresql*", "patroni", "patroni-etcd", "python3-psycopg2", "tar"], tools = ["etcd", "etcdctl", "patronictl", "tar"]),
+    provides = provides(packages = ["postgresql*", "patroni", "patroni-etcd", "python3-psycopg2"], tools = ["patronictl"]),
 )
 
 # the key that signs PGDG's packages, by its fingerprint
@@ -45,6 +46,9 @@ LAYOUTS = {
 
 TLS = "/etc/patroni/tls"
 
+# the etcd of clusters made before 0.7.0, in the clear
+PLAIN = "patroni-etcd"
+
 def settings(
         ca,
         certs,
@@ -64,7 +68,12 @@ def settings(
         loop_wait = 10,
         retry_timeout = 10,
         etcd_heartbeat = 100,
-        etcd_election = 1000):
+        etcd_election = 1000,
+        etcd_hosts = [],
+        etcd_endpoints = [],
+        etcd_ca = "",
+        etcd_certs = {},
+        etcd_keys = {}):
     """What a cluster needs.
 
     ca: the PEM of the CA that signed the members' certificates.
@@ -76,7 +85,16 @@ def settings(
     clients: CIDRs that may connect to the databases, besides the members.
     priorities: by host name, Patroni's failover_priority (default 1; 0 never
       becomes the leader).
+    etcd_hosts: where to install etcd: 1, 3 or 5 hosts (default: the
+      members).
+    etcd_endpoints: HOST:PORT of the members of an etcd that is there already,
+      with TLS; none is installed.
+    etcd_ca, etcd_certs, etcd_keys: as ca, certs and keys, for etcd, by the
+      names of its hosts and of the members, its clients (default: ca, certs
+      and keys). Whoever has a certificate of etcd_ca can change who leads.
     """
+    if etcd_hosts and etcd_endpoints:
+        fail("patroni: etcd_hosts installs an etcd, and etcd_endpoints names one that is there: give one of them")
     return struct(
         ca = ca, certs = certs, keys = keys,
         postgres_password = postgres_password, replicator_password = replicator_password,
@@ -84,49 +102,92 @@ def settings(
         etcd_version = etcd_version, pgdg_fingerprint = pgdg_fingerprint,
         pgdg_yum_fingerprint = pgdg_yum_fingerprint, clients = clients, priorities = priorities, max_connections = max_connections,
         ttl = ttl, loop_wait = loop_wait, retry_timeout = retry_timeout,
-        etcd_heartbeat = etcd_heartbeat, etcd_election = etcd_election,
+        etcd_heartbeat = etcd_heartbeat, etcd_election = etcd_election, etcd_hosts = etcd_hosts, etcd_endpoints = etcd_endpoints,
+        etcd_ca = etcd_ca or ca, etcd_certs = etcd_certs or certs, etcd_keys = etcd_keys or keys,
     )
-
-def sha256_of(sums, file):
-    """The hash of file in a SHA256SUMS listing; fails without one."""
-    for line in sums.splitlines():
-        f = line.split()
-        if len(f) == 2 and f[1] == file:
-            return f[0]
-    fail("no published SHA-256 for %s" % file)
 
 def cluster(hosts, s):
     """Installs and starts the cluster; returns the name of its leader."""
     if len(hosts) not in [3, 5]:
         fail("patroni: %d hosts: a cluster has 3 or 5" % len(hosts))
     for h in hosts:
-        if h.name not in s.certs or h.name not in s.keys:
+        if h.name not in s.certs or h.name not in s.keys or h.name not in s.etcd_certs or h.name not in s.etcd_keys:
             fail("patroni: no certificate or key for %s" % h.name)
     ps = platforms(hosts, sorted(LAYOUTS), "patroni")
     same_sorting(hosts, ps, s)
-    base = "https://github.com/etcd-io/etcd/releases/download/v%s/" % s.etcd_version
-    sums = http.get(url = base + "SHA256SUMS").out.body
-    # every hash is known before any host changes
-    etcd, keys = {}, {}
+    keys = {}  # the keys of the packages, before any host changes
     for h in hosts:
-        p = ps[h.name]
-        tarball = "etcd-v%s-%s-%s.tar.gz" % (s.etcd_version, p.kernel, p.arch)
-        etcd[h.name] = {"url": base + tarball, "sha256": sha256_of(sums, tarball), "file": tarball}
-        url = PGDG_KEY if p.family == "debian" else PGDG_YUM + PGDG_YUM_KEYS[p.arch][0]
+        url = key_url(ps[h.name])
         if url not in keys:
             keys[url] = http.get(url = url).out.body
-        etcd[h.name]["key"] = keys[url]
-    join([spawn(member, s, hosts, h, ps[h.name], etcd[h.name]) for h in hosts])
 
-    # the etcd members start together: each waits for the quorum
-    join([spawn(lambda h: running(h, ps[h.name], "patroni-etcd"), h) for h in hosts])
+    # the pinned keys are checked here, before an etcd is touched
+    join([spawn(packages, h, ps[h.name], s, keys[key_url(ps[h.name])]) for h in hosts])
+    moving = leave_plain_etcd(s, hosts, ps)
+    endpoints = s.etcd_endpoints or etcd(s.etcd_hosts or hosts, etcd_settings(
+        ca = s.etcd_ca, certs = s.etcd_certs, keys = s.etcd_keys, version = s.etcd_version, name = s.scope,
+        heartbeat = s.etcd_heartbeat, election = s.etcd_election))
+    join([spawn(member, s, hosts, h, ps[h.name], endpoints) for h in hosts])
+    if moving:
+        take_new_etcd(s, hosts)
+
     first = hosts[0]
-    retry(lambda: etcdctl(hosts, first, ["endpoint", "health", "--cluster"]), attempts = 60, delay = "2s")
-
     running(first, ps[first.name], "patroni")
     retry(lambda: leader(s, first), attempts = 90, delay = "2s")
     join([spawn(lambda h: running(h, ps[h.name], "patroni"), h) for h in hosts])
     return retry(lambda: ready(s, first, len(hosts)), attempts = 80, delay = "3s")
+
+def key_url(p):
+    """Where the key is that signs PGDG's packages for the platform p."""
+    return PGDG_KEY if p.family == "debian" else PGDG_YUM + PGDG_YUM_KEYS[p.arch][0]
+
+def data_of(s, p):
+    """The data directory of a member on the platform p."""
+    return LAYOUTS[p.family].data % s.pg_major + "/" + s.scope
+
+def leave_plain_etcd(s, hosts, ps):
+    """Stops the etcd in the clear of a cluster made before 0.7.0, if there is
+    one, and returns whether there was. PostgreSQL goes on: automatic failover
+    is paused first, on a cluster that is whole, and Patroni leaves the servers
+    alone without its etcd then. What etcd held, Patroni writes again."""
+    unit = "/etc/systemd/system/%s.service" % PLAIN
+    old = [h for h in hosts if file.stat(h, path = unit, _become = True).out.exists]
+    if not old:
+        return False
+    paused = lambda: all([cmd.query(h, src = "patroni/scripts/paused.sh", args = [data_of(s, ps[h.name])], ok_codes = [0, 1, 2], _become = "postgres").out.exit_code == 0 for h in hosts])
+    # a run that stopped halfway has paused it already
+    if not paused():
+        ready(s, hosts[0], len(hosts))
+        patronictl(s, hosts[0], ["pause", "--wait"])
+        retry(lambda: paused() or fail("patroni: a member has not read the pause yet"), attempts = 30, delay = "2s")
+    for h in old:
+        service.service(h, name = PLAIN, state = "stopped", enabled = False, _become = True)
+    return True
+
+def take_new_etcd(s, hosts):
+    """Restarts Patroni, and not PostgreSQL, on the new etcd: first where the
+    primary is, which takes the lead again. Then automatic failover goes on."""
+    primary = [h for h in hosts if cmd.query(h, script = 'psql -XAtc "select pg_is_in_recovery()"', _become = "postgres").out.stdout.strip() == "f"]
+    if len(primary) != 1:
+        fail("patroni: %d primaries: %s" % (len(primary), ", ".join([h.name for h in primary])))
+    restart(primary[0])
+    retry(lambda: leader(s, primary[0]), attempts = 60, delay = "2s")
+    for h in hosts:
+        if h.name != primary[0].name:
+            restart(h)
+    retry(lambda: ready(s, primary[0], len(hosts)), attempts = 60, delay = "2s")
+    patronictl(s, primary[0], ["resume", "--wait"])
+    for h in hosts:
+        file.absent(h, path = "/etc/systemd/system/%s.service" % PLAIN, _become = True)
+
+def restart(h):
+    """Restarts Patroni on h, with its unit as it is now."""
+    service.service(h, name = "patroni", enabled = True, daemon_reload = True, _become = True)
+    service.restart(h, name = "patroni", _become = True)
+
+def patronictl(s, h, args):
+    """Runs patronictl on h, for the cluster of s."""
+    cmd.sh(h, script = 'c=$1; shift; patronictl -c "$c" "$@"', args = ["/etc/patroni/%s.yml" % s.scope] + args, _become = "postgres")
 
 def sorting(pg_major):
     """initdb's options for the order of text. Replicas copy indexes byte for
@@ -140,8 +201,7 @@ def same_sorting(hosts, ps, s):
     # a minor release of a RHEL-like system keeps its C library
     if len({(p.os_id, p.version.split(".")[0] if p.family == "redhat" else p.version): True for p in ps.values()}) == 1:
         return
-    data = lambda h: LAYOUTS[ps[h.name].family].data % s.pg_major + "/" + s.scope
-    made = [h for h in hosts if file.stat(h, path = data(h) + "/PG_VERSION", _become = True).out.exists]
+    made = [h for h in hosts if file.stat(h, path = data_of(s, ps[h.name]) + "/PG_VERSION", _become = True).out.exists]
     # psql's code 2: the server of this member is down
     answers = [(h, cmd.query(h, src = "patroni/scripts/sorting.sh", ok_codes = [0, 2], _become = "postgres").out) for h in made]
     if made and all([a.exit_code == 2 for _, a in answers]):
@@ -188,49 +248,39 @@ def redhat(h, p, s, key):
     pkg.package(h, name = "patroni", version = s.patroni_version, _become = True)
     pkg.package(h, name = "patroni-etcd", version = s.patroni_version, _become = True)
 
-def member(s, hosts, h, p, etcd):
-    """The packages, etcd, the certificates, the units and the configuration of one member."""
+def packages(h, p, s, key):
+    """PostgreSQL and Patroni on the platform p, from PGDG."""
+    (debian if p.family == "debian" else redhat)(h, p, s, key)
+
+def member(s, hosts, h, p, endpoints):
+    """The certificates, the units and the configuration of one member."""
     name, f = h.name, LAYOUTS[p.family]
-    (debian if p.family == "debian" else redhat)(h, p, s, etcd["key"])
     # a cluster made before stays on disk, never started. The unit patroni is
     # the module's own, which takes the place of the package's (below)
     own = f.service % s.pg_major if "%" in f.service else f.service
     service.service(h, name = own, state = "stopped", enabled = False, _become = True)
 
-    # etcd, upstream, checked against the release's SHA256SUMS
-    pkg.package(h, name = "tar", _become = True)
-    opt = "/opt/etcd-v" + s.etcd_version
-    file.download(h, url = etcd["url"], sha256 = etcd["sha256"], dest = "/root/" + etcd["file"], mode = "0600", _become = True)
-    file.unpack(h, host_src = "/root/" + etcd["file"], dest = opt, creates = opt + "/etcd", strip = 1, _become = True)
-    for tool in ["etcd", "etcdctl", "etcdutl"]:
-        file.link(h, path = "/usr/local/bin/" + tool, target = opt + "/" + tool, force = True, _become = True)
-
-    for d in ["/etc/patroni", TLS, "/var/lib/etcd"]:
+    for d in ["/etc/patroni", TLS]:
         file.directory(h, path = d, _become = True)
     file.directory(h, path = f.data % s.pg_major, _become = "postgres")
     file.content(h, path = TLS + "/ca.crt", data = s.ca, mode = "0644", _become = True)
     file.content(h, path = TLS + "/server.crt", data = s.certs[name], mode = "0644", owner = "postgres", group = "postgres", _become = True)
     file.content(h, path = TLS + "/server.key", secret_data = s.keys[name], mode = "0600", owner = "postgres", group = "postgres", _become = True)
+    file.content(h, path = TLS + "/etcd-ca.crt", data = s.etcd_ca, mode = "0644", _become = True)
+    file.content(h, path = TLS + "/etcd.crt", data = s.etcd_certs[name], mode = "0644", owner = "postgres", group = "postgres", _become = True)
+    file.content(h, path = TLS + "/etcd.key", secret_data = s.etcd_keys[name], mode = "0600", owner = "postgres", group = "postgres", _become = True)
 
-    file.content(h, path = "/etc/systemd/system/patroni-etcd.service", mode = "0644", _become = True,
-        data = template.render(local.read(src = "patroni/templates/etcd.service").out.content,
-            name = name, ip = h.address, scope = s.scope, heartbeat = s.etcd_heartbeat, election = s.etcd_election,
-            cluster = ",".join(["%s=http://%s:2380" % (m.name, m.address) for m in hosts])))
     file.content(h, path = "/etc/systemd/system/patroni.service", mode = "0644", _become = True,
         data = template.render(local.read(src = "patroni/templates/patroni.service").out.content, scope = s.scope))
     file.content(h, path = "/etc/patroni/%s.yml" % s.scope, mode = "0600", owner = "postgres", group = "postgres", _become = True,
         secret_data = template.render(local.read(src = "patroni/templates/patroni.yml").out.content,
             scope = s.scope, name = name, ip = h.address, sorting = sorting(s.pg_major),
             bin = f.bin % s.pg_major, data = f.data % s.pg_major,
-            etcd_hosts = ",".join(["%s:2379" % m.address for m in hosts]),
+            etcd_hosts = ",".join(endpoints),
             peers = [m.address for m in hosts], clients = s.clients, max_connections = s.max_connections,
             ttl = s.ttl, loop_wait = s.loop_wait, retry_timeout = s.retry_timeout,
             priority = s.priorities.get(name, 1),
             postgres = s.postgres_password, replicator = s.replicator_password))
-
-def etcdctl(hosts, h, args):
-    endpoints = ",".join(["%s:2379" % m.address for m in hosts])
-    return cmd.query(h, script = 'e=$1; shift; /usr/local/bin/etcdctl --endpoints "$e" "$@"', args = [endpoints] + args, _become = True)
 
 def members(s, h):
     """The members as patronictl lists them."""

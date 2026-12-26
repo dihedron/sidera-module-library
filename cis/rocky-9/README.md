@@ -11,8 +11,8 @@ This is not a CIS product and has no certification. It cites the numbers of the 
 From a clone of this library, on your fleet:
 
 ```bash
-sidera course apply -f fleet.star -p level=1 cis/rocky-9/site.star   # level 1
-sidera course apply -f fleet.star -p level=2 -p reboot=true cis/rocky-9/site.star   # both levels, restarting if needed
+sidera course apply -f fleet.star -p level=1 cis/rocky-9/main.star   # level 1
+sidera course apply -f fleet.star -p level=2 -p reboot=true cis/rocky-9/main.star   # both levels, restarting if needed
 sidera course apply -f fleet.star -p level=2 cis/rocky-9/audit.star   # score, with OpenSCAP
 ```
 
@@ -26,7 +26,7 @@ sidera course apply -f fleet.star -p level=2 -p reboot=true \
   -p disk=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lxd_data \
   -p sudo_password_hash=env:SUDO_HASH \
   -p root_password_hash=env:ROOT_HASH \
-  -p grub_password_hash="$(cat grub.hash)" cis/rocky-9/site.star
+  -p grub_password_hash="$(cat grub.hash)" cis/rocky-9/main.star
 ```
 
 The README of the Ubuntu course explains the parameters. What is different here:
@@ -42,11 +42,11 @@ Try it on a copy of the host first. At level 2 a host **stops** when the disk of
 A project loads the course's functions and calls them on its own hosts, once sidera has modules from Git (sidera 0.6):
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/site.star@v0.6.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/main.star@v0.7.0", "harden")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
 )
 ```
 

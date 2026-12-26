@@ -1,0 +1,160 @@
+= The keycloak Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The keycloak module of sidera-module-library: Keycloak with its realms, over https
+
+[preface]
+== About this manual
+
+It describes the `keycloak` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It installs Keycloak on one host from its release archive, checked against the SHA-256 it is given.
+
+* Keycloak runs as the `keycloak` user, over https only, with its own certificate.
+* The realms it is given are imported at the first start.
+* Readiness is checked on the management port, 9000.
+* The database is the embedded one, unless `db_url` names a PostgreSQL database, such as that of the `patroni` module of this library.
+
+The `iam` module loads this one, with `openldap`.
+
+=== Realms are imported once
+
+Keycloak imports a realm when it starts, and only if the realm does not exist yet. The module restarts Keycloak when a realm, a certificate or a setting changes, so a new realm is imported at once. With the embedded database, `reimport = True` wipes the database when a realm or the server's settings change, so that the realms are imported again. That deletes every change made in Keycloak since, so it is off by default, and it is refused with a PostgreSQL database.
+
+== What it needs
+
+Host:: Debian from 13 on, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64. Keycloak needs Java 21, which Debian 12 does not have: it is refused there. The module installs the Java runtime, `curl` and `tar`.
+Network:: Clients reach Keycloak on its `port`, 8443 by default. The host reaches `github.com`, for the release.
+TLS:: A CA, and a certificate and key for the host, for the names clients use.
+Secrets:: The password of the bootstrap admin, `admin`, and that of the database if there is one. Neither reaches the logbook.
+
+Keycloak lives in `/opt/keycloak`, with its settings in `/etc/keycloak`.
+
+=== What it runs and installs
+
+Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools, and what it installs; sidera checks the declarations before the course runs (`course preflight`) and probes the hosts for the required tools once per run. `sidera module show FILE` prints a file's declaration.
+
+[cols="2,3,2,3,2",options="header"]
+|===
+| File | Required on the hosts | Used when present | Packages it installs | Tools it installs
+| `keycloak.star` | `grep` | - | `openjdk-21-jre-headless`, `java-21-openjdk-headless` or `openjdk21-jre-headless`, `curl`, `tar` | `curl`, `tar`
+|===
+
+== Settings
+
+=== The course's parameters
+
+`keycloak/main.star` takes these parameters (`-p NAME=VALUE`):
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`host` |`host:kc1` |The host: a selection of one.
+|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for the host.
+|`admin_password` |(required) |The password of the admin, a secret reference such as `env:KC_ADMIN`.
+|`version` |`26.8.4` |Keycloak's release.
+|`sha256` |(26.8.4's) |The SHA-256 of `keycloak-VERSION.tar.gz`.
+|`url` |(empty) |The URL clients reach it at; empty is `+https://HOST:8443+`.
+|`realm` |(empty) |A realm export of the project, `NAME.json`, to import as the realm `NAME`.
+|===
+
+=== The fields of `keycloak_settings()`
+
+[cols="3,2,5"]
+|===
+|Field |Default |What it is
+
+|`version` |(required) |Keycloak's release.
+|`sha256` |(required) |The SHA-256 of `keycloak-VERSION.tar.gz`.
+|`admin_password` |(required) |The password of the bootstrap admin, `admin`, a secret.
+|`cert` |(required) |The PEM of the server's certificate.
+|`key` |(required) |The server's key, a secret.
+|`hostname` |(required) |The URL clients reach it at, such as `+https://id.example.org+`.
+|`ca` |`""` |The PEM of CAs to trust for outgoing TLS, such as back-channel logout and LDAP.
+|`realms` |`{}` |Name to the realm's JSON export (a secret if it holds secrets), imported at the first start.
+|`port` |`8443` |The https port.
+|`heap` |`768m` |The Java heap.
+|`db_url` |`""` |A PostgreSQL database, as a `+jdbc:postgresql://+` URL. Empty: the embedded one.
+|`db_username` |`""` |The database's user.
+|`db_password` |`None` |The database's password, a secret; needed with `db_url`.
+|`reimport` |`False` |With the embedded database, wipe it when the realms or the settings change: see above.
+|===
+
+== Functions
+
+`keycloak/keycloak.star` holds the module; `keycloak/main.star` is the course that applies it as it is.
+
+`keycloak_settings(version, sha256, admin_password, cert, key, hostname, ...)`:: What a Keycloak server needs: see the table above. It refuses a `db_url` that is not PostgreSQL's, and `reimport` with one.
+`environment(s)`:: The environment file of Keycloak's service, a secret: the bootstrap admin and the database (`KC_DB` is `dev-file` or `postgres`). It refuses `db_url` without `db_password`.
+`keycloak(h, s)`:: Installs and starts Keycloak on `h`, and returns when it is ready.
+`ready(h)`:: Fails until the server answers ready on its management port, from `h`.
+`main(ctx)`:: The course of `main.star`: Keycloak with its embedded database, and the realm of `realm` if it is set.
+
+== A course
+
+=== From a checkout
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p host=host:kc1 -p tls=pki \
+  -p admin_password=env:KC_ADMIN keycloak/main.star
+----
+
+`-p realm=realms/acme.json` imports a realm export of the project. `sidera course preflight keycloak/main.star` lists the parameters.
+
+=== From a project
+
+[source,python]
+----
+load("@op//local", "local")
+load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.7.0",
+     "SHA256", "VERSION", "keycloak", "keycloak_settings")
+
+REQUIRES = requires(
+    sidera = "[0.13.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
+)
+
+def main(ctx):
+    keycloak(ctx.fleet.host("kc1"), keycloak_settings(
+        version = VERSION, sha256 = SHA256,
+        admin_password = secret("vault:kc/admin"),
+        cert = kc_cert_pem, key = secret("vault:pki/kc"), ca = ca_pem,
+        hostname = "https://id.example.org",
+        realms = {"acme": local.read(src = "realms/acme.json").out.content},
+    ))
+----
+
+Certificates are given as text and keys as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+
+== Tests
+
+`sidera course test keycloak` runs `keycloak/keycloak_test.star` against mocked operations, with no host. It covers:
+
+* the download, the unit and the realms;
+* the packages of each family, and the refusal of Debian 12;
+* the reimport, which runs only when asked, and the restart for a new realm;
+* the database settings.
+
+== On the lab
+
+Applied on 2026-12-26 to the library's lab (`lab/README.md`), through the `iam` module: Keycloak 26.8.4 on Ubuntu 24.04, Rocky Linux 9 and Alpine 3.23. Each reads its people from the OpenLDAP of another system, over `ldaps://`, and a person of that directory logged in. A second run changed nothing.
+
+== Limits
+
+* One host: there is no cluster yet.
+* Keycloak is unpacked once: on a host that has it, a new `version` changes nothing.
+* A realm is imported once: later changes of its export reach Keycloak only with `reimport`, which wipes the embedded database.
+* On Alpine, nothing rotates the service's log, `/var/log/keycloak.log`.
+* arm64 is supported, but the lab has only tested x86-64.

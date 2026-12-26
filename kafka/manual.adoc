@@ -57,7 +57,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 === The course's parameters
 
-`kafka/site.star` takes these parameters (`-p NAME=VALUE`):
+`kafka/main.star` takes these parameters (`-p NAME=VALUE`):
 
 [cols="2,3,5"]
 |===
@@ -105,7 +105,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 
 == Functions
 
-`kafka/cluster.star` holds the module; `kafka/site.star` is the course that applies it from a checkout.
+`kafka/cluster.star` holds the module; `kafka/main.star` is the course that applies it from a checkout.
 
 `settings(ca, certs, keys, cluster_id, version, sha256, ...)`:: What a cluster needs: see the table above.
 `cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns the name of its active controller.
@@ -113,7 +113,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 `topic(h, name, partitions, replication, port)`:: Creates a topic, once, with 1 partition on 3 hosts unless told otherwise. A topic that exists stays as it is.
 `status(h, port)`:: The state of the cluster as `h` sees it: `leader`, `controllers`, `brokers` and `lagging`.
 `ready(hosts, port)`:: The name of the active controller, once the whole cluster works. It fails otherwise; `cluster()` retries it.
-`main(ctx)`:: The course of `site.star`: it reads the certificates from `tls` and calls `cluster()`.
+`main(ctx)`:: The course of `main.star`: it reads the certificates from `tls` and calls `cluster()`.
 
 `kafka/drill.star` is a drill on a running cluster, for a test cluster or a maintenance window. It takes `hosts`.
 
@@ -128,19 +128,19 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 ----
 sidera course apply -f fleet.star -p hosts=group:kafka -p tls=pki \
   -p cluster_id=ID -p version=4.4.0 -p sha256=HASH \
-  kafka/site.star
+  kafka/main.star
 ----
 
 === From a project
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.6.0",
+load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.7.0",
      "cluster", "settings", "topic")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
 )
 
 def main(ctx):
