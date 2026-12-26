@@ -3,7 +3,7 @@
 sidera course test patroni
 """
 
-load("//patroni/cluster.star", "PGDG_FINGERPRINT", "PGDG_YUM_KEYS", "cluster", "ready", "settings", "sha256_of", "sorting")
+load("//patroni/cluster.star", "PGDG_FINGERPRINT", "PGDG_YUM_KEYS", "cluster", "ready", "settings", "sorting")
 
 SUMS = """aaaa  etcd-v3.6.5-darwin-arm64.zip
 %s  etcd-v3.6.5-linux-amd64.tar.gz
@@ -34,11 +34,17 @@ def config(hosts, **kw):
         **kw
     )
 
-def query(fingerprint, patronictl, unsafe):
+def query(fingerprint, patronictl, unsafe, paused):
     def answer(c):
         s = c.args.get("script") or c.args["src"]
         if s == "patroni/scripts/sorting.sh":
             return {"returns": {"stdout": unsafe, "exit_code": 2 if unsafe == "down" else 0}}
+        if s == "patroni/scripts/paused.sh":
+            # paused by an earlier run, or by this one
+            done = paused or [p for p in mock.calls("cmd.sh") if "pause" in p.args["args"]]
+            return {"returns": {"stdout": "", "exit_code": 0 if done else 1}}
+        if "pg_is_in_recovery" in s:
+            return {"returns": {"stdout": "f\n" if c.host == "db2" else "t\n"}}
         if "gpg" in s:
             yum = PGDG_YUM_KEYS["arm64" if c.host in MIXED and MIXED[c.host]["returns"]["os"]["arch"] == "aarch64" else "amd64"][1]
             return {"returns": {"stdout": (fingerprint or (yum if "rpm-gpg" in c.args["args"][0] else PGDG_FINGERPRINT)) + "\n"}}
@@ -49,12 +55,12 @@ def query(fingerprint, patronictl, unsafe):
         return {"returns": {"stdout": ""}}
     return answer
 
-def installed(fingerprint = "", patronictl = READY, systems = {}, made = False, unsafe = ""):
+def installed(fingerprint = "", patronictl = READY, systems = {}, made = False, unsafe = "", plain = False, paused = False):
     mock.op("facts.gather", answer = lambda c: systems.get(c.host, UBUNTU))
-    mock.op("file.stat", answer = lambda c: {"returns": {"exists": made}})
+    mock.op("file.stat", answer = lambda c: {"returns": {"exists": plain if c.args["path"].endswith("/patroni-etcd.service") else made}})
     mock.op("http.get", answer = lambda c: {"returns": {"body": SUMS if c.args["url"].endswith("SHA256SUMS") else "KEY"}})
-    mock.op("cmd.query", answer = query(fingerprint, patronictl, unsafe))
-    for op in ["cmd.ensure", "file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.service"]:
+    mock.op("cmd.query", answer = query(fingerprint, patronictl, unsafe, paused))
+    for op in ["cmd.ensure", "cmd.sh", "file.absent", "file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.restart", "service.service", "user.group", "user.user"]:
         mock.op(op)
 
 def packages(name):
@@ -108,20 +114,15 @@ def test_one_system_keeps_its_sorting(ctx):
     installed(made = True, unsafe = "app\n")
     assert.eq(cluster(hosts, config(hosts)), "db1")
 
-def test_sha256_of(ctx):
-    assert.eq(sha256_of(SUMS, "etcd-v3.6.5-linux-amd64.tar.gz"), "f" * 64)
-    assert.fails(lambda: sha256_of(SUMS, "etcd-v9.tar.gz"), "no published SHA-256")
-
 def test_cluster(ctx):
     installed()
     hosts = nodes()
     assert.eq(cluster(hosts, config(hosts, scope = "main")), "db1")
     downloads = mock.calls("file.download")
     assert.eq([c.args["sha256"] for c in downloads], ["f" * 64] * 3)
-    units = {c.host: c.args["data"] for c in mock.calls("file.content") if c.args["path"] == "/etc/systemd/system/patroni-etcd.service"}
-    assert.contains(units["db2"], "--name db2 ")
-    assert.contains(units["db2"], "db1=http://10.0.0.1:2380,db2=http://10.0.0.2:2380,db3=http://10.0.0.3:2380")
-    assert.contains(units["db2"], "--initial-cluster-token main")
+    units = {c.host: c.args["data"] for c in mock.calls("file.content") if c.args["path"] == "/etc/systemd/system/etcd.service"}
+    assert.contains(units["db2"], "--name=db2 ")
+    assert.contains(units["db2"], "--initial-cluster-token=main ")
     sources = [c.args["data"] for c in mock.calls("file.content") if c.args["path"].endswith("pgdg.sources")]
     assert.contains(sources[0], "Suites: noble-pgdg")
     patroni = [c.args["data"] for c in mock.calls("file.content") if c.args["path"] == "/etc/systemd/system/patroni.service"]
@@ -184,3 +185,42 @@ def test_ready(ctx):
     mock.op("cmd.query", returns = {"stdout": members_json([("db1", "Leader", "running"), ("db2", "Quorum Standby", "starting")])})
     assert.fails(lambda: ready(s, h, 3), "not ready: db1 Leader running, db2 Quorum Standby starting")
     assert.eq(mock.calls("cmd.query")[0].args["args"], ["/etc/patroni/pg.yml"])
+
+def patronictl_calls():
+    return [c.args["args"][1] for c in mock.calls("cmd.sh")]
+
+def test_moves_off_plain_etcd(ctx):
+    installed(made = True, plain = True)
+    hosts = nodes()
+    assert.eq(cluster(hosts, config(hosts)), "db1")
+    # paused before the old etcd stops, and resumed once the cluster is whole
+    assert.eq(patronictl_calls(), ["pause", "resume"])
+    assert.eq(sorted([c.host for c in mock.calls("service.service") if c.args["name"] == "patroni-etcd" and c.args["state"] == "stopped"]), ["db1", "db2", "db3"])
+    # the primary first
+    assert.eq([c.host for c in mock.calls("service.restart") if c.args["name"] == "patroni"], ["db2", "db1", "db3"])
+    assert.eq([c.args["path"] for c in mock.calls("file.absent")], ["/etc/systemd/system/patroni-etcd.service"] * 3)
+
+def test_goes_on_with_a_move(ctx):
+    # the run before stopped after the pause: etcd is down, and nothing asks it
+    installed(made = True, plain = True, paused = True)
+    hosts = nodes()
+    cluster(hosts, config(hosts))
+    assert.eq(patronictl_calls(), ["resume"])
+
+def test_moves_only_a_whole_cluster(ctx):
+    installed(made = True, plain = True, patronictl = members_json([("db1", "Leader", "running")]))
+    hosts = nodes()
+    assert.fails(lambda: cluster(hosts, config(hosts)), "not ready: db1 Leader running")
+    # nor its etcd, its services or its configuration are touched
+    assert.eq(mock.calls("service.service") + mock.calls("cmd.sh") + [c for c in mock.calls("file.content") if "pgdg" not in c.args["path"]], [])
+
+def test_etcd_elsewhere(ctx):
+    installed()
+    hosts = nodes()
+    apart = [host("e1", address = "10.0.0.9")]
+    cluster(hosts, config(hosts + apart, etcd_hosts = apart))
+    assert.eq([c.host for c in mock.calls("file.download")], ["e1"])
+    installed()
+    cluster(hosts, config(hosts, etcd_endpoints = ["10.0.0.9:2379"]))
+    assert.eq(len(mock.calls("file.download")), 1)  # that of the first cluster
+    assert.fails(lambda: config(hosts, etcd_hosts = apart, etcd_endpoints = ["10.0.0.9:2379"]), "give one of them")

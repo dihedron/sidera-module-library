@@ -16,7 +16,7 @@ load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
-load("//lib/platform.star", "daemon", "platforms", "running")
+load("//platform/platform.star", "daemon", "platforms", "running")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 
@@ -24,6 +24,10 @@ TOOLS = tools(
     required = ["grep"],
     provides = provides(packages = ["curl", "java-21-openjdk-headless", "openjdk-21-jre-headless", "openjdk21-jre-headless", "tar"], tools = ["curl", "tar"]),
 )
+
+# the release the courses install, unless told otherwise
+VERSION = "26.8.4"
+SHA256 = "2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd"
 
 HOME = "/opt/keycloak"
 ETC = "/etc/keycloak"

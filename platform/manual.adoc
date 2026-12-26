@@ -1,0 +1,91 @@
+= The platform Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The platform module of sidera-module-library: what differs between the systems that the modules run on
+
+[preface]
+== About this manual
+
+It describes the `platform` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+Every module of the library that installs a service loads this one, and any project can. It holds what differs between the systems, so that a module asks it, and never tests the name of a system itself.
+
+* `platforms()` asks every host what it runs, and refuses the unsupported ones before anything changes on any.
+* `daemon()` writes the definition of a service for the host's init system.
+* `running()` starts the service, now and at boot.
+
+[cols="1,3,1,2",options="header"]
+|===
+|Family |Systems |Init system |Shell of a service's user
+|`debian` |Debian, Ubuntu |systemd |`/usr/sbin/nologin`
+|`redhat` |Rocky Linux, AlmaLinux |systemd |`/sbin/nologin`
+|`alpine` |Alpine |OpenRC |`/sbin/nologin`
+|===
+
+A module names the families it supports. Its own differences, such as the names of packages, stay in the module.
+
+== What it needs
+
+Hosts of those families, on x86-64 or arm64. It installs nothing.
+
+== Functions
+
+`platforms(hosts, supported, module)`:: The platform of each host, by its name, with these fields: `family`; `os_id` and `version`, as the system says them; `kernel` (`linux`); `arch` (`amd64` or `arm64`, as releases call them); `init` (`systemd` or `openrc`); and `nologin`. It fails with the name of every host whose family is not in `supported`; `module` starts the message.
+`daemon(h, p, name, description, command, user, ...)`:: Writes the systemd unit, or the OpenRC script, of the service `name` on the platform `p`. It returns whether the file changed. Further arguments are in the table below.
+`running(h, p, name, restart = False)`:: Starts the service `name`, now and at boot, and returns whether it had to. With `restart`, it restarts one that ran already.
+
+[cols="2,1,5"]
+|===
+|Argument of `daemon()` |Default |What it is
+
+|`command` |(required) |The program, by its whole path.
+|`user` |(required) |The user, and the group of the same name, it runs as; `root` for a program that changes to its own user.
+|`args` |`[]` |Its arguments, which may hold spaces. Characters that systemd or the shell would expand are refused.
+|`env_file` |`""` |A file of `NAME=VALUE` lines, read as they are.
+|`env` |`{}` |Further variables.
+|`run_dir` |`""` |A directory of `/run` to make for the user before each start.
+|`notify` |`False` |The program tells systemd when it is ready.
+|`nofile` |`0` |The limit of open files; 0 keeps the system's.
+|`after` |`[]` |Services of the same host to start first.
+|`confined` |`False` |The distribution has a SELinux domain or an AppArmor profile for the program: systemd's own isolation is left off, as it would keep the program out of it.
+|===
+
+== A course
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:platform/platform.star@v0.7.0",
+     "daemon", "platforms", "running")
+
+REQUIRES = requires(
+    sidera = "[0.13.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
+)
+
+def main(ctx):
+    hosts = [h for h in ctx.fleet.select("group:app")]
+    ps = platforms(hosts, ["alpine", "debian"], "app")
+    for h in hosts:
+        changed = daemon(h, ps[h.name], "app", description = "The app",
+            command = "/usr/local/bin/app", args = ["--port=8080"], user = "app")
+        running(h, ps[h.name], "app", restart = changed)
+----
+
+== Tests
+
+`sidera course test platform` runs `platform/platform_test.star` against mocked operations, with no host: the platforms, the refusals, both kinds of service definition, rendered from the real templates, and the start. On the lab, every module of a service goes through it, on all the systems above.
+
+== Limits
+
+* systemd and OpenRC only.
+* arm64 is supported, but the lab has only tested x86-64.

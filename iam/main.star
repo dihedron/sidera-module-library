@@ -1,7 +1,7 @@
-"""OpenLDAP and Keycloak on the fleet's hosts (iam/openldap.star,
-iam/keycloak.star), from a checkout of this library.
+"""OpenLDAP and Keycloak on the fleet's hosts, by the modules openldap and
+keycloak.
 
-sidera course apply -f fleet.star -p tls=pki -p domain=example.org iam/site.star
+sidera course apply -f fleet.star -p tls=pki -p domain=example.org iam/main.star
 
 tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
 the two hosts. Keycloak's admin is admin; LDAP's is cn=admin of the domain's
@@ -11,8 +11,8 @@ parameter if it is set.
 """
 
 load("@op//local", "local")
-load("//iam/keycloak.star", "keycloak", "keycloak_settings")
-load("//iam/openldap.star", "base_of", "directory", "ldap_settings", "tree")
+load("//keycloak/keycloak.star", "SHA256", "VERSION", "keycloak", "keycloak_settings")
+load("//openldap/openldap.star", "base_of", "directory", "ldap_settings", "tree")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 
@@ -23,8 +23,8 @@ PARAMS = params(
     domain = param.string(doc = "the DNS domain of the directory, which gives its base DN"),
     ldap_admin_password = param.secret(doc = "password of cn=admin"),
     keycloak_admin_password = param.secret(doc = "password of Keycloak's admin"),
-    keycloak_version = param.string(default = "26.8.4", doc = "Keycloak's release"),
-    keycloak_sha256 = param.string(default = "2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd", doc = "SHA-256 of keycloak-VERSION.tar.gz (the default is that of 26.8.4)"),
+    keycloak_version = param.string(default = VERSION, doc = "Keycloak's release"),
+    keycloak_sha256 = param.string(default = SHA256, doc = "SHA-256 of keycloak-VERSION.tar.gz (the default is that of " + VERSION + ")"),
     epel = param.bool(default = False, doc = "on RHEL-like hosts, enable EPEL, which has the server of OpenLDAP"),
     keycloak_url = param.string(default = "", doc = "the URL clients reach Keycloak at (default: https://HOST:8443)"),
     realm = param.string(default = "", doc = "a realm export (JSON) of the project to import, NAME.json"),

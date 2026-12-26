@@ -22,7 +22,7 @@ sidera's own manual covers the engine: courses, the fleet, parameters, secrets a
 
 Two courses, the sisters of those of `cis/ubuntu-24.04`, with the same structure and parameters:
 
-`cis/rocky-9/site.star`:: Hardens Rocky Linux 9 after the benchmark, server profile, level 1 or 2, on every host of the fleet at once. It returns, for each host, the reasons to restart that are left (`restart_for`) and what is left to people (`left_to_people`).
+`cis/rocky-9/main.star`:: Hardens Rocky Linux 9 after the benchmark, server profile, level 1 or 2, on every host of the fleet at once. It returns, for each host, the reasons to restart that are left (`restart_for`) and what is left to people (`left_to_people`).
 `cis/rocky-9/audit.star`:: Scores the hosts against the CIS profile of ComplianceAsCode, with OpenSCAP and the content that Rocky Linux packages. The judge shares nothing with the hardening course. The full report goes to the record of the run.
 
 === Choices
@@ -57,12 +57,12 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 | `rules/services.star` | - | - | `chrony`, `postfix` | -
 | `rules/setup.star` | `findmnt`, `getenforce`, `grep`, `grubby`, `mktemp`, `modprobe`, `mount`, `setenforce`, `systemctl`, `tr`, `update-crypto-policies` | - | `libselinux`, `selinux-policy-targeted` | -
 | `rules/storage.star` | `blkid`, `journalctl`, `lsblk`, `mkfs.ext4`, `mktemp`, `mount`, `sync`, `systemctl`, `tar`, `tr`, `umount`, `wipefs` | - | `lvm2` | `lvcreate`, `pvcreate`, `vgcreate`, `vgs`
-| `site.star` | `getenforce` | - | - | -
+| `main.star` | `getenforce` | - | - | -
 |===
 
 == Settings
 
-=== The parameters of `site.star`
+=== The parameters of `main.star`
 
 [cols="3,2,5"]
 |===
@@ -100,12 +100,12 @@ If the fleet's `become_password` does not match `sudo_password_hash`, the old ru
 
 == Functions
 
-The functions are in `site.star`, `audit.star` and the files of `rules/`, one for each part of the benchmark. Each section's function calls the others of its file.
+The functions are in `main.star`, `audit.star` and the files of `rules/`, one for each part of the benchmark. Each section's function calls the others of its file.
 
 === The courses
 
 `harden(h, p)`:: Hardens one host with the parameters `p`, in order: `storage`, `setup`, `services`, `network`, `access`, `logging`, `maintenance`, `integrity`, then a restart if `reboot` is set and a change needs it. It returns `restart_for` and `left_to_people`.
-`main(ctx)`:: In `site.star`: `harden()` on every host of `hosts`, in parallel. In `audit.star`: `audit()` on every host.
+`main(ctx)`:: In `main.star`: `harden()` on every host of `hosts`, in parallel. In `audit.star`: `audit()` on every host.
 `audit(h, level)`:: In `audit.star`: installs OpenSCAP and `scap-security-guide`, scores the host and fetches the report. It returns the passed and failed rules and the score.
 
 === `rules/common.star`
@@ -175,9 +175,9 @@ The functions are in `site.star`, `audit.star` and the files of `rules/`, one fo
 [source,bash]
 ----
 # level 1
-sidera course apply -f fleet.star -p level=1 cis/rocky-9/site.star
+sidera course apply -f fleet.star -p level=1 cis/rocky-9/main.star
 # both levels, restarting if needed
-sidera course apply -f fleet.star -p level=2 -p reboot=true cis/rocky-9/site.star
+sidera course apply -f fleet.star -p level=2 -p reboot=true cis/rocky-9/main.star
 # the score, with OpenSCAP
 sidera course apply -f fleet.star -p level=2 cis/rocky-9/audit.star
 ----
@@ -193,19 +193,19 @@ sidera course apply -f fleet.star -p level=2 -p reboot=true \
   -p disk=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lxd_data \
   -p sudo_password_hash=env:SUDO_HASH \
   -p root_password_hash=env:ROOT_HASH \
-  -p grub_password_hash="$(cat grub.hash)" cis/rocky-9/site.star
+  -p grub_password_hash="$(cat grub.hash)" cis/rocky-9/main.star
 ----
 
 === From a project
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/site.star@v0.6.0",
+load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/main.star@v0.7.0",
      "harden")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
 )
 ----
 

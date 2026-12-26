@@ -6,21 +6,40 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | --- | --- |
 | [`cis/ubuntu-24.04`](cis/ubuntu-24.04) | CIS hardening of Ubuntu 24.04, level 1 or 2, and its score with OpenSCAP |
 | [`cis/rocky-9`](cis/rocky-9) | CIS hardening of Rocky Linux 9, level 1 or 2, and its score with OpenSCAP |
-| [`iam`](iam) | OpenLDAP with a tree of people, groups and service accounts, and Keycloak with its realms, over TLS |
+| [`etcd`](etcd) | An etcd cluster, over mutual TLS |
+| [`iam`](iam) | `openldap` and `keycloak` together |
 | [`kafka`](kafka) | A Kafka cluster in KRaft mode, over mutual TLS |
+| [`keycloak`](keycloak) | Keycloak with its realms, over https |
 | [`openbao`](openbao) | An OpenBao cluster on Raft, over TLS: init with PGP-encrypted shares, unseal, policies, secrets engines and auth methods |
-| [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG and etcd, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
+| [`openldap`](openldap) | OpenLDAP with a tree of people, groups and service accounts, over TLS |
+| [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
+| [`platform`](platform) | What differs between the systems: loaded by the modules that install a service |
 
 ## Status
 
-0.6.0: needs sidera 0.13.0 or later. Its ranges of versions are the intervals that sidera 0.13.0 reads. The modules do what they did in 0.5.0.
+0.7.0: needs sidera 0.13.0 or later. One module installs one product, and a module for a whole service loads the others.
 
-Before upgrading:
+New in 0.7.0:
 
-- Install sidera 0.13.0, and the new versions of the plugins your project pins.
-- Write the ranges of your courses again: `REQUIRES = requires(sidera = "[0.13.0,)", modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"})`.
+- `etcd`, `openldap`, `keycloak` and `platform` are modules of their own, with their courses and manuals. `iam` loads `openldap` and `keycloak`, and `patroni` loads `etcd`.
+- **etcd talks over mutual TLS**, between its members and with Patroni. It can run on other hosts than PostgreSQL's, or be one that is there already.
+- `etcd/drill.star` checks an etcd cluster by stopping its leader.
 
-Since 0.5.0, every module declares the versions of sidera it works with, and `kafka` accepts a `cluster_id` that starts with `-`, as one random identifier in 64 does: 0.4.1 failed to make such a cluster.
+Before upgrading from 0.6.0:
+
+- **The paths changed**, with no file left at the old ones:
+
+| Before | Now |
+| --- | --- |
+| `MODULE/site.star`, every module | `MODULE/main.star` |
+| `iam/openldap.star` | `openldap/openldap.star` |
+| `iam/keycloak.star` | `keycloak/keycloak.star` |
+| `lib/platform.star` | `platform/platform.star` |
+
+- **A Patroni cluster is moved to an etcd over TLS** by its next run, while PostgreSQL goes on serving. Automatic failover is paused for about a minute, and the cluster must be whole. The certificates of the members must serve as a server's and as a client's (`serverAuth` and `clientAuth`).
+- The functions `sha256_of` and `etcdctl` of `patroni/cluster.star` are now those of `etcd/cluster.star`.
+
+Since 0.6.0, ranges of versions are the intervals that sidera 0.13.0 reads. Since 0.5.0, every module declares the versions of sidera it works with, and `kafka` accepts a `cluster_id` that starts with `-`: 0.4.1 failed to make such a cluster.
 
 0.4.1 drops the library's own way around a fault of `daemon_reload`, which sidera 0.10.3 fixes: with an earlier sidera, a service that takes the place of a package's one, as when OpenBao is upgraded from 0.2.0, may go on running the package's.
 
@@ -53,17 +72,17 @@ Tested on the library's lab on 2026-12-26, with SELinux enforcing on Rocky Linux
 From a clone, on your fleet:
 
 ```bash
-sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/site.star
+sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/main.star
 ```
 
 From your own project:
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/site.star@v0.6.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.7.0", "harden")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.6.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
 )
 ```
 

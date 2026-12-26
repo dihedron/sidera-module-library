@@ -1,0 +1,152 @@
+= The openldap Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The openldap module of sidera-module-library: OpenLDAP over TLS, with a tree of people, groups and service accounts
+
+[preface]
+== About this manual
+
+It describes the `openldap` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It installs slapd from the distribution's packages on one host, and serves `ldaps://` with the certificate it is given.
+
+* The configuration is the module's own and the same on every system: a `slapd.conf`, a database apart from the package's, and a service, `iam-openldap`. The package's own service stays off.
+* It can add a tree once: `ou=people`, `ou=groups` and `ou=services`, with people (`inetOrgPerson`), groups (`groupOfNames`) and the service accounts that applications bind as (`simpleSecurityObject`). `tree()` builds the LDIF, as a secret when it holds passwords.
+
+The `iam` module loads this one, with `keycloak`.
+
+== What it needs
+
+Host:: Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64.
+EPEL:: RHEL-like systems do not ship OpenLDAP's server; the EPEL repository does. The module enables EPEL only with `epel = True`. Without it, a repository of the host must have `openldap-servers`.
+No other directory:: A host whose package already holds a directory (`data.mdb`) is refused, and nothing changes. Versions of this module before 0.3.0 made such a directory: export it with `slapcat`, move the database away, and give the entries as the `tree`.
+Network:: Clients reach OpenLDAP on 636 (`ldaps://`).
+TLS:: A CA, and a certificate and key for the host, for the names clients use.
+Secrets:: The password of `cn=admin`, and those of the tree's people and service accounts. None of them reaches the logbook.
+
+OpenLDAP's configuration is `iam.conf`, with the certificates in `tls/`, in `/etc/ldap` on Debian and Ubuntu and in `/etc/openldap` elsewhere. Its database is `/var/lib/ldap/iam`, or `/var/lib/openldap/iam` on Alpine. Root of the host is the directory's administrator through `ldapi:///`, without a password.
+
+SELinux and AppArmor confine slapd where the distribution has a policy for it, as Rocky Linux and Ubuntu do.
+
+=== What it runs and installs
+
+Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools, and what it installs; sidera checks the declarations before the course runs (`course preflight`) and probes the hosts for the required tools once per run. `sidera module show FILE` prints a file's declaration.
+
+[cols="2,3,2,3,2",options="header"]
+|===
+| File | Required on the hosts | Used when present | Packages it installs | Tools it installs
+| `openldap.star` | `grep`, `head` | `debconf-set-selections`, `debconf-show` | `slapd`, `ldap-utils`; `epel-release`, `openldap-servers`, `openldap-clients`; `openldap`, `openldap-back-mdb` | `ldapadd`, `ldappasswd`, `ldapsearch`, `ldapwhoami`
+|===
+
+== Settings
+
+=== The course's parameters
+
+`openldap/main.star` takes these parameters (`-p NAME=VALUE`):
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`host` |`host:ldap1` |The host: a selection of one.
+|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for the host.
+|`domain` |(required) |The DNS domain of the directory, such as `example.org`, which gives its base DN.
+|`admin_password` |(required) |The password of `cn=admin`, a secret reference such as `env:LDAP_ADMIN`.
+|`epel` |`False` |On RHEL-like hosts, enable EPEL, which has OpenLDAP's server.
+|===
+
+=== The fields of `ldap_settings()`
+
+[cols="3,2,5"]
+|===
+|Field |Default |What it is
+
+|`domain` |(required) |The directory's DNS domain, which gives the base DN (`base_of`).
+|`admin_password` |(required) |The password of `cn=admin,BASE`, a secret.
+|`ca` |(required) |The PEM of the CA.
+|`cert` |(required) |The PEM of the server's certificate, for the names clients use.
+|`key` |(required) |The server's key, a secret.
+|`organization` |`""` |The `o` of the base entry; empty is the domain.
+|`tree` |`None` |The entries to add once, as LDIF (a secret if it holds passwords), such as `tree()` makes. `None` adds nothing.
+|`epel` |`False` |On RHEL-like hosts, enable the EPEL repository.
+|===
+
+== Functions
+
+`openldap/openldap.star` holds the module; `openldap/main.star` is the course that applies it as it is.
+
+`base_of(domain)`:: The base DN of a DNS domain: `example.org` is `dc=example,dc=org`. It refuses a domain that is not one.
+`ldap_settings(domain, admin_password, ca, cert, key, ...)`:: What a directory needs: see the table above.
+`tree(base, people = {}, groups = {}, services = {}, mail_domain = "")`:: The LDIF of `ou=people`, `ou=groups` and `ou=services` under `base`, as a secret. `people` maps a uid to its password, a secret; each gets the mail `uid@mail_domain` when `mail_domain` is set. `groups` maps a cn to the uids of its members; it refuses an empty group and a member who is not a person. `services` maps a cn to its password.
+`system(h, p, s)`:: Installs the packages of the platform `p`, and returns what they call things. `directory()` calls it.
+`answers(h)`:: Fails until slapd answers on its local socket.
+`directory(h, s)`:: Installs slapd on `h`, with TLS and the tree of `s`, and sets the password of `cn=admin` when it differs. slapd serves `ldap:///`, `ldaps:///` and `ldapi:///`.
+`main(ctx)`:: The course of `main.star`: the directory, with its three empty branches.
+
+== A course
+
+=== From a checkout
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p host=host:ldap1 -p tls=pki \
+  -p domain=example.org -p admin_password=env:LDAP_ADMIN \
+  openldap/main.star
+----
+
+`sidera course preflight openldap/main.star` lists the parameters.
+
+=== From a project
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.7.0",
+     "base_of", "directory", "ldap_settings", "tree")
+
+REQUIRES = requires(
+    sidera = "[0.13.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.7.0,)"},
+)
+
+def main(ctx):
+    directory(ctx.fleet.host("ldap1"), ldap_settings(
+        domain = "example.org", admin_password = secret("vault:ldap/admin"),
+        ca = ca_pem, cert = ldap_cert_pem, key = secret("vault:pki/ldap"),
+        tree = tree(base_of("example.org"),
+            people = {"alice": secret("vault:ldap/alice")},
+            groups = {"admins": ["alice"]},
+            services = {"keycloak": secret("vault:ldap/keycloak")}),
+    ))
+----
+
+Certificates are given as text and keys as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+
+== Tests
+
+`sidera course test openldap` runs `openldap/openldap_test.star` against mocked operations, with no host. It covers:
+
+* the base DN;
+* the LDIF of a tree, and its refusals;
+* the order of slapd's set-up, and its files, also with a tree without secrets;
+* the packages and paths of each family, EPEL only when asked, and the refusal of a directory made by others.
+
+== On the lab
+
+LABNOTE_LDAP
+
+== Limits
+
+* One host: there is no replication yet.
+* slapd also serves plain `ldap://` on 389. Close it with a firewall if clients must not use it.
+* On Alpine, nothing rotates the service's log, `/var/log/iam-openldap.log`.
+* arm64 is supported, but the lab has only tested x86-64.

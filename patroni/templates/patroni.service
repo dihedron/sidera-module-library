@@ -1,6 +1,6 @@
 [Unit]
 Description=Patroni, member of {{.scope}}
-After=network-online.target patroni-etcd.service
+After=network-online.target etcd.service
 Wants=network-online.target
 
 [Service]

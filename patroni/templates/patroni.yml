@@ -6,6 +6,10 @@ restapi:
   connect_address: {{.ip}}:8008
 etcd3:
   hosts: {{.etcd_hosts}}
+  protocol: https
+  cacert: /etc/patroni/tls/etcd-ca.crt
+  cert: /etc/patroni/tls/etcd.crt
+  key: /etc/patroni/tls/etcd.key
 bootstrap:
   dcs:
     ttl: {{.ttl}}

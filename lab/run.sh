@@ -3,17 +3,17 @@
 # services are applied to for real, with sidera and its LXD plugin.
 #
 #   lab/run.sh up       the machines, .state/fleet.star, the keys, the passwords
-#   lab/run.sh apply    patroni, openbao (init, then open), kafka and iam
+#   lab/run.sh apply    patroni, etcd, openbao (init, then open), kafka and iam
 #   lab/run.sh verify   verify.star: every service answers, over TLS; and
 #                       vault/verify.star: a secret read back through vault:
 #   lab/run.sh again    apply again: no operation may change anything
-#   lab/run.sh failover the drills of openbao, patroni and kafka: each cluster
+#   lab/run.sh failover the drills of openbao, etcd, patroni and kafka: each cluster
 #                       loses its leader and takes it back, then every host
 #                       restarts; apply unseals openbao after it
 #   lab/run.sh down     destroy the lab and .state
 #
 # LAB_GROUPS names the groups of machines to build and to test, separated by
-# spaces: db (Patroni on three systems), iam, bao (OpenBao and Kafka, one host
+# spaces: db (Patroni on three systems), iam, bao (OpenBao, etcd and Kafka, one host
 # of each system) and el (Patroni, OpenBao and Kafka on Rocky Linux). Default:
 # all of them.
 #
@@ -91,9 +91,9 @@ openbao() {
 	c=$1
 	shift
 	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p pgp_keys=lab/.state/pgp -p shares=$SHARES \
-		-p threshold=$THRESHOLD -p "init=lab/.state/$c-init.json" openbao/site.star
+		-p threshold=$THRESHOLD -p "init=lab/.state/$c-init.json" openbao/main.star
 	shares "$c"
-	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/site.star:open
+	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/main.star:open
 }
 
 # patroni CLUSTER ARGS: the cluster on the hosts of the group CLUSTER
@@ -101,7 +101,7 @@ patroni() {
 	c=$1
 	shift
 	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p postgres_password=env:PG_PASSWORD \
-		-p replicator_password=env:REPL_PASSWORD patroni/site.star
+		-p replicator_password=env:REPL_PASSWORD patroni/main.star
 }
 
 # kafka CLUSTER ARGS: the cluster on the hosts of the group CLUSTER
@@ -109,7 +109,14 @@ kafka() {
 	c=$1
 	shift
 	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p cluster_id="$KAFKA_ID" -p heap=512m \
-		-p version=4.4.0 -p sha256=5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d kafka/site.star
+		-p version=4.4.0 -p sha256=5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d kafka/main.star
+}
+
+# etcd CLUSTER ARGS: the cluster on the hosts of the group CLUSTER
+etcd() {
+	c=$1
+	shift
+	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki etcd/main.star
 }
 
 # iam LDAP KEYCLOAK ARGS: OpenLDAP on the host LDAP, and Keycloak on KEYCLOAK,
@@ -126,12 +133,13 @@ iam() {
 			"$lab/files/realm.json" >"$root/$realm")
 	}
 	module "$@" -p "ldap=host:$ldap" -p "keycloak=${kc:+host:$kc}" -p "realm=$realm" -p epel=true -p tls=lab/.state/pki \
-		-p domain=example.org -p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN iam/site.star
+		-p domain=example.org -p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN iam/main.star
 }
 
 apply() {
 	! has db || patroni db "$@"
 	! has el || patroni el "$@"
+	! has bao || etcd bao "$@"
 	! has bao || openbao bao "$@"
 	! has el || openbao el "$@"
 	! has bao || kafka bao "$@"
@@ -141,7 +149,9 @@ apply() {
 		iam iam2 iam1 "$@"
 		iam iam3 iam2 "$@"
 		iam iam1 iam3 "$@"
-		iam iam4 "" "$@"
+		# and one directory by its own course
+		module "$@" -p host=host:iam4 -p epel=true -p tls=lab/.state/pki -p domain=example.org \
+			-p admin_password=env:LDAP_ADMIN openldap/main.star
 	}
 }
 
@@ -186,6 +196,9 @@ verify)
 		(cd "$lab/vault" && agent "$SIDERA" course apply -o plain -f ../.state/fleet.star -p bao_token=env:BAO_TOKEN \
 			-p value=env:KV_VALUE verify.star)
 	}
+	for c in bao db el; do
+		! has "$c" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" verify.star:etcd_only)
+	done
 	for c in db el; do
 		! has "$c" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" \
 			-p postgres_password=env:PG_PASSWORD verify.star:patroni_only)
@@ -201,6 +214,10 @@ failover)
 			shares "$c"
 			module -p "hosts=group:$c" -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/drill.star
 		}
+	done
+	# PostgreSQL's leader stays while etcd changes its own
+	for c in bao db el; do
+		! has "$c" || module -p "hosts=group:$c" etcd/drill.star
 	done
 	for c in db el; do
 		! has "$c" || module -p "hosts=group:$c" patroni/drill.star
