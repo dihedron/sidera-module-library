@@ -181,21 +181,28 @@ Certificates and policies are given as their contents, and keys, shares and toke
 * the order of the unseal, and its wait for a member that has not joined yet;
 * the active member, and a member still sealed;
 * the management helpers;
-* the directories that root writes in, which are root's: the package gives them to `openbao`.
+* the directories that root writes in, which are root's;
+* clusters of mixed systems and processors, and that nothing changes when one host is refused;
+* the drill.
 
 == On the lab
 
-Applied on 2026-12-25 to the library's lab (`lab/README.md`): OpenBao 2.7.4 on three Debian 12 virtual machines, initialized with five shares for throwaway PGP keys, and unsealed with three. `lab/run.sh verify` found every member unsealed, one active, and three Raft voters.
+Applied on 2026-12-26 to the library's lab (`lab/README.md`) of LXD virtual machines: OpenBao 2.7.4, initialized with five shares for throwaway PGP keys, and unsealed with three.
 
-[cols="1,3"]
+[cols="3,2,2",options="header"]
 |===
-|First run |55 s to install and initialize, 13 s to unseal
-|Second run |2.8 s and 1.4 s, nothing changed
+|Step |Five systems |Three Rocky Linux 9
+|Install, start, initialize and unseal |65 s |53 s
+|The same again, with no change |7 s |4 s
+|The drill: failover, then the restart of every host |135 s |76 s
 |===
 
-The lab found two faults, fixed since: root wrote in directories that the package gives to `openbao`, and a member that joins was given its shares before it had joined.
+The five systems were Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9 and Debian 12, in one cluster. After the drill, every member was unsealed and a Raft voter, one was active, and a KV secret read back through sidera's `vault:` source. SELinux was enforcing on Rocky Linux and AlmaLinux, and denied nothing. On Alpine, the server ran as `openbao` with no capabilities, and `supervise-daemon` started it again after it was killed.
+
+Raft makes a new member a voter only once it has been stable for about ten seconds: until then, `ready()` succeeds, and the cluster does not yet survive the loss of a member.
 
 == Limits
 
-* x86-64 only, as the package is.
+* arm64 is supported, but the lab has only tested x86-64.
+* On Alpine, nothing rotates `/var/log/openbao.log`: give it a rule of `logrotate`, or the like.
 * `disable_mlock` is on: OpenBao's memory can go to swap. Run the members without swap, or with encrypted swap.

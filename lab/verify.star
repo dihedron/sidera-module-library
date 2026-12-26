@@ -22,7 +22,8 @@ def patroni_only(ctx):
     return patroni([h for h in ctx.fleet.select("group:db")], ctx.params)
 
 def openbao_only(ctx):
-    return openbao([h for h in ctx.fleet.select(ctx.params.hosts)], ctx.params)
+    # Raft makes a new member a voter once it has been stable for a while
+    return retry(lambda: openbao([h for h in ctx.fleet.select(ctx.params.hosts)], ctx.params), attempts = 20, delay = "3s")
 
 def iam_only(ctx):
     return {

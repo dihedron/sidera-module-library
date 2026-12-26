@@ -3,9 +3,9 @@
   "plugins": [
     {
       "name": "lxd",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "sha256": {
-        "linux_amd64": "bbeb5d1bb0ca8d430183f3a1eb4c8f68e606174c8ec78349776dfa9b28191556"
+        "linux_amd64": "b5a4b7d16b3336d9a998047a1471dd2a2d93d6b34c50142f3e1de01c97ba39bf"
       }
     }
   ]

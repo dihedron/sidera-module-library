@@ -60,7 +60,7 @@ Certificates and policies are given as their contents, and keys, shares and toke
 - the active member, and a member still sealed;
 - the management helpers.
 
-Applied to the library's lab on 2026-12-25 (three Debian 12 machines): 55 s and 13 s to unseal, then 2.8 s and 1.4 s with no change; see the manual.
+Applied to the library's lab on 2026-12-26: one cluster of five systems (Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12) and one of three Rocky Linux 9 hosts, with SELinux enforcing. Both failed over, came back after the restart of every host, and did not change when applied again; see the manual.
 
 ## Manual
 
