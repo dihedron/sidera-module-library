@@ -10,7 +10,9 @@ output_log="/var/log/{{.name}}.log"
 error_log="/var/log/{{.name}}.log"
 respawn_delay=5
 respawn_max=0
+{{- if not .confined}}
 no_new_privs=yes
+{{- end}}
 rc_ulimit="-c 0{{if .nofile}} -n {{.nofile}}{{end}}"
 {{- range .env}}
 export {{.}}
@@ -23,6 +25,9 @@ depend() {
 
 start_pre() {
 	checkpath --file --owner "{{.user}}:{{.user}}" --mode 0640 "/var/log/{{.name}}.log"
+{{- if .run_dir}}
+	checkpath --directory --owner "{{.user}}:{{.user}}" --mode 0755 "/run/{{.run_dir}}"
+{{- end}}
 {{- if .env_file}}
 	# as systemd reads it: each line as it is, nothing expanded
 	while IFS= read -r line; do

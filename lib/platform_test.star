@@ -37,19 +37,23 @@ def test_daemon(ctx):
     hosts, ps = of("ubuntu", "alpine")
     mock.op("file.content", changed = True)
     for h in hosts:
-        assert.true(daemon(h, ps[h.name], "demo", description = "Demo", command = "/usr/local/bin/demo", args = ["serve", "--port=80"], user = "demo",
+        assert.true(daemon(h, ps[h.name], "demo", description = "Demo", command = "/usr/local/bin/demo", args = ["serve", "--port=80", "a b"], user = "demo", run_dir = "demo",
                            env_file = "/etc/demo/demo.env", env = {"HEAP": "-Xmx1g"}, notify = True, nofile = 65536, after = ["db"]))
     unit, script = [c.args for c in mock.calls("file.content")]
     assert.eq((unit["path"], unit["mode"]), ("/etc/systemd/system/demo.service", "0644"))
-    for line in ["ExecStart=/usr/local/bin/demo serve --port=80\n", "Type=notify\n", "EnvironmentFile=/etc/demo/demo.env\n", "Environment=HEAP=-Xmx1g\n", "LimitNOFILE=65536\n", "After=network-online.target db.service\n"]:
+    for line in ["ExecStart=/usr/local/bin/demo serve --port=80 \"a b\"\n", "RuntimeDirectory=demo\n", "Type=notify\n", "EnvironmentFile=/etc/demo/demo.env\n", "Environment=HEAP=-Xmx1g\n", "LimitNOFILE=65536\n", "After=network-online.target db.service\n"]:
         assert.contains(unit["data"], line)
     assert.eq((script["path"], script["mode"]), ("/etc/init.d/demo", "0755"))
-    for line in ["#!/sbin/openrc-run\n", 'command_args="serve --port=80"\n', 'command_user="demo:demo"\n', "export HEAP=-Xmx1g\n", 'rc_ulimit="-c 0 -n 65536"\n', "after firewall db\n", 'done <"/etc/demo/demo.env"\n']:
+    for line in ["#!/sbin/openrc-run\n", 'command_args="serve --port=80 \\"a b\\""\n', '--mode 0755 "/run/demo"\n', 'command_user="demo:demo"\n', "export HEAP=-Xmx1g\n", 'rc_ulimit="-c 0 -n 65536"\n', "after firewall db\n", 'done <"/etc/demo/demo.env"\n']:
         assert.contains(script["data"], line)
+    assert.contains(unit["data"], "LimitCORE=0\nNoNewPrivileges=yes\nProtectSystem=full\n")
+    assert.contains(script["data"], "respawn_max=0\nno_new_privs=yes\nrc_ulimit=")
+    daemon(hosts[0], ps["ubuntu"], "demo", description = "Demo", command = "/bin/demo", user = "root", confined = True)
+    assert.contains(mock.calls("file.content")[2].args["data"], "LimitCORE=0\n\n[Install]\n")
 
 def test_daemon_refuses_what_an_init_expands(ctx):
     hosts, ps = of("alpine")
-    for bad in ["$(id)", "a b", "%n", "`id`", "a;b", "\"", "a\nb"]:
+    for bad in ["$(id)", "a\tb", "%n", "`id`", "a;b", "\"", "a\nb"]:
         assert.fails(lambda: daemon(hosts[0], ps["alpine"], "demo", description = "Demo", command = "/bin/demo", args = [bad], user = "demo"), "may expand")
 
 def test_running(ctx):
@@ -58,5 +62,10 @@ def test_running(ctx):
     mock.op("service.restart")
     running(hosts[0], ps["ubuntu"], "demo")
     running(hosts[1], ps["alpine"], "demo", restart = True)
-    assert.eq([c.args["daemon_reload"] for c in mock.calls("service.service")], [True, False])
+    assert.eq([c.args["daemon_reload"] for c in mock.calls("service.service") if c.args["enabled"]], [True, False])
     assert.eq([c.host for c in mock.calls("service.restart")], ["alpine"])
+
+def test_running_does_not_restart_what_it_started(ctx):
+    hosts, ps = of("ubuntu")
+    mock.op("service.service", changed = True)
+    running(hosts[0], ps["ubuntu"], "demo", restart = True)

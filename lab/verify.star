@@ -4,9 +4,10 @@ unsealed, with one active member and three Raft peers; an LDAP bind over
 ldaps://; Keycloak's issuer and an admin token over https."""
 
 load("@op//cmd", "cmd")
+load("@op//file", "file")
 
 # each tool runs on some hosts only: optional, so no host is probed for all
-TOOLS = tools(optional = ["bao", "curl", "dmesg", "grep", "ldapsearch", "ldapwhoami", "patronictl", "psql"])
+TOOLS = tools(optional = ["bao", "curl", "dmesg", "grep", "ldapadd", "ldapsearch", "ldapwhoami", "patronictl", "psql"])
 
 PARAMS = params(
     domain = param.string(default = "example.org"),
@@ -14,6 +15,7 @@ PARAMS = params(
     postgres_password = param.string(default = "", doc = "the reference of the secret, such as env:NAME"),
     ldap_admin_password = param.string(default = "", doc = "the reference of the secret, such as env:NAME"),
     keycloak_admin_password = param.string(default = "", doc = "the reference of the secret, such as env:NAME"),
+    alice_password = param.string(default = "", doc = "the reference of the secret, such as env:NAME"),
     bao_token = param.string(default = "", doc = "the reference of the secret, such as env:NAME"),
 )
 
@@ -26,10 +28,10 @@ def openbao_only(ctx):
     return retry(lambda: openbao([h for h in ctx.fleet.select(ctx.params.hosts)], ctx.params), attempts = 20, delay = "3s")
 
 def iam_only(ctx):
-    return {
-        "ldap": ldap([h for h in ctx.fleet.select("host:ldap1")][0], ctx.params),
-        "keycloak": keycloak([h for h in ctx.fleet.select("host:kc1")][0], ctx.params),
-    }
+    p = ctx.params
+    hosts = [h for h in ctx.fleet.select("group:iam")]
+    ldaps = {h.name: ldap(h, p) for h in hosts}
+    return {"ldap": ldaps, "keycloak": {h.name: keycloak(h, p) for h in hosts if h.name != "iam4"}}
 
 def patroni(hosts, p):
     out = cmd.query(hosts[0], script = "patronictl -c /etc/patroni/pg.yml list -f json", _become = "postgres").out.stdout
@@ -69,11 +71,20 @@ def openbao(hosts, p):
 
 # the CAs are in directories of root and the service's group: root reads them
 def ldap(h, p):
+    ca = [d + "/tls/ca.crt" for d in ["/etc/ldap", "/etc/openldap"] if file.stat(h, path = d + "/tls/ca.crt", _become = True).out.exists][0]
     base = ",".join(["dc=" + part for part in p.domain.split(".")])
-    who = cmd.sh(h, script = 'printf %s "$PW" | LDAPTLS_CACERT=/etc/ldap/tls/ca.crt ldapwhoami -H "ldaps://$1" -x -D "cn=admin,$2" -y /dev/stdin',
-                    args = [h.address, base], secret_env = {"PW": secret(p.ldap_admin_password)}, _become = True).out.stdout.strip()
-    ous = cmd.sh(h, script = 'printf %s "$PW" | LDAPTLS_CACERT=/etc/ldap/tls/ca.crt ldapsearch -LLL -H "ldaps://$1" -x -D "cn=admin,$2" -y /dev/stdin -b "$2" -s one "(objectClass=organizationalUnit)" ou',
-                    args = [h.address, base], secret_env = {"PW": secret(p.ldap_admin_password)}, _become = True).out.stdout
+    args = [h.address, base, ca]
+    env = {"PW": secret(p.ldap_admin_password), "ALICE": secret(p.alice_password)}
+    who = cmd.sh(h, script = 'printf %s "$PW" | LDAPTLS_CACERT="$3" ldapwhoami -H "ldaps://$1" -x -D "cn=admin,$2" -y /dev/stdin',
+                 args = args, secret_env = env, _become = True).out.stdout.strip()
+    # a person, with the password in the clear in the request: slapd hashes it
+    cmd.ensure(h, args = args, secret_env = env, _become = True, src = "alice.sh")
+    ous = cmd.query(h, script = 'LDAPTLS_CACERT="$3" ldapsearch -LLL -H "ldaps://$1" -x -b "$2" -s one "(objectClass=organizationalUnit)" ou',
+                    args = args, _become = True).out.stdout
+    # but for root's right to read any file, which slapd tries and does without
+    denied = cmd.query(h, script = """dmesg | awk '/avc: +denied|apparmor="DENIED"/ && /slapd|java/ && !/capname="dac_/'""", _become = True).out.stdout
+    if denied:
+        fail("%s: denied: %s" % (h.name, denied))
     return {"whoami": who, "ous": sorted([l.split(": ")[1] for l in ous.splitlines() if l.startswith("ou: ")])}
 
 def keycloak(h, p):
@@ -83,4 +94,9 @@ def keycloak(h, p):
                       args = [url], secret_env = {"PW": secret(p.keycloak_admin_password)}, _become = True).out.stdout.strip()
     if token != "1":
         fail("keycloak: no admin token")
-    return {"issuer": issuer, "admin_token": True}
+    # alice is in the OpenLDAP of another host
+    alice = cmd.sh(h, script = 'printf %s "$PW" | curl -sS --cacert /etc/keycloak/ca.crt -d grant_type=password -d client_id=lab -d username=alice --data-urlencode password@- "$1/realms/people/protocol/openid-connect/token"',
+                   args = [url], secret_env = {"PW": secret(p.alice_password)}, _become = True, _name = "log alice in").out.stdout
+    if "access_token" not in alice:
+        fail("keycloak: %s: alice cannot log in: %s" % (h.name, alice))
+    return {"issuer": issuer, "admin_token": True, "alice": True}

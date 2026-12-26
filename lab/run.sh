@@ -41,7 +41,7 @@ hosts() { sed -n 's/^host("\([^"]*\)", address = "\([^"]*\)".*/\1=\2/p' "$state/
 secrets() {
 	[ -f "$state/secrets.env" ] || {
 		umask 077
-		for v in PG_PASSWORD REPL_PASSWORD LDAP_ADMIN KC_ADMIN KV_VALUE; do
+		for v in PG_PASSWORD REPL_PASSWORD LDAP_ADMIN KC_ADMIN KV_VALUE ALICE; do
 			printf '%s=%s\n' "$v" "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
 		done >"$state/secrets.env"
 	}
@@ -91,13 +91,35 @@ openbao() {
 	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/site.star:open
 }
 
+# iam LDAP KEYCLOAK ARGS: OpenLDAP on the host LDAP, and Keycloak on KEYCLOAK,
+# if any, with the realm people, whose people are those of LDAP.
+iam() {
+	ldap=$1 kc=$2
+	shift 2
+	realm=
+	[ -z "$kc" ] || {
+		realm="lab/.state/$kc/people.json"
+		mkdir -p "$root/lab/.state/$kc"
+		url="ldaps://$(hosts | sed -n "s/^$ldap=//p")"
+		(umask 077 && jq --arg url "$url" '.components[][0].config += {connectionUrl: [$url], bindCredential: [env.LDAP_ADMIN]}' \
+			"$lab/files/realm.json" >"$root/$realm")
+	}
+	module "$@" -p "ldap=host:$ldap" -p "keycloak=${kc:+host:$kc}" -p "realm=$realm" -p epel=true -p tls=lab/.state/pki \
+		-p domain=example.org -p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN iam/site.star
+}
+
 apply() {
 	! has db || module "$@" -p hosts=group:db -p tls=lab/.state/pki -p postgres_password=env:PG_PASSWORD \
 		-p replicator_password=env:REPL_PASSWORD patroni/site.star
 	! has bao || openbao bao "$@"
 	! has el || openbao el "$@"
-	! has iam || module "$@" -p ldap=host:ldap1 -p keycloak=host:kc1 -p tls=lab/.state/pki -p domain=example.org \
-		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN iam/site.star
+	# each Keycloak reads the people of the OpenLDAP of another system
+	! has iam || {
+		iam iam2 iam1 "$@"
+		iam iam3 iam2 "$@"
+		iam iam1 iam3 "$@"
+		iam iam4 "" "$@"
+	}
 }
 
 case "${1:-}" in
@@ -141,7 +163,8 @@ verify)
 	! has db || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star \
 		-p postgres_password=env:PG_PASSWORD verify.star:patroni_only)
 	! has iam || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star \
-		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN verify.star:iam_only)
+		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN \
+		-p alice_password=env:ALICE verify.star:iam_only)
 	;;
 failover)
 	for c in bao el; do

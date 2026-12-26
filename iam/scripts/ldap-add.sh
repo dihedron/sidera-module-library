@@ -1,5 +1,5 @@
 # check: the first entry of the LDIF in LDIF exists; the entries are added
-# once, as cn=admin of the base $1 with the password in ADMIN.
+# once, as root of this host, whom slapd.conf makes the administrator.
 first() { printf '%s\n' "$LDIF" | sed -n 's/^dn: //p' | head -n 1; }
 
 check() {
@@ -7,8 +7,5 @@ check() {
 }
 
 apply() {
-	pw=$(mktemp)
-	trap 'rm -f "$pw"' EXIT
-	printf %s "$ADMIN" >"$pw"
-	printf '%s\n' "$LDIF" | ldapadd -x -H ldapi:/// -D "cn=admin,$1" -y "$pw" >/dev/null
+	printf '%s\n' "$LDIF" | ldapadd -Q -Y EXTERNAL -H ldapi:/// >/dev/null
 }

@@ -2,15 +2,17 @@
 addresses as fleet.star, which up.star writes from them."""
 
 # bao1-bao5: the OpenBao cluster, one host of each system; el1-el3: another one,
-# all on Rocky Linux; db1-db3: the Patroni cluster; ldap1 and kc1: the two hosts
-# of iam. Keycloak needs Java 21, which Debian 12 does not have. The hosts of the
-# group selinux run it enforcing (prepare.star).
+# all on Rocky Linux; db1-db3: the Patroni cluster; iam1-iam4: OpenLDAP on each
+# system, and Keycloak on all but Debian 12, which has no Java 21. The hosts of
+# the group selinux run it enforcing (prepare.star).
 MACHINES = [
     {"name": "db1", "image": "images:debian/12/cloud", "host": 11, "groups": ["db"]},
     {"name": "db2", "image": "images:debian/12/cloud", "host": 12, "groups": ["db"]},
     {"name": "db3", "image": "images:debian/12/cloud", "host": 13, "groups": ["db"]},
-    {"name": "ldap1", "image": "images:debian/12/cloud", "host": 14, "groups": ["iam"]},
-    {"name": "kc1", "image": "ubuntu:24.04", "host": 15, "groups": ["iam"]},
+    {"name": "iam1", "image": "ubuntu:24.04", "host": 14, "groups": ["iam"]},
+    {"name": "iam2", "image": "images:rockylinux/9/cloud", "host": 15, "groups": ["iam", "selinux"]},
+    {"name": "iam3", "image": "images:alpine/3.23/cloud", "host": 16, "groups": ["iam"]},
+    {"name": "iam4", "image": "images:debian/12/cloud", "host": 17, "groups": ["iam"]},
     {"name": "bao1", "image": "images:rockylinux/9/cloud", "host": 21, "groups": ["bao", "selinux"]},
     {"name": "bao2", "image": "ubuntu:24.04", "host": 22, "groups": ["bao"]},
     {"name": "bao3", "image": "images:alpine/3.23/cloud", "host": 23, "groups": ["bao"]},

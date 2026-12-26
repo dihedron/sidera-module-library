@@ -10,6 +10,9 @@ Type=notify
 {{- end}}
 User={{.user}}
 Group={{.user}}
+{{- if .run_dir}}
+RuntimeDirectory={{.run_dir}}
+{{- end}}
 {{- if .env_file}}
 EnvironmentFile={{.env_file}}
 {{- end}}
@@ -18,16 +21,20 @@ Environment={{.}}
 {{- end}}
 ExecStart={{.command}}{{if .args}} {{.args}}{{end}}
 Restart=on-failure
+# how Java ends when it is told to stop
+SuccessExitStatus=143
 RestartSec=5
 {{- if .nofile}}
 LimitNOFILE={{.nofile}}
 {{- end}}
 LimitCORE=0
+{{- if not .confined}}
 NoNewPrivileges=yes
 ProtectSystem=full
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
+{{- end}}
 
 [Install]
 WantedBy=multi-user.target
