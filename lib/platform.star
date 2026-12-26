@@ -7,10 +7,13 @@ name themselves.
     running(h, ps[h.name], "openbao", restart = changed)
 """
 
+load("@op//cmd", "cmd")
 load("@op//facts", "facts")
 load("@op//file", "file")
 load("@op//local", "local")
 load("@op//service", "service")
+
+TOOLS = tools(optional = ["systemctl"])
 
 # uname -m, to the names that releases use
 ARCHS = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
@@ -85,6 +88,8 @@ def daemon(h, p, name, description, command, user, args = [], env_file = "", env
 def running(h, p, name, restart = False):
     """Starts the service name, now and at boot; restart restarts it, if it ran
     already."""
+    if p.init == "systemd":
+        cmd.ensure(h, src = "lib/scripts/reload.sh", args = [name], _become = True)
     service.service(h, name = name, enabled = True, daemon_reload = p.init == "systemd", _become = True)
     started = service.service(h, name = name, state = "started", _become = True).changed
     if restart and not started:

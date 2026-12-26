@@ -147,9 +147,9 @@ sidera course apply -f fleet.star -p ldap=host:ldap1 -p keycloak=host:kc1 \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:iam/openldap.star@v0.2.0",
+load("@git//github.com/dihedron/sidera-module-library:iam/openldap.star@v0.3.0",
      "base_of", "directory", "ldap_settings", "tree")
-load("@git//github.com/dihedron/sidera-module-library:iam/keycloak.star@v0.2.0",
+load("@git//github.com/dihedron/sidera-module-library:iam/keycloak.star@v0.3.0",
      "keycloak", "keycloak_settings")
 
 def main(ctx):
@@ -201,6 +201,7 @@ SELinux was enforcing on Rocky Linux, with slapd in its own domain, and AppArmor
 == Limits
 
 * slapd also serves plain `ldap://` on 389. Close it with a firewall if clients must not use it.
+* Keycloak is unpacked once: on a host that has it, a new `version` changes nothing.
 * A realm is imported once: later changes of its export reach Keycloak only with `reimport`, which wipes the embedded database.
 * On Alpine, nothing rotates the services' logs, `/var/log/iam-openldap.log` and `/var/log/keycloak.log`.
 * arm64 is supported, but the lab has only tested x86-64.

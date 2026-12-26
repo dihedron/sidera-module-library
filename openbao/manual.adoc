@@ -38,7 +38,7 @@ Nothing secret is written in the clear, neither on the hosts nor in the project:
 == What it needs
 
 Hosts:: Three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64. Any other number of hosts, or another system, is refused before anything changes. The module installs `curl` and `tar`.
-No OpenBao package:: A host that has OpenBao from a package (`/usr/bin/bao`) is refused: its service and program would stand next to the module's. Versions of this module before 0.3.0 installed the package.
+No OpenBao package:: A host that has OpenBao from a package (`/usr/bin/bao`) is refused: its service and program would stand next to the module's. Versions of this module before 0.3.0 installed the package. On every member, run `systemctl stop openbao`, then `apt-get remove openbao`, never `purge`, which deletes the user that owns the data; the data stays in `/opt/openbao/data`. The module then starts every member, sealed: unseal them again.
 Firewall and SELinux:: The module opens no port in a host's firewall, and it works with SELinux enforcing, whose mode it never changes.
 Network:: The members reach each other on 8200 and 8201. They reach `github.com`, for the release.
 TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`.
@@ -148,7 +148,7 @@ sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.2.0",
+load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.3.0",
      "auth_method", "cluster", "policy", "ready", "secrets_engine",
      "settings", "unseal")
 
