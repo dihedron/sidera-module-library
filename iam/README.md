@@ -1,8 +1,8 @@
 # Identity: OpenLDAP and Keycloak
 
-Two modules, used together or apart. Both are for Debian and Ubuntu hosts, and both are taken from veho's lab.
+Two modules, used together or apart. Both are for Debian, Ubuntu, Rocky Linux, AlmaLinux and Alpine hosts, which may differ, but for Keycloak on Debian 12, which has no Java 21.
 
-- **[`openldap.star`](openldap.star)** installs slapd from the distribution's archive and serves `ldaps://` with the certificate it is given. It can add a tree once: `ou=people`, `ou=groups` and `ou=services`, with people (inetOrgPerson), groups (groupOfNames) and the service accounts applications bind as. `tree()` builds the LDIF, as a secret when it holds passwords.
+- **[`openldap.star`](openldap.star)** installs slapd from the distribution's packages, with a configuration, a database and a service of its own, the same on every system, and serves `ldaps://` with the certificate it is given. It can add a tree once: `ou=people`, `ou=groups` and `ou=services`, with people (inetOrgPerson), groups (groupOfNames) and the service accounts applications bind as. `tree()` builds the LDIF, as a secret when it holds passwords.
 - **[`keycloak.star`](keycloak.star)** installs Keycloak from its release archive, checked against the SHA-256 it is given. It runs Keycloak as the `keycloak` user over https only, with its own certificate, and imports the realms it is given at the first start. Readiness is checked on the management port. The database is the embedded one, unless `db_url` names a PostgreSQL database, such as the [Patroni cluster](../patroni) of this library.
 
 Keycloak imports a realm only if the realm does not exist yet. With the embedded database, `reimport = True` wipes the database when a realm or the server's settings change, so that the realms are imported again. That deletes every change made in Keycloak since, so it is off by default.
@@ -34,7 +34,7 @@ def main(ctx):
             services = {"keycloak": secret("vault:ldap/keycloak")}),
     ))
     keycloak(kc_host, keycloak_settings(
-        version = "26.8.2", sha256 = "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
+        version = "26.8.4", sha256 = "2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd",
         admin_password = secret("vault:kc/admin"), cert = kc_cert_pem, key = secret("vault:pki/kc"), ca = ca_pem,
         hostname = "https://id.example.org", realms = {"acme": local.read(src = "realms/acme.json").out.content},
     ))
@@ -53,7 +53,7 @@ Certificates and realms are given as their contents, and keys and passwords as s
 - the reimport, which runs only when asked;
 - the database settings.
 
-Applied to the library's lab on 2026-12-25 (OpenLDAP on Debian 12, Keycloak on Ubuntu 24.04): 69 s, then 1.9 s with no change; see the manual.
+Applied to the library's lab on 2026-12-26: OpenLDAP on Ubuntu 24.04, Rocky Linux 9, Alpine 3.23 and Debian 12, and Keycloak on the first three, each with the people of another system's OpenLDAP. A second run changed nothing, and everything came back after a restart; see the manual.
 
 ## Manual
 

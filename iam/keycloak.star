@@ -1,5 +1,6 @@
 """Keycloak from its release archive, served over https with the certificate
-given, its realms imported at the first start. Debian and Ubuntu hosts.
+given, its realms imported at the first start. Ubuntu, RHEL-like and Alpine
+hosts, and Debian from 13 on: Keycloak needs Java 21.
 
     keycloak(h, keycloak_settings(...))
 
@@ -12,18 +13,19 @@ loads it.
 
 load("@op//cmd", "cmd")
 load("@op//file", "file")
-load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
+load("//lib/platform.star", "daemon", "platforms", "running")
 
 TOOLS = tools(
     required = ["grep"],
-    provides = provides(packages = ["openjdk-21-jre-headless", "curl"], tools = ["curl"]),
+    provides = provides(packages = ["curl", "java-21-openjdk-headless", "openjdk-21-jre-headless", "openjdk21-jre-headless", "tar"], tools = ["curl", "tar"]),
 )
 
 HOME = "/opt/keycloak"
 ETC = "/etc/keycloak"
+JAVA = {"debian": "openjdk-21-jre-headless", "redhat": "java-21-openjdk-headless", "alpine": "openjdk21-jre-headless"}
 
 def keycloak_settings(
         version,
@@ -80,9 +82,14 @@ def environment(s):
 
 def keycloak(h, s):
     """Installs and starts Keycloak on h; returns when it is ready."""
-    pkg.package(h, name = "openjdk-21-jre-headless", update_cache = True, _become = True)
-    pkg.package(h, name = "curl", _become = True)
-    user.user(h, name = "keycloak", system = True, home = HOME, shell = "/usr/sbin/nologin", create_home = False, _become = True)
+    p = platforms([h], sorted(JAVA), "keycloak")[h.name]
+    if p.os_id == "debian" and p.version == "12":
+        fail("keycloak: %s runs Debian 12, which has no Java 21" % h.name)
+    pkg.package(h, name = JAVA[p.family], update_cache = True, _become = True)
+    for name in ["curl", "tar"]:
+        pkg.package(h, name = name, _become = True)
+    user.group(h, name = "keycloak", system = True, _become = True)
+    user.user(h, name = "keycloak", group = "keycloak", system = True, home = HOME, shell = p.nologin, create_home = False, _become = True)
     file.directory(h, path = HOME, owner = "keycloak", group = "keycloak", mode = "0755", _become = True)
     file.directory(h, path = "/var/cache/keycloak", mode = "0755", _become = True)
     archive = "/var/cache/keycloak/keycloak-%s.tar.gz" % s.version
@@ -93,10 +100,12 @@ def keycloak(h, s):
     file.directory(h, path = ETC, owner = "root", group = "keycloak", mode = "0750", _become = True)
     for d in [HOME + "/data", HOME + "/data/import"]:
         file.directory(h, path = d, mode = "0750", _become = "keycloak")
-    file.content(h, path = ETC + "/tls.crt", data = s.cert, mode = "0644", _become = True)
-    file.content(h, path = ETC + "/tls.key", secret_data = s.key, mode = "0600", owner = "keycloak", _become = True)
+    tls = [
+        file.content(h, path = ETC + "/tls.crt", data = s.cert, mode = "0644", _become = True).changed,
+        file.content(h, path = ETC + "/tls.key", secret_data = s.key, mode = "0600", owner = "keycloak", _become = True).changed,
+    ]
     if s.ca:
-        file.content(h, path = ETC + "/ca.crt", data = s.ca, mode = "0644", _become = True)
+        tls.append(file.content(h, path = ETC + "/ca.crt", data = s.ca, mode = "0644", _become = True).changed)
     changed = False
     for name in sorted(s.realms):
         r = s.realms[name]
@@ -107,13 +116,17 @@ def keycloak(h, s):
             c = file.content(h, path = path, data = r, mode = "0600", _become = "keycloak")
         changed = changed or c.changed
     env = file.content(h, path = ETC + "/keycloak.env", secret_data = environment(s), mode = "0600", _become = True)
-    unit = file.content(h, path = "/etc/systemd/system/keycloak.service", mode = "0644", _become = True,
-                        data = template.render(local.read(src = "iam/templates/keycloak.service").out.content,
-                                               hostname = s.hostname, port = s.port, heap = s.heap, ca = s.ca != ""))
-    if s.reimport and (changed or env.changed or unit.changed):
-        service.service(h, name = "keycloak", state = "stopped", daemon_reload = True, _become = True)
+    args = ["start", "--import-realm", "--hostname=" + s.hostname, "--https-port=%d" % s.port, "--http-enabled=false", "--health-enabled=true",
+            "--https-certificate-file=" + ETC + "/tls.crt", "--https-certificate-key-file=" + ETC + "/tls.key"]
+    if s.ca:
+        args.append("--truststore-paths=" + ETC + "/ca.crt")
+    unit = daemon(h, p, "keycloak", description = "Keycloak", command = HOME + "/bin/kc.sh", args = args, user = "keycloak",
+                  env_file = ETC + "/keycloak.env", env = {"JAVA_OPTS_KC_HEAP": "-Xmx" + s.heap})
+    if s.reimport and (changed or env.changed or unit):
+        service.service(h, name = "keycloak", state = "stopped", daemon_reload = p.init == "systemd", _become = True)
         file.absent(h, path = HOME + "/data/h2", recurse = True, _become = True)
-    service.service(h, name = "keycloak", state = "started", enabled = True, daemon_reload = True, _become = True)
+    # a restart imports a realm that is new; one that exists stays as it is
+    running(h, p, "keycloak", restart = changed or any(tls) or env.changed or unit)
     retry(lambda: ready(h), attempts = 90, delay = "2s")
 
 def ready(h):

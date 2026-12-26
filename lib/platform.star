@@ -47,34 +47,45 @@ def platforms(hosts, supported, module):
         fail("%s: %s: supported are the families %s, on amd64 and arm64" % (module, "; ".join(wrong), ", ".join(supported)))
     return out
 
-def daemon(h, p, name, description, command, user, args = [], env_file = "", env = {}, notify = False, nofile = 0, after = []):
+def daemon(h, p, name, description, command, user, args = [], env_file = "", env = {}, run_dir = "", notify = False, nofile = 0, after = [], confined = False):
     """Writes the definition of the service name for the init system of h: a
     systemd unit, or an OpenRC script. Returns whether it changed.
 
-    command, args: the program, by its whole path, and its arguments.
-    user: the user, and the group of the same name, it runs as.
+    command, args: the program, by its whole path, and its arguments, which
+      may hold spaces.
+    user: the user, and the group of the same name, it runs as; root for a
+      program that changes to its own user.
+    run_dir: a directory of /run to make for user before each start, by name.
     env_file: a file of NAME=VALUE lines, read as they are, without quotes.
     env: further variables.
     notify: the program tells systemd when it is ready.
     nofile: the limit of open files; 0 keeps the system's.
     after: services of the same host to start first.
+    confined: the distributions' SELinux and AppArmor policies have a domain
+      or a profile for the program (slapd). systemd's own isolation is then
+      left off: NoNewPrivileges keeps a program out of its SELinux domain,
+      and a private view of the file system hides the log from AppArmor.
     """
-    for a in [command] + args + env.values():
+    for a in [command, run_dir] + args + env.values():
         for c in a.elems():
-            if c not in SAFE:
+            if c not in SAFE and not (c == " " and a in args):
                 fail("service %s: %r holds %r, which the init system may expand" % (name, a, c))
     systemd = p.init == "systemd"
     src = "lib/templates/service.systemd" if systemd else "lib/templates/service.openrc"
+    # OpenRC reads command_args twice: the quotes are for the second time
+    quote = '"%s"' if systemd else '\\"%s\\"'
     text = template.render(
         local.read(src = src).out.content,
-        name = name, description = description, command = command, args = " ".join(args), user = user,
-        env_file = env_file, env = ["%s=%s" % (k, env[k]) for k in sorted(env)], notify = notify, nofile = nofile, after = after,
+        name = name, description = description, command = command, args = " ".join([quote % a if " " in a else a for a in args]), run_dir = run_dir, user = user,
+        env_file = env_file, env = ["%s=%s" % (k, env[k]) for k in sorted(env)], notify = notify, nofile = nofile, after = after, confined = confined,
     )
     path = "/etc/systemd/system/%s.service" % name if systemd else "/etc/init.d/" + name
     return file.content(h, path = path, data = text, mode = "0644" if systemd else "0755", _become = True).changed
 
 def running(h, p, name, restart = False):
-    """Starts the service name, now and at boot, and restarts it with restart."""
-    service.service(h, name = name, state = "started", enabled = True, daemon_reload = p.init == "systemd", _become = True)
-    if restart:
+    """Starts the service name, now and at boot; restart restarts it, if it ran
+    already."""
+    service.service(h, name = name, enabled = True, daemon_reload = p.init == "systemd", _become = True)
+    started = service.service(h, name = name, state = "started", _become = True).changed
+    if restart and not started:
         service.restart(h, name = name, _become = True)
