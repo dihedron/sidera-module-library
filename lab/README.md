@@ -1,15 +1,15 @@
 # The library's lab
 
-LXD virtual machines that `iam`, `openbao` and `patroni` are applied to for real before a release (AGENTS.md, rule 5), with sidera and its LXD plugin. The lab is a sidera project of its own: `sidera.lock` pins the plugin, and `up.star`, `down.star` and `verify.star` run here. The modules' courses run from the library's root, as a project would run them, with `-f lab/.state/fleet.star`.
+LXD virtual machines that `iam`, `kafka`, `openbao` and `patroni` are applied to for real before a release (AGENTS.md, rule 5), with sidera and its LXD plugin. The lab is a sidera project of its own: `sidera.lock` pins the plugin, and `up.star`, `down.star` and `verify.star` run here. The modules' courses run from the library's root, as a project would run them, with `-f lab/.state/fleet.star`.
 
 | Machine | System | Address | Runs |
 | --- | --- | --- | --- |
 | `db1`, `db2`, `db3` | Ubuntu 24.04, Debian 12, Rocky Linux 9 | 10.245.0.11 to .13 | a Patroni cluster on three systems |
 | `iam1` to `iam4` | Ubuntu 24.04, Rocky Linux 9, Alpine 3.23, Debian 12 | 10.245.0.14 to .17 | OpenLDAP on each, and Keycloak on all but Debian 12 (it lacks Java 21), with the people of another host's OpenLDAP |
-| `bao1` to `bao5` | Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12 | 10.245.0.21 to .25 | an OpenBao cluster on five systems |
-| `el1`, `el2`, `el3` | Rocky Linux 9 | 10.245.0.31 to .33 | a Patroni cluster and an OpenBao cluster on Rocky Linux |
+| `bao1` to `bao5` | Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12 | 10.245.0.21 to .25 | an OpenBao and a Kafka cluster on five systems |
+| `el1`, `el2`, `el3` | Rocky Linux 9 | 10.245.0.31 to .33 | a Patroni, an OpenBao and a Kafka cluster on Rocky Linux |
 
-`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="bao el"` is OpenBao only; the groups are `db`, `iam`, `bao` and `el`. Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
+`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="db"` is Patroni on three systems only; the groups are `db`, `iam`, `bao` and `el`. Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
 
 Each has 2 CPUs, 2 GiB and 8 GiB of disk, in the LXD project `sidera-modules-lab`, on the network `sr-modlab` (10.245.0.0/24) and the ZFS pool `sidera-modules-lab` (dataset `data/sidera-modules-lab`). The plugin removes only what carries the owner key `user.sidera-modules-lab`. The settings are the parameters of `machines.star`.
 
@@ -17,10 +17,10 @@ Each has 2 CPUs, 2 GiB and 8 GiB of disk, in the LXD project `sidera-modules-lab
 
 ```bash
 SIDERA=sidera lab/run.sh up       # the machines, .state/fleet.star with their host keys, the CA, the PGP keys
-SIDERA=sidera lab/run.sh apply    # patroni, openbao (init, then open with three shares), iam
+SIDERA=sidera lab/run.sh apply    # patroni, openbao (init, then open with three shares), kafka, iam
 SIDERA=sidera lab/run.sh verify   # each service answers, over TLS, and a KV secret reads back through vault:
 SIDERA=sidera lab/run.sh again    # apply again: it fails if any operation changes something
-SIDERA=sidera lab/run.sh failover # each cluster of Patroni and OpenBao loses its leader, then every host restarts
+SIDERA=sidera lab/run.sh failover # each cluster of Patroni, Kafka and OpenBao loses its leader, then every host restarts
 SIDERA=sidera lab/run.sh down     # destroy the lab and .state
 ```
 

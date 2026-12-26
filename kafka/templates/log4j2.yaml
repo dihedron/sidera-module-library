@@ -1,0 +1,14 @@
+# Managed by sidera (sidera-module-library): the log goes to the journal, or on
+# Alpine to /var/log/kafka.log. Kafka's own configuration writes files that
+# nothing ever deletes.
+Configuration:
+  Appenders:
+    Console:
+      name: STDOUT
+      PatternLayout:
+        pattern: "[%d] %p %m (%c)%n"
+  Loggers:
+    Root:
+      level: INFO
+      AppenderRef:
+        - ref: STDOUT
