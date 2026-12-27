@@ -6,7 +6,7 @@ sidera course test etcd
 load("//etcd/cluster.star", "cluster", "leader", "settings", "sha256_of")
 load("//etcd/drill.star", "drill")
 
-SUMS = "aaaa  etcd-v3.6.5-darwin-arm64.zip\n%s  etcd-v3.6.5-linux-amd64.tar.gz\n%s  etcd-v3.6.5-linux-arm64.tar.gz\n" % ("f" * 64, "e" * 64)
+SUMS = "aaaa  etcd-v3.6.18-darwin-arm64.zip\n%s  etcd-v3.6.18-linux-amd64.tar.gz\n%s  etcd-v3.6.18-linux-arm64.tar.gz\n" % ("f" * 64, "e" * 64)
 
 def system(family, id, arch = "x86_64"):
     return {"returns": {"os": {"family": family, "id": id, "version": "1", "name": id + " 1", "kernel": "Linux", "release": "6", "arch": arch, "hostname": "h"}}}
@@ -23,7 +23,7 @@ def query(leads):
     def answer(c):
         if c.args["src"] == "etcd/scripts/installed.sh":
             # there once a run has installed it
-            return {"returns": {"stdout": "3.6.5" if mock.calls("pkg.package") else ""}}
+            return {"returns": {"stdout": "3.6.18" if mock.calls("pkg.package") else ""}}
         args = c.args["args"]
         if "status" in args:
             # e1 leads until it is stopped

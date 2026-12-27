@@ -58,7 +58,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`hosts` |`group:etcd` |The members: 1, 3 or 5 hosts.
 |`tls` |(empty) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member. Empty: the course makes them.
 |`secrets` |`secrets` |The directory of the project for what the course makes.
-|`version` |`3.6.5` |etcd's release. A FreeBSD host has the package of the same minor version, such as `coreos-etcd36`, whose last number may differ: etcd allows that within a cluster.
+|`version` |`3.6.18` |etcd's release. A FreeBSD host has the package of the same minor version, such as `coreos-etcd36`, whose last number may differ: etcd allows that within a cluster.
 |`name` |`etcd` |The name of the cluster.
 |===
 
@@ -91,7 +91,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`ca` |(empty) |The PEM of the CA that signed the certificates of the members and of the clients. Empty: the cluster makes it, the certificates and the keys.
 |`certs` |`{}` |With `ca`: By host name, the PEM of each member's certificate.
 |`keys` |`{}` |With `ca`: by host name, each member's key, a secret.
-|`version` |`3.6.5` |As the parameter.
+|`version` |`3.6.18` |As the parameter.
 |`name` |`etcd` |As the parameter: letters, digits, `-` and `_`. It keeps the cluster apart from others on the network, and names its data directory: with another name, the cluster starts empty.
 |`heartbeat` |`100` |The heartbeat interval, in milliseconds.
 |`election` |`1000` |The election timeout, in milliseconds.

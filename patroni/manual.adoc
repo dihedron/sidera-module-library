@@ -95,7 +95,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`scope` |`pg` |The name of the cluster.
 |`pg_major` |`17` |PostgreSQL's major version.
 |`patroni_version` |(empty) |Patroni's version, as the package manager names it; empty takes PGDG's latest. Leave it empty on a mixed cluster: apt and yum name versions differently.
-|`etcd_version` |`3.6.5` |etcd's version.
+|`etcd_version` |`3.6.18` |etcd's version.
 |`etcd_hosts` |(empty) |Where to install etcd: 1, 3 or 5 hosts. Empty: the members.
 |`pgdg_fingerprint` |(PGDG's) |The fingerprint of the key that signs PGDG's apt repository.
 |`pgdg_yum_fingerprint` |(empty) |The fingerprint of the key that signs PGDG's yum repositories; empty takes the pinned one of the host's processor.
@@ -141,7 +141,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 |`scope` |`pg` |As the parameter.
 |`pg_major` |`17` |As the parameter.
 |`patroni_version` |`""` |As the parameter.
-|`etcd_version` |`3.6.5` |As the parameter.
+|`etcd_version` |`3.6.18` |As the parameter.
 |`pgdg_fingerprint` |`PGDG_FINGERPRINT` |As the parameter.
 |`pgdg_yum_fingerprint` |`""` |As the parameter.
 |`clients` |`[]` |As the parameter.

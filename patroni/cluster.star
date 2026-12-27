@@ -67,7 +67,7 @@ def settings(
         scope = "pg",
         pg_major = "17",
         patroni_version = "",
-        etcd_version = "3.6.5",
+        etcd_version = "3.6.18",
         pgdg_fingerprint = PGDG_FINGERPRINT,
         pgdg_yum_fingerprint = "",
         clients = [],

@@ -5,9 +5,9 @@ sidera course test patroni
 
 load("//patroni/cluster.star", "PGDG_FINGERPRINT", "PGDG_YUM_KEYS", "cluster", "database", "ready", "settings", "sorting")
 
-SUMS = """aaaa  etcd-v3.6.5-darwin-arm64.zip
-%s  etcd-v3.6.5-linux-amd64.tar.gz
-%s  etcd-v3.6.5-linux-arm64.tar.gz
+SUMS = """aaaa  etcd-v3.6.18-darwin-arm64.zip
+%s  etcd-v3.6.18-linux-amd64.tar.gz
+%s  etcd-v3.6.18-linux-arm64.tar.gz
 """ % ("f" * 64, "e" * 64)
 
 def system(family, id, version, arch = "x86_64"):
@@ -49,7 +49,7 @@ def query(fingerprint, patronictl, unsafe, paused):
             yum = PGDG_YUM_KEYS["arm64" if c.host in MIXED and MIXED[c.host]["returns"]["os"]["arch"] == "aarch64" else "amd64"][1]
             return {"returns": {"stdout": (fingerprint or (yum if "RPM-GPG" in c.args["args"][0] else PGDG_FINGERPRINT)) + "\n"}}
         if s == "etcd/scripts/installed.sh":
-            return {"returns": {"stdout": "3.6.5" if [p for p in mock.calls("pkg.package") if p.args["name"] == "tar"] else ""}}
+            return {"returns": {"stdout": "3.6.18" if [p for p in mock.calls("pkg.package") if p.args["name"] == "tar"] else ""}}
         if "os-release" in s:
             return {"returns": {"stdout": "noble\n"}}
         if "patronictl" in s:

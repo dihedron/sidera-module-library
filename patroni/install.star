@@ -31,7 +31,7 @@ PARAMS = params(
     scope = param.string(default = "pg", doc = "the name of the cluster"),
     pg_major = param.string(default = "17", doc = "PostgreSQL's major version"),
     patroni_version = param.string(default = "", doc = "Patroni's version; empty for PGDG's latest"),
-    etcd_version = param.string(default = "3.6.5", doc = "etcd's version"),
+    etcd_version = param.string(default = "3.6.18", doc = "etcd's version"),
     pgdg_fingerprint = param.string(default = PGDG_FINGERPRINT, doc = "fingerprint of the signing key of PGDG's apt repository"),
     pgdg_yum_fingerprint = param.string(default = "", doc = "fingerprint of the signing key of PGDG's yum repositories; empty: the pinned one"),
     etcd_hosts = param.string(default = "", doc = "where to install etcd: 1, 3 or 5 hosts; empty: the members"),

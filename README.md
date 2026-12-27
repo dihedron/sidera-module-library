@@ -32,6 +32,7 @@ On `main`, for 0.12.0:
 - A change to an `openbao` cluster that serves restarts one member after another, each unsealed before the next, with the key shares or by people. It sealed the whole cluster.
 - `patroni`, `kafka`, `keycloak`, `openbao` and `openldap` have courses to look after a cluster: **`status.star`** says which member leads and how each one is, **`stop.star`** takes out any member or the leader (`node=leader`), handing the lead over first, and **`rejoin.star`** brings it back.
 - **`keycloak/upgrade.star` replaces the release**, which a new `version` did not do. `keycloak_settings()` takes the `hostname` first and needs nothing else, `SHA256` is a table by release, and `keycloak()` returns the settings that `federation()` takes.
+- etcd is 3.6.18 by default, for `etcd` and `patroni`; it was 3.6.5. The next run of `install.star` moves a cluster there, one member after another; give `version` or `etcd_version` to stay on another release.
 - `etcd/install.star` refuses a version older than the installed one, or more than one minor version ahead.
 - `lxd-nodes/setup.star` prepares a project from nothing but a YAML file: it makes the SSH key, the machines and `fleet.star`, whose hosts name that key. `setup()` gives the hosts to a course that goes on with them in the same run.
 

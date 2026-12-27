@@ -37,7 +37,7 @@ CACHE = "/var/cache/etcd"
 # The characters that the name of a cluster may have.
 NAME = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
-def settings(ca = "", certs = {}, keys = {}, version = "3.6.5", name = "etcd", heartbeat = 100, election = 1000, secrets = "secrets"):
+def settings(ca = "", certs = {}, keys = {}, version = "3.6.18", name = "etcd", heartbeat = 100, election = 1000, secrets = "secrets"):
     """Collects what a cluster needs, for cluster().
 
     Without a ca the cluster makes its own: the CA in the directory
