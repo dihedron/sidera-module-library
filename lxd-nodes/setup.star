@@ -8,6 +8,7 @@ waits until every machine accepts SSH. A second run changes nothing. What the
 YAML file may hold is in the manual. teardown.star takes it all away.
 """
 
+load("@op//local", "local")
 load("//lxd-nodes/nodes.star", "setup")
 
 REQUIRES = requires(sidera = "[0.18.0,)")
@@ -31,4 +32,5 @@ def main(ctx):
       As setup() of nodes.star: when a file is not right, before anything is made.
     """
     p = ctx.params
-    return setup(ctx.fleet, nodes = p.nodes, key = p.key, secrets = p.secrets, fleet_file = p.fleet, restart = p.restart, parallel = p.parallel).names()
+    reader = lambda f: local.read(src = f).out.content
+    return setup(ctx.fleet, reader, nodes = p.nodes, key = p.key, secrets = p.secrets, fleet_file = p.fleet, restart = p.restart, parallel = p.parallel).names()

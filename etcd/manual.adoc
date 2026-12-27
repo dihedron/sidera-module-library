@@ -31,8 +31,8 @@ The course returns the endpoints, `HOST:PORT`, that clients name. The `patroni` 
 Hosts:: One, three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux), Alpine or FreeBSD, on x86-64 or arm64. Any other number, or another system, is refused before anything changes. A cluster of one stops with its host.
 SELinux:: The module works with SELinux enforcing, whose mode it never changes.
 Network:: The members reach each other on 2380, and clients reach them on 2379. The controller and the hosts reach `github.com`, for the release; FreeBSD hosts reach their package repository.
-TLS:: A CA, and a certificate and key for each member. A certificate names the member's address and `127.0.0.1`, and serves both as a server and as a client (`serverAuth` and `clientAuth`).
-A CA of its own:: etcd has no users here: whoever has a certificate of the CA can read and change everything. Give etcd a CA that signs for its members and its clients only.
+TLS:: Nothing: the cluster makes its certificates with the module `certs`, whose manual says how. The CA is in `secrets/etcd-NAME` of the project. Keep a copy of it: without it, the next run is refused.
+Certificates of your own:: Or give a CA, and a certificate and key for each member. A certificate names the member's address and `127.0.0.1`, and serves both as a server and as a client (`serverAuth` and `clientAuth`). etcd has no users here: whoever has a certificate of the CA can read and change everything. Give etcd a CA that signs for its members and its clients only.
 
 === What it runs and installs
 
@@ -56,7 +56,8 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |Parameter |Default |What it is
 
 |`hosts` |`group:etcd` |The members: 1, 3 or 5 hosts.
-|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member.
+|`tls` |(empty) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member. Empty: the course makes them.
+|`secrets` |`secrets` |The directory of the project for what the course makes.
 |`version` |`3.6.5` |etcd's release. A FreeBSD host has the package of the same minor version, such as `coreos-etcd36`, whose last number may differ: etcd allows that within a cluster.
 |`name` |`etcd` |The name of the cluster.
 |===
@@ -87,22 +88,24 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |===
 |Field |Default |What it is
 
-|`ca` |(required) |The PEM of the CA that signed the certificates of the members and of the clients.
-|`certs` |(required) |By host name, the PEM of each member's certificate.
-|`keys` |(required) |By host name, each member's key, a secret.
+|`ca` |(empty) |The PEM of the CA that signed the certificates of the members and of the clients. Empty: the cluster makes it, the certificates and the keys.
+|`certs` |`{}` |With `ca`: By host name, the PEM of each member's certificate.
+|`keys` |`{}` |With `ca`: by host name, each member's key, a secret.
 |`version` |`3.6.5` |As the parameter.
 |`name` |`etcd` |As the parameter: letters, digits, `-` and `_`. It keeps the cluster apart from others on the network, and names its data directory: with another name, the cluster starts empty.
 |`heartbeat` |`100` |The heartbeat interval, in milliseconds.
 |`election` |`1000` |The election timeout, in milliseconds.
+|`secrets` |`secrets` |As the parameter.
 |===
 
 == Functions
 
 `etcd/cluster.star` holds the module; `etcd/install.star` is the course that applies it as it is.
 
-`settings(ca, certs, keys, ...)`:: What a cluster needs: see the table above.
+`settings(...)`:: What a cluster needs: see the table above.
 `cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns its endpoints.
-`member(s, hosts, h, p, archive)`:: etcd, the certificates and the service of one member, on the platform `p`. `cluster()` calls it for each host.
+`member(s, hosts, h, p, archive, own = None)`:: etcd, the certificates and the service of one member, on the platform `p`. `own` is the CA that the cluster made, if it did. `cluster()` calls it for each host.
+`own_authority(s)`:: The CA that the cluster makes for itself, for `certificate()` of `certs`: with it a client gets a certificate.
 `endpoints_of(hosts)`:: Where clients reach the members: `HOST:PORT` for each.
 `releases(hosts, ps, version)`:: By host name, the release archive for its processor, with its hash; `None` for a FreeBSD host.
 `release(h, version, archive)`:: Installs the programs of the release on a Linux host. `member()` calls it.
@@ -113,7 +116,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `installed(h)`:: The version of etcd that the host has; empty if it has none.
 `allowed(h, p, have, want)`:: Fails when etcd cannot go from the version `have` to `want`: an older one, or more than one minor version ahead.
 `software(h, version, archive)`:: Installs the programs, from the release or from FreeBSD's package.
-`main(ctx)`:: The course of `install.star`: it reads the certificates from `tls` and calls `cluster()`.
+`main(ctx)`:: The course of `install.star`: it reads the certificates from `tls`, if it is given, and calls `cluster()`.
 
 `etcd/ops.star` holds what comes after the installation; `etcd/upgrade.star` and `etcd/uninstall.star` are its courses.
 
@@ -139,7 +142,7 @@ The upgrade restarts one member after another, the leader last. The next one fol
 
 It refuses a cluster of which a member does not answer, an older version, and a jump of more than one minor version. It takes no backup: `etcdctl snapshot save` does. For a new minor version it wants `backup_taken=true`, as an older etcd may not open the data afterwards.
 
-`uninstall.star` removes the service, the programs of every release in `/opt`, and the archives. The data, the certificates, the account `etcd` and, on Alpine and the BSDs, the log stay, and `install.star` makes the same cluster of them again. With `data=true` and the name of the cluster in `confirm`, the data, the certificates and the keys on the hosts are deleted too: there is no way back.
+`uninstall.star` removes the service, the programs of every release in `/opt`, and the archives. The data, the certificates, the account `etcd` and, on Alpine and the BSDs, the log stay, and `install.star` makes the same cluster of them again. With `data=true` and the name of the cluster in `confirm`, the data, the certificates and the keys on the hosts are deleted too: there is no way back. The CA that the course made stays in the project, in `secrets/etcd-NAME`.
 
 == A course
 
@@ -147,8 +150,10 @@ It refuses a cluster of which a member does not answer, an older version, and a 
 
 [source,bash]
 ----
-sidera course apply -f fleet.star -p hosts=group:etcd -p tls=pki etcd/install.star
+sidera course apply -f fleet.star -p hosts=group:etcd etcd/install.star
 ----
+
+`sidera course simulate` shows what a run would do. For a cluster that is not there yet, it ends where the programs would have to run.
 
 `sidera course preflight etcd/install.star` lists the parameters.
 
@@ -156,20 +161,28 @@ sidera course apply -f fleet.star -p hosts=group:etcd -p tls=pki etcd/install.st
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:etcd/cluster.star@v0.11.0",
+load("@git//github.com/dihedron/sidera-module-library:etcd/cluster.star@v0.12.0",
      "cluster", "settings")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
 )
 
 def main(ctx):
     members = [h for h in ctx.fleet.select("group:etcd")]
+    return cluster(members, settings(name = "shop"))
+----
+
+With certificates of your own:
+
+[source,python]
+----
     return cluster(members, settings(
+        name = "shop",
         ca = ca_pem,
         certs = {h.name: cert_pem[h.name] for h in members},
-        keys = {h.name: secret("vault:pki/etcd/" + h.name) for h in members},
+        keys = {h.name: secret("vault:pki/etcd/%s#key" % h.name) for h in members},
     ))
 ----
 
@@ -183,6 +196,7 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 * the service on systemd and OpenRC, with mutual TLS on both ports and nothing in the clear;
 * a change that restarts one member after another, and a second run that restarts none;
 * the refusals, with nothing changed;
+* certificates that the cluster makes, a member with another CA, and the simulation of a new cluster;
 * the drill;
 * an upgrade: the leader last, a stop at the first member that fails, one that goes on, and its refusals;
 * the removal, with the data and without.
@@ -195,6 +209,8 @@ Applied on 2026-12-26 to the library's lab (`lab/README.md`), with etcd 3.6.5: a
 * The leader is stopped, another one takes over while the others answer, and the first comes back.
 * The service starts by itself after the restart of every host.
 * A second run changes nothing.
+
+On 2026-12-27, on Ubuntu 24.04, Debian 12 and Rocky Linux 9, the cluster made its own certificates: a second run changed nothing, and one with another CA was refused.
 
 On 2026-12-27 the same on three FreeBSD 15.2 hosts, with etcd from FreeBSD's package, and on a cluster that mixes Rocky Linux 9, Alpine 3.23 and FreeBSD 15.2.
 

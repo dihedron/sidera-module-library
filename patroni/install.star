@@ -1,24 +1,33 @@
 r"""Makes a PostgreSQL cluster with Patroni on the hosts of the fleet.
 
-  sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
-      -p postgres_password=env:PG_PASSWORD -p replicator_password=env:REPL_PASSWORD \
-      patroni/install.star
+  sidera course apply -f fleet.star -p hosts=group:db patroni/install.star
 
-tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
-each host, those of etcd_hosts too. A second run changes nothing. cluster.star
+It makes the certificates and the passwords: the CAs and the passwords are in
+secrets/patroni-SCOPE and secrets/etcd-SCOPE, and each host keeps keys of its own.
+To give yours instead:
+
+  sidera course apply -f fleet.star -p tls=pki -p postgres_password=env:PG_PASSWORD \
+      -p replicator_password=env:REPL_PASSWORD patroni/install.star
+
+pki is a directory of the project with ca.crt, and NAME.crt and NAME.key for each
+host, those of etcd_hosts too. A second run changes nothing. cluster.star
 does the work.
 """
 
 load("@op//local", "local")
 load("//patroni/cluster.star", "PGDG_FINGERPRINT", "cluster", "settings")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+# What a password parameter has when none is given: it names no file.
+MADE = "file:made-by-the-course"
 
 PARAMS = params(
     hosts = param.string(default = "group:db", doc = "the members: 3 or 5 hosts; the first bootstraps"),
-    tls = param.string(doc = "directory of the project with ca.crt, NAME.crt and NAME.key"),
-    postgres_password = param.secret(doc = "password of the superuser postgres"),
-    replicator_password = param.secret(doc = "password of the replication user"),
+    tls = param.string(default = "", doc = "directory of the project with ca.crt, NAME.crt and NAME.key; empty: the course makes them"),
+    secrets = param.string(default = "secrets", doc = "the directory of the project for what the course makes"),
+    postgres_password = param.secret(default = MADE, doc = "password of the superuser postgres; left out: one is made"),
+    replicator_password = param.secret(default = MADE, doc = "password of the replication user; left out: one is made"),
     scope = param.string(default = "pg", doc = "the name of the cluster"),
     pg_major = param.string(default = "17", doc = "PostgreSQL's major version"),
     patroni_version = param.string(default = "", doc = "Patroni's version; empty for PGDG's latest"),
@@ -44,13 +53,17 @@ def main(ctx):
     certified = {h.name: True for h in hosts + etcd_hosts}
     read = lambda f: local.read(src = p.tls + "/" + f).out.content
     # The keys go as references: only the operation that writes one reads its file.
-    return cluster(hosts, settings(
+    given = dict(
         ca = read("ca.crt"),
         certs = {n: read(n + ".crt") for n in certified},
         keys = {n: secret("file:%s/%s.key" % (p.tls, n)) for n in certified},
-        postgres_password = p.postgres_password,
-        replicator_password = p.replicator_password,
+    ) if p.tls else {}
+    given_password = lambda s: None if s.ref == MADE else s
+    return cluster(hosts, settings(
+        postgres_password = given_password(p.postgres_password),
+        replicator_password = given_password(p.replicator_password),
+        secrets = p.secrets,
         scope = p.scope, pg_major = p.pg_major, patroni_version = p.patroni_version,
         etcd_version = p.etcd_version, etcd_hosts = etcd_hosts, pgdg_fingerprint = p.pgdg_fingerprint,
-        pgdg_yum_fingerprint = p.pgdg_yum_fingerprint, clients = p.clients,
+        pgdg_yum_fingerprint = p.pgdg_yum_fingerprint, clients = p.clients, **given
     ))

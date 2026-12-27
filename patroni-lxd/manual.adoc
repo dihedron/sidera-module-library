@@ -18,22 +18,67 @@ sidera's own manual covers the engine: courses, the fleet, parameters, secrets a
 
 == What it does
 
-It looks after a Patroni cluster, made by the module `patroni`, whose members are virtual machines that the module `lxd-nodes` made:
+It makes a Patroni cluster on LXD from one YAML file, looks after it, and takes it away. The module `lxd-nodes` makes the virtual machines, and `patroni` the cluster on them; the courses here are a few lines that call the two, and an example to copy for a project of your own.
+
+From nothing to a cluster:
+
+[source,bash]
+----
+sidera plugin install lxd@VERSION ./sidera-lxd            # once, in the project
+sidera course apply -p nodes=nodes.yaml patroni-lxd/install.star
+sidera course apply -f fleet.star -p project=pg patroni-lxd/status.star
+----
+
+`patroni-lxd/nodes.yaml` is the file to start from: three machines. After the run the project has `fleet.star`, for the other courses, and `secrets/`, which Git ignores: the SSH key, the CAs, and the passwords, that of the superuser in `secrets/patroni-pg/postgres.password`. Keep a copy of `secrets`.
+
+Then it
 
 * shows each machine, and the role and the state of its member;
 * cuts the power of the leader, and waits until another member leads;
 * restarts a member, or starts one that is down, and waits until the cluster is whole.
 
-It installs nothing. To make the machines and the cluster, apply `lxd-nodes/setup.star` and `patroni/install.star`; to stop any machine, `lxd-nodes/power.star`; to delete everything, `lxd-nodes/teardown.star`.
+To stop any machine, there is `lxd-nodes/power.star`; to take a member out without cutting its power, `patroni/stop.star`.
 
 == What it needs
 
-LXD:: The plugin `lxd` of sidera, 0.6.0 or later, and the machines of `lxd-nodes`. A machine that it did not make is refused.
-A cluster:: Members that have the same names in the fleet and in LXD, with etcd on the members, as `patroni` installs it unless told otherwise.
+LXD:: The plugin `lxd` of sidera, 0.6.0 or later, with sidera 0.18.0 or later, and the machines of `lxd-nodes`. A machine that it did not make is refused.
+A cluster:: For the courses that look after one: members that have the same names in the fleet and in LXD, with etcd on the members, as `patroni` installs it unless told otherwise.
 
 == The courses' parameters
 
-`patroni-lxd/status.star` shows the cluster and changes nothing. `patroni-lxd/stop-leader.star` stops the leader. `patroni-lxd/restart.star` restarts one member. All take these parameters (`-p NAME=VALUE`):
+=== The life of the cluster
+
+[cols="2,5"]
+|===
+|Course |What it does
+
+|`setup.star` |Makes the machines, the SSH key and `fleet.star`, and stops there. `install.star` does this too.
+|`install.star` |Makes the machines, and the cluster on them.
+|`upgrade.star` |Moves PostgreSQL and Patroni to newer minor versions, one member at a time.
+|`uninstall.star` |Removes the software. The machines stay, and the data unless told otherwise.
+|`teardown.star` |Deletes the machines with the data, their LXD project and network. The pool and `secrets/` stay.
+|===
+
+[cols="3,2,2,5"]
+|===
+|Course |Parameter |Default |What it is
+
+|`setup.star`, `install.star`, `teardown.star` |`nodes` |`nodes.yaml` |The YAML file of the machines; the manual of `lxd-nodes` says what it may hold.
+|`install.star` |`group` |`db` |The group of the members in that file: 3 or 5 machines.
+|`install.star` |`clients` |`[]` |CIDRs that may connect to the databases, besides the members.
+|`install.star`, `upgrade.star`, `uninstall.star` |`scope` |`pg` |The name of the cluster.
+|`install.star`, `upgrade.star`, `uninstall.star` |`pg_major` |`17` |PostgreSQL's major version.
+|`upgrade.star`, `uninstall.star` |`hosts` |`group:db` |The members of the cluster, in the fleet.
+|`upgrade.star` |`pg_version` |(empty) |The version of PostgreSQL, such as `17.12`; empty: the newest.
+|`upgrade.star` |`patroni_version` |(empty) |The version of Patroni; empty: the newest.
+|`uninstall.star` |`data` |`false` |Delete the database, the certificates and the passwords on the machines too, for good.
+|`uninstall.star` |`confirm` |(empty) |With `data`: the name of the cluster.
+|`teardown.star` |`project` |(required) |The LXD project of the file, to confirm.
+|===
+
+=== Day-to-day work
+
+`patroni-lxd/status.star` shows the cluster and changes nothing. `patroni-lxd/stop-leader.star` stops the leader. `patroni-lxd/restart.star` restarts one member. The three take these parameters (`-p NAME=VALUE`):
 
 [cols="2,2,5"]
 |===
@@ -67,7 +112,29 @@ A stop is as if the power was cut: PostgreSQL does not shut down in order. Clien
 
 == A course
 
-A project needs one file, with a course for each task:
+To make the cluster, a project needs one file next to `nodes.yaml`:
+
+[source,python]
+----
+# install.star
+load("@op//local", "local")
+load("@git//github.com/dihedron/sidera-module-library:lxd-nodes/nodes.star@v0.12.0",
+     "setup")
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.12.0",
+     "cluster", "settings")
+
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
+)
+
+def main(ctx):
+    reader = lambda f: local.read(src = f).out.content
+    hosts = setup(ctx.fleet, reader, nodes = "nodes.yaml")
+    return cluster([h for h in hosts if "db" in h.groups], settings(scope = "shop"))
+----
+
+To look after it, another, with a course for each task:
 
 [source,python]
 ----
@@ -108,7 +175,7 @@ sidera course apply ops.star:restart -p node=pg1
 
 == Tests
 
-`sidera course test patroni-lxd` runs `patroni-lxd/ops_test.star` against a mocked LXD and a mocked cluster: the status, also without a majority; the stop of the leader, and its refusal; clusters of three and of five; a restart, also with others down; and machines that are not of `lxd-nodes`.
+`sidera course test patroni-lxd` runs `patroni-lxd/ops_test.star` and `patroni-lxd/lifecycle_test.star` against a mocked LXD and a mocked cluster: the status, also without a majority; the stop of the leader, and its refusal; clusters of three and of five; a restart, also with others down; machines that are not of `lxd-nodes`; and the confirmations that `teardown.star` and `uninstall.star` want.
 
 == On the lab
 
@@ -119,6 +186,8 @@ Applied on 2026-12-27 to a cluster of three Ubuntu 24.04 machines, with etcd on 
 * with two of three members stopped, the status said which machines ran and that the cluster did not answer. The restart of the last one was refused, and the two others brought the cluster back.
 
 The course of the section above was one of those applied.
+
+On the same day `install.star` made another cluster of three from `nodes.yaml` alone, in 4 min 34 s, machines included. A second run changed nothing. `uninstall.star` removed the software, `install.star` made the same cluster again on the data in 53 s, and `teardown.star` deleted everything.
 
 == Limits
 

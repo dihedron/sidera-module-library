@@ -700,7 +700,7 @@ def _address(lx, name, instance):
                     return a["address"]
     fail("%s: DHCP gave no IPv4 address" % name)
 
-def setup(there, nodes, key = "", secrets = "secrets", fleet_file = "fleet.star", restart = False, parallel = 2):
+def setup(there, reader, nodes, key = "", secrets = "secrets", fleet_file = "fleet.star", restart = False, parallel = 2):
     """Prepares a project: the SSH key, the machines and the fleet file.
 
     It makes everything that is missing, and a second run changes nothing. So a
@@ -714,6 +714,9 @@ def setup(there, nodes, key = "", secrets = "secrets", fleet_file = "fleet.star"
     Args:
       there (fleet): ctx.fleet. A machine that is in it already is that host, as two
         hosts of a run cannot have one name.
+      reader (function): gives the text of a file of the project, by its name. The
+        course makes it, as in the example: local.read in this module would read the
+        files of the module, when it comes from Git.
       nodes (string): the YAML file that describes the machines, in the project.
       key (string): a file of public keys, for the nodes with no keys of their own;
         empty: a pair is made.
@@ -734,23 +737,24 @@ def setup(there, nodes, key = "", secrets = "secrets", fleet_file = "fleet.star"
       run again.
 
     Example:
-      hosts = setup(ctx.fleet, nodes = "nodes.yaml")
+      reader = lambda f: local.read(src = f).out.content
+      hosts = setup(ctx.fleet, reader, nodes = "nodes.yaml")
       parallel(hosts.as_user("root"), lambda h: pkg.package(h, name = "nginx"))
     """
-    spec = read(local.read(src = nodes).out.content)
+    spec = read(reader(nodes))
     if fleet_file:
         # Looked at first: finding out after the machines are made would be late.
-        old = attempt(local.read, src = fleet_file)
-        if old.ok and not old.value.out.content.startswith(HEADER):
+        old = attempt(reader, fleet_file)
+        if old.ok and not old.value.startswith(HEADER):
             fail("fleet: %s is there, and this module did not write it" % fleet_file)
     own = None
     if key:
-        public = local.read(src = key).out.content
+        public = reader(key)
     elif all([n["keys"] for n in spec.nodes]):
         public = ""
     else:
-        if not attempt(local.read, src = secrets + "/.gitignore").ok:
-            local.write(dest = secrets + "/.gitignore", content = "*\n")
+        # one that is there and differs is somebody's, and stays
+        attempt(local.write, dest = secrets + "/.gitignore", content = "*\n")
         own = secret("file:%s/ssh" % secrets)
         public = local.ssh_key(dest = secrets + "/ssh", comment = spec.project).out.public_key
         if not is_known(public):
@@ -772,7 +776,7 @@ def setup(there, nodes, key = "", secrets = "secrets", fleet_file = "fleet.star"
             fail("%s: the fleet has it at %s, and it is at %s: run again, with the fleet file as it is now" % (h.name, h.address, m["address"]))
     return hostset([known.get(m["name"]) or host(**m) for m in made])
 
-def unset(spec, fleet_file = "fleet.star"):
+def unset(spec, reader, fleet_file = "fleet.star"):
     """Empties the fleet file that setup() wrote for a project that is no more.
 
     The hosts in it are deleted, and a later run must not look for them. The SSH key
@@ -780,6 +784,7 @@ def unset(spec, fleet_file = "fleet.star"):
 
     Args:
       spec (struct): what read() returned.
+      reader (function): as for setup().
       fleet_file (string): the fleet file.
 
     Returns:
@@ -788,10 +793,10 @@ def unset(spec, fleet_file = "fleet.star"):
 
     Example:
       teardown(connect(spec), spec)
-      unset(spec)
+      unset(spec, lambda f: local.read(src = f).out.content)
     """
-    old = attempt(local.read, src = fleet_file)
-    if not old.ok or not old.value.out.content.startswith(HEADER + _about(spec.project)):
+    old = attempt(reader, fleet_file)
+    if not old.ok or not old.value.startswith(HEADER + _about(spec.project)):
         return False
     local.write(dest = fleet_file, content = HEADER, mode = "0600", overwrite = True)
     return True

@@ -3,6 +3,7 @@
 sidera course test lxd-nodes
 """
 
+load("@op//local", "local")
 load("//lxd-nodes/setup.star", "main")
 load("//lxd-nodes/teardown.star", take_down = "main")
 load("//lxd-nodes/nodes.star", "HEADER", "OWNER", "SEED", "check", "connect", "teardown", "fleet", "machines", "nodes", "power", "read", "remove", "setup", "states", "unset")
@@ -297,6 +298,10 @@ def files(texts, public = KEY):
     mock.op("local.write")
     mock.op("local.ssh_key", returns = {"path": "secrets/ssh", "public_key": public})
 
+def reader(f):
+    """What a course gives setup() to read the files of its project."""
+    return local.read(src = f).out.content
+
 def written():
     return {c.args["dest"]: c.args["content"] for c in mock.calls("local.write")}
 
@@ -330,16 +335,24 @@ def test_setup_with_other_keys(ctx):
     data = yaml.decode(TEXT)
     data = dict(data, nodes = [dict(data["nodes"][0], keys = [KEY]), data["nodes"][1]])
     lxd_mock()
-    files({FILE: yaml.encode(data), "secrets/.gitignore": "ssh\n"})
+    files({FILE: yaml.encode(data)})
     main(params_of(ctx, fleet = "fleet.star"))
-    # written() has the last call: the pair is of one node only, and somebody's .gitignore is kept
-    assert.eq((written()["fleet.star"].count("ssh_key = "), "secrets/.gitignore" in written()), (1, False))
+    # written() has the last call: the pair is of one node only
+    assert.eq(written()["fleet.star"].count("ssh_key = "), 1)
+
+def test_setup_reads_with_the_reader(ctx):
+    # local.read in the module itself would read the files of the module, from Git
+    lxd_mock()
+    files({})
+    texts = {FILE: TEXT, "me.pub": KEY}
+    setup(ctx.fleet, lambda f: texts[f], nodes = FILE, key = "me.pub", fleet_file = "")
+    assert.eq(mock.calls("local.read"), [])
 
 def test_setup_and_a_fleet_that_is_there(ctx):
     lxd_mock()
     files({FILE: TEXT})
     there = lambda address: struct(all = lambda: [struct(name = "web-01", address = address)])
-    assert.fails(lambda: setup(there("10.20.0.99"), nodes = FILE), "web-01: the fleet has it at 10.20.0.99, and it is at 10.20.0.11: run again")
+    assert.fails(lambda: setup(there("10.20.0.99"), reader, nodes = FILE), "web-01: the fleet has it at 10.20.0.99, and it is at 10.20.0.11: run again")
     # the fleet file is right by then
     assert.contains(written()["fleet.star"], "10.20.0.11")
 

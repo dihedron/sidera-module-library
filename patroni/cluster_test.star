@@ -49,7 +49,7 @@ def query(fingerprint, patronictl, unsafe, paused):
             yum = PGDG_YUM_KEYS["arm64" if c.host in MIXED and MIXED[c.host]["returns"]["os"]["arch"] == "aarch64" else "amd64"][1]
             return {"returns": {"stdout": (fingerprint or (yum if "RPM-GPG" in c.args["args"][0] else PGDG_FINGERPRINT)) + "\n"}}
         if s == "etcd/scripts/installed.sh":
-            return {"returns": {"stdout": ""}}
+            return {"returns": {"stdout": "3.6.5" if [p for p in mock.calls("pkg.package") if p.args["name"] == "tar"] else ""}}
         if "os-release" in s:
             return {"returns": {"stdout": "noble\n"}}
         if "patronictl" in s:
@@ -59,7 +59,12 @@ def query(fingerprint, patronictl, unsafe, paused):
 
 def installed(fingerprint = "", patronictl = READY, systems = {}, made = False, unsafe = "", plain = False, paused = False, removed = False):
     mock.op("facts.gather", answer = lambda c: systems.get(c.host, UBUNTU))
-    mock.op("file.stat", answer = lambda c: {"returns": {"exists": plain if c.args["path"].endswith("/patroni-etcd.service") else made and not (removed and c.args["path"].endswith("/patroni.service"))}})
+    def there(path):
+        if path.endswith(".yml"):
+            return [c for c in mock.calls("file.content") if c.args["path"] == path] != []
+        return plain if path.endswith("/patroni-etcd.service") else made and not (removed and path.endswith("/patroni.service"))
+
+    mock.op("file.stat", answer = lambda c: {"returns": {"exists": there(c.args["path"])}})
     mock.op("http.get", answer = lambda c: {"returns": {"body": SUMS if c.args["url"].endswith("SHA256SUMS") else "KEY of " + c.args["url"]}})
     mock.op("cmd.query", answer = query(fingerprint, patronictl, unsafe, paused))
     for op in ["cmd.ensure", "cmd.sh", "file.absent", "file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.reload", "service.restart", "service.service", "user.group", "user.user"]:
@@ -186,7 +191,7 @@ def test_refuses_what_is_not_a_cluster(ctx):
     installed()
     assert.fails(lambda: cluster(nodes(2), config(nodes(2))), "a cluster has 3 or 5")
     hosts = nodes()
-    s = settings(ca = "", certs = {}, keys = {}, postgres_password = secret("env:PG"), replicator_password = secret("env:R"))
+    s = settings(ca = "CA", certs = {}, keys = {}, postgres_password = secret("env:PG"), replicator_password = secret("env:R"))
     assert.fails(lambda: cluster(hosts, s), "no certificate or key for db1")
 
 def test_yum_key_pinned(ctx):
@@ -232,6 +237,63 @@ def test_moves_only_a_whole_cluster(ctx):
     assert.fails(lambda: cluster(hosts, config(hosts)), "not ready: db1 Leader running")
     # nor its etcd, its services or its configuration are touched
     assert.eq(mock.calls("service.service") + mock.calls("cmd.sh") + [c for c in mock.calls("file.content") if "pgdg" not in c.args["path"]], [])
+
+def own(simulated = False, other = ""):
+    """What makes the certificates and the passwords: nothing in a simulation. The
+    hosts have another CA in the file other."""
+    old = query("", READY, "", False)
+
+    def answer(c):
+        src = c.args["src"]
+        if src == "certs/scripts/other.sh":
+            return {"returns": {"stdout": "other" if c.args["args"][0] == other else ""}}
+        if src == "certs/scripts/public.sh":
+            return {"returns": {"stdout": "" if simulated else "PUBLIC %s %s" % (c.host, c.args["args"][0])}}
+        if (c.args["script"] or "").startswith("command -v openssl"):
+            return {"returns": {"exit_code": 0}}
+        return old(c)
+
+    mock.op("cmd.query", answer = answer)
+    mock.op("local.write")
+    mock.op("local.ca", answer = lambda c: {"returns": {"certificate": "CA " + c.args["dest"]}})
+    mock.op("local.certificate", answer = lambda c: {"returns": {"certificate": "FOR " + c.args["public_key"]}})
+    mock.op("local.password", changed = simulated)
+
+def test_own_certificates_and_passwords(ctx):
+    installed()
+    own()
+    assert.eq(cluster(nodes(), settings(scope = "shop")), "db1")
+    files = {c.args["path"]: c.args for c in mock.calls("file.content") if c.host == "db2"}
+    assert.eq({p.split("/")[-1]: files["/etc/patroni/tls/" + p]["data"] for p in ["ca.crt", "etcd-ca.crt", "server.crt", "etcd.crt"]}, {
+        "ca.crt": "CA secrets/patroni-shop/ca",
+        "etcd-ca.crt": "CA secrets/etcd-shop/ca",
+        "server.crt": "FOR PUBLIC db2 /etc/patroni/tls/server.key",
+        "etcd.crt": "FOR PUBLIC db2 /etc/patroni/tls/etcd.key",
+    })
+    assert.eq(files["/etc/etcd/tls/ca.crt"]["data"], "CA secrets/etcd-shop/ca")
+    # no private key is sent, and the two certificates that etcd's CA signs are two files
+    assert.eq([p for p in files if p.endswith(".key")], [])
+    assert.eq(sorted([c.args["dest"] for c in mock.calls("local.certificate") if c.args["name"] == "db2"]), ["secrets/etcd-shop/db2-client.crt", "secrets/etcd-shop/db2.crt", "secrets/patroni-shop/db2.crt"])
+    assert.eq(sorted({c.args["dest"]: True for c in mock.calls("local.password")}), ["secrets/patroni-shop/postgres.password", "secrets/patroni-shop/replicator.password"])
+
+def test_another_ca(ctx):
+    for path in ["/etc/patroni/tls/ca.crt", "/etc/patroni/tls/etcd-ca.crt"]:
+        installed()
+        own(other = path)
+        assert.fails(lambda: cluster(nodes(), settings()), "another CA made the cluster")
+    assert.eq(mock.calls("file.content") + mock.calls("pkg.package"), [])
+
+def test_simulation_of_a_new_cluster(ctx):
+    # it neither reads passwords that are not made, nor waits for a cluster
+    installed()
+    own(simulated = True)
+    assert.eq(cluster(nodes(), settings()), "simulated")
+    assert.eq([c for c in mock.calls("file.content") if c.args["path"].endswith(".yml")], [])
+
+def test_certificates_that_miss_their_ca(ctx):
+    assert.fails(lambda: settings(keys = {"db1": secret("env:K")}), "without the CA")
+    assert.fails(lambda: settings(etcd_certs = {"db1": "CERT"}), "without the CA")
+    assert.fails(lambda: settings(etcd_endpoints = ["10.0.0.9:2379"]), "needs etcd_ca")
 
 def test_etcd_elsewhere(ctx):
     installed()

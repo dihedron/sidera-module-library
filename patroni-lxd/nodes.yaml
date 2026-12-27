@@ -1,0 +1,17 @@
+# Three machines for a Patroni cluster: copy this file into your project, and
+# change it. What it may hold is in the manual of lxd-nodes.
+project: pg
+pool: { name: default }
+network: { name: pgbr0, subnet: 10.30.0.0/24 }
+
+defaults:
+  image: ubuntu:24.04
+  cpus: 2
+  memory: 2GiB
+  disk: 20GiB
+  groups: [db]
+
+nodes:
+  - { name: pg1, address: 10.30.0.11 }
+  - { name: pg2, address: 10.30.0.12 }
+  - { name: pg3, address: 10.30.0.13 }

@@ -176,8 +176,8 @@ A disk that holds anything is never formatted, and a disk is not mounted over a 
 
 `lxd-nodes/nodes.star` holds the module; `setup.star`, `down.star`, `power.star` and `teardown.star` are the courses that apply it as it is.
 
-`setup(there, nodes, ...)`:: What `setup.star` does, for a course that goes on with the hosts in the same run: `there` is `ctx.fleet`, and `nodes` the YAML file. It takes `key`, `secrets`, `fleet_file`, `restart` and `parallel`, and returns the set of the hosts. Those that the fleet file has already are the hosts of the fleet.
-`unset(spec, fleet_file)`:: Empties the fleet file that `setup()` wrote for this project.
+`setup(there, reader, nodes, ...)`:: What `setup.star` does, for a course that goes on with the hosts in the same run: `there` is `ctx.fleet`, and `nodes` the YAML file. `reader` is a function of the course that gives the text of a file of the project, by its name: a module from Git reads the files of its own repository only. It takes `key`, `secrets`, `fleet_file`, `restart` and `parallel`, and returns the set of the hosts. Those that the fleet file has already are the hosts of the fleet.
+`unset(spec, reader, fleet_file)`:: Empties the fleet file that `setup()` wrote for this project.
 `read(text)`:: Checks the YAML text of a file of machines, and returns what the other functions take.
 `check(data)`:: The same for data that a course has made itself.
 `connect(spec, ...)`:: The LXD of the file and its project. More arguments reach a remote LXD, as those of `lxd.connect`: `url`, `client_cert`, `client_key` and `server_cert`.
@@ -194,6 +194,7 @@ A disk that holds anything is never formatted, and a disk is not mounted over a 
 
 [source,python]
 ----
+load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@git//github.com/dihedron/sidera-module-library:lxd-nodes/nodes.star@v0.12.0",
      "setup")
@@ -205,7 +206,8 @@ REQUIRES = requires(
 TOOLS = tools(provides = provides(packages = ["nginx"]))
 
 def main(ctx):
-    hosts = setup(ctx.fleet, nodes = "nodes.yaml")
+    reader = lambda f: local.read(src = f).out.content
+    hosts = setup(ctx.fleet, reader, nodes = "nodes.yaml")
     web = hosts.filter(lambda h: "web" in h.groups).as_user("root")
     parallel(web, lambda h: pkg.package(h, name = "nginx"))
 ----
