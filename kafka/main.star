@@ -1,10 +1,11 @@
-"""A Kafka cluster on the fleet's hosts (kafka/cluster.star).
+r"""Makes a Kafka cluster on the hosts of the fleet.
 
-    sidera course apply -f fleet.star -p hosts=group:kafka -p tls=pki \\
-        -p cluster_id=ID -p version=4.4.0 -p sha256=HASH kafka/main.star
+  sidera course apply -f fleet.star -p hosts=group:kafka -p tls=pki \
+      -p cluster_id=ID -p version=4.4.0 -p sha256=HASH kafka/main.star
 
 tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
-each host.
+each host. A second run changes nothing; a run with another version or with new
+certificates restarts one member after another. cluster.star does the work.
 """
 
 load("@op//local", "local")
@@ -23,9 +24,18 @@ PARAMS = params(
 )
 
 def main(ctx):
+    """Makes the cluster, or brings it to the parameters.
+
+    Returns:
+      string: the name of the active controller, once the cluster is whole.
+
+    Fails:
+      As cluster() of cluster.star.
+    """
     p = ctx.params
     hosts = [h for h in ctx.fleet.select(p.hosts)]
     read = lambda f: local.read(src = p.tls + "/" + f).out.content
+    # The key goes as a reference: only the operation that writes it reads the file.
     return cluster(hosts, settings(
         ca = read("ca.crt"),
         certs = {h.name: read(h.name + ".crt") for h in hosts},

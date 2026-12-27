@@ -20,7 +20,7 @@ def _machines(lx, hosts):
     """Reads from LXD how the machine of each member is.
 
     Args:
-      lx (endpoint): the LXD project, from connect() of lxd-nodes.
+      lx (struct): the LXD project, from connect() of lxd-nodes.
       hosts (list[host]): the members of the cluster.
 
     Returns:
@@ -53,7 +53,7 @@ def status(lx, hosts, s):
     majority runs, it warns, and still gives the state of the machines.
 
     Args:
-      lx (endpoint): the LXD project, from connect() of lxd-nodes.
+      lx (struct): the LXD project, from connect() of lxd-nodes.
       hosts (list[host]): all the members of the cluster.
       s (struct): the settings of the cluster; only scope, its name, counts.
 
@@ -89,7 +89,7 @@ def stop_leader(lx, hosts, s):
     machine stays stopped: restart() starts it again.
 
     Args:
-      lx (endpoint): the LXD project, from connect() of lxd-nodes.
+      lx (struct): the LXD project, from connect() of lxd-nodes.
       hosts (list[host]): all the members of the cluster, the stopped ones too.
       s (struct): the settings of the cluster; only scope, its name, counts.
 
@@ -127,7 +127,7 @@ def restart(lx, hosts, s, name):
     the last call waits for the whole cluster.
 
     Args:
-      lx (endpoint): the LXD project, from connect() of lxd-nodes.
+      lx (struct): the LXD project, from connect() of lxd-nodes.
       hosts (list[host]): all the members of the cluster, the stopped ones too.
       s (struct): the settings of the cluster; only scope, its name, counts.
       name (string): the member to restart, one of hosts.

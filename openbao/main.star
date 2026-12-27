@@ -1,23 +1,25 @@
-"""An OpenBao cluster on the fleet's hosts (openbao/cluster.star), from a
-checkout of this library. Two steps, as the key shares go through people:
+r"""Makes an OpenBao cluster on the hosts of the fleet, in two steps.
 
-1. Install, start and initialize; the encrypted result is written to the
+There are two, as the key shares go through people.
+
+1. Install, start and initialize. The encrypted result is written into the
    project, at init (default openbao-init.json):
 
-   sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
-       -p pgp_keys=pgp openbao/main.star
+     sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
+         -p pgp_keys=pgp openbao/main.star
 
-   pgp is a directory of the project with root.b64, the key that the root
-   token is encrypted for, and share-1.b64 ... share-N.b64, one for each
-   holder of a key share (gpg --export KEYID | base64 -w0).
+   pgp is a directory of the project with root.b64, the key that the root token
+   is encrypted for, and share-1.b64 ... share-N.b64, one for each holder of a
+   key share (gpg --export KEYID | base64 -w0).
 
-2. Each holder decrypts their share; then unseal and wait for the cluster:
+2. Each holder decrypts their share. Then unseal, and wait for the cluster:
 
-   sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
-       -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/main.star:open
+     sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
+         -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/main.star:open
 
-tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
-each member. A member's certificate names its address and 127.0.0.1.
+tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for each
+member, whose certificate names its address and 127.0.0.1. cluster.star does the
+work.
 """
 
 load("@op//local", "local")
@@ -37,6 +39,20 @@ PARAMS = params(
 )
 
 def members(ctx):
+    """Reads the hosts and the settings from the parameters, for both steps.
+
+    Args:
+      ctx (ctx): the context of the run.
+
+    Returns:
+      tuple: the list of the members, and what settings() of cluster.star returned.
+
+    Fails:
+      When a file is missing in tls.
+
+    Example:
+      hosts, s = members(ctx)
+    """
     p = ctx.params
     hosts = [h for h in ctx.fleet.select(p.hosts)]
     read = lambda f: local.read(src = p.tls + "/" + f).out.content
@@ -48,6 +64,18 @@ def members(ctx):
     )
 
 def main(ctx):
+    """Installs and starts the members, and initializes the cluster if it has PGP keys.
+
+    The members are sealed then: open() is the next step.
+
+    Returns:
+      optional[string]: the file of the project with the encrypted result; None without
+        pgp_keys.
+
+    Fails:
+      As cluster() and init() of cluster.star; or when the file is there with another
+      content, which is not replaced.
+    """
     p = ctx.params
     hosts, s = members(ctx)
     cluster(hosts, s)
@@ -55,10 +83,25 @@ def main(ctx):
         return None
     read = lambda f: local.read(src = p.pgp_keys + "/" + f).out.content.strip()
     result = init(hosts[0], [read("share-%d.b64" % i) for i in range(1, p.shares + 1)], read("root.b64"), threshold = p.threshold)
+    # Without overwrite: the result of another cluster must not be lost.
     local.write(dest = p.init, content = result, mode = "0600")
     return p.init
 
 def open(ctx):
+    """Unseals the members, and waits for the cluster.
+
+    Args:
+      ctx (ctx): the context of the run.
+
+    Returns:
+      string: the name of the active member.
+
+    Fails:
+      When unseal_keys is empty, or the shares are too few.
+
+    Example:
+      active = open(ctx)
+    """
     p = ctx.params
     hosts, _ = members(ctx)
     if not p.unseal_keys:

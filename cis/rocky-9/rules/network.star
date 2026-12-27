@@ -1,4 +1,7 @@
-"""Sections 3 and 4, network: protocols, kernel parameters, firewall."""
+"""Sections 3 and 4, network: protocols, kernel parameters and the firewall.
+
+network() runs them all; harden() of main.star calls it.
+"""
 
 load("@op//cmd", "cmd")
 load("@op//file", "file")
@@ -12,6 +15,7 @@ TOOLS = tools(
     provides = provides(packages = ["nftables", "firewalld"], tools = ["firewall-offline-cmd"]),
 )
 
+# Kernel parameters: those of 1.5 and 3.3 that are not of an interface.
 SYSCTL = {
     # 1.5
     "kernel.randomize_va_space": 2,
@@ -23,7 +27,7 @@ SYSCTL = {
     "net.ipv4.tcp_syncookies": 1,
 }
 
-# 3.3, for all interfaces and for new ones
+# 3.3, for all interfaces and for new ones.
 SYSCTL_IPV4 = {
     "accept_redirects": 0,
     "accept_source_route": 0,
@@ -32,9 +36,10 @@ SYSCTL_IPV4 = {
     "secure_redirects": 0,
     "send_redirects": 0,
 }
+# The same, for IPv6.
 SYSCTL_IPV6 = {"accept_ra": 0, "accept_redirects": 0, "accept_source_route": 0}
 
-# 4: everything else is dropped. lo is trusted, but not what claims to be lo.
+# 4: everything else is dropped.
 ZONE = """<?xml version="1.0" encoding="utf-8"?>
 <!-- CIS Rocky Linux 9: firewall. Managed by sidera. -->
 <zone>
@@ -47,6 +52,7 @@ ZONE = """<?xml version="1.0" encoding="utf-8"?>
 </zone>
 """
 
+# What lo may do: it is trusted, but not what claims to be lo.
 TRUSTED = """<?xml version="1.0" encoding="utf-8"?>
 <!-- CIS Rocky Linux 9: firewall. Managed by sidera. -->
 <zone target="ACCEPT">
@@ -67,6 +73,18 @@ TRUSTED = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 def sysctl(h, p):
+    """Sets the kernel parameters, now and for every start (1.5 and 3.3).
+
+    It turns off those lines of other files that say otherwise. Without p.containers the
+    host forwards no packets.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: containers.
+
+    Example:
+      sysctl(h, p)
+    """
     values = dict(SYSCTL)
     for scope in ["all", "default"]:
         for k, v in SYSCTL_IPV4.items():
@@ -94,7 +112,21 @@ def sysctl(h, p):
     )
 
 def firewall(h, p):
-    """4: firewalld, on top of nftables, and not the service of nftables too."""
+    """Closes every port but those asked for, with firewalld (4).
+
+    The service of nftables goes off, as firewalld uses nftables itself. The port of this
+    connection is always open.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: tcp_ports.
+
+    Fails:
+      When firewalld refuses the zones. It is not started or reloaded then.
+
+    Example:
+      firewall(h, p)
+    """
     pkg.package(h, names = ["nftables", "firewalld"])
 
     # the port of this connection is always open, and before firewalld starts
@@ -109,6 +141,18 @@ def firewall(h, p):
         service.reload(h, name = "firewalld")
 
 def network(h, p):
+    """Applies both sections; level 2 also blocks protocols that few hosts use.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: level, containers and tcp_ports.
+
+    Fails:
+      As firewall().
+
+    Example:
+      network(h.as_user("root"), ctx.params)
+    """
     if p.level > 1:
         block_modules(h, "protocols", ["dccp", "tipc", "rds", "sctp"])
     sysctl(h, p)

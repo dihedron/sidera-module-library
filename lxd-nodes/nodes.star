@@ -1,7 +1,13 @@
-"""Virtual machines on LXD from a YAML file: read() checks its text, connect()
-opens the project it names, and nodes() makes the machines, or completes them,
-and returns their hosts. states() and power() look after them, remove() deletes
-machines by name, and teardown() everything that a file made but its pool.
+"""Makes virtual machines on LXD from a YAML file, and looks after them.
+
+read() checks the text of the file, connect() opens the LXD project it names,
+and nodes() makes the machines, or completes them, and returns their hosts.
+states() and power() look after the machines, remove() deletes some by name, and
+teardown() deletes everything that a file made but its pool.
+
+All of it goes through LXD: the module opens no SSH connection, and what it does
+inside a machine goes through LXD's agent. Whatever it makes carries a mark, and
+it never changes or deletes what has none.
 """
 
 load("@op//lxd", "lxd")
@@ -10,14 +16,20 @@ load("@std//net.star", "contains", "is_ipv4", "prefix", net_host = "host")
 
 REQUIRES = requires(sidera = "[0.14.0,)", plugins = {"lxd": "[0.6.0,)"})
 
-# the mark of everything the module makes: nothing else is changed or deleted
+# The mark of everything the module makes, a key of LXD's configuration: nothing
+# else is changed or deleted.
 OWNER = "user.sidera-lxd-nodes"
 
-# what the machine was made from, to tell what cannot change in place
+# The key of LXD's configuration that keeps what a machine was made from, to tell
+# later what cannot change in place.
 SEED = "user.sidera-lxd-nodes-seed"
 
+# The first line of a fleet file that the module writes. A file without it belongs
+# to somebody else, and main.star does not replace it.
 HEADER = "# Written by the module lxd-nodes of sidera-module-library: do not edit.\n"
 
+# The fields of a node in the file, with their defaults. None marks one that has
+# none: name and image must be given, and an address and a time zone may be.
 NODE = {
     "name": None,
     "image": None,
@@ -39,6 +51,7 @@ NODE = {
     "secureboot": False,
 }
 
+# The types of the fields of a node that are not text.
 TYPES = {
     "cpus": "int",
     "disks": "list",
@@ -52,6 +65,8 @@ TYPES = {
     "secureboot": "bool",
 }
 
+# What each text of the file must look like, and the words that say so in an
+# error. The names go into LXD's API and into scripts, so nothing else passes.
 PATTERNS = {
     "name": (r"[A-Za-z]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$", "letters, digits and -, at most 63, as a host name"),
     "image": (r"[A-Za-z0-9][A-Za-z0-9._/:-]*$", "an image, such as ubuntu:24.04"),
@@ -72,12 +87,27 @@ PATTERNS = {
 }
 
 def _text(where, field, value, pattern = None):
+    """Fails unless a value is a text of the right form.
+
+    Args:
+      where (string): what the error begins with, such as the name of the node.
+      field (string): the field, a key of PATTERNS.
+      value (any): the value given.
+      pattern (optional[string]): the key of PATTERNS, if it is not field.
+    """
     want, meaning = PATTERNS[pattern or field]
     if type(value) != "string" or not re.match(want, value):
         # not the value: it may be a private key
         fail("%s: %s%s: want %s" % (where, field, "" if field in ("key", "keys") else " %r" % (value,), meaning))
 
 def _fields(where, given, known):
+    """Fails unless given is a dict with known keys only.
+
+    Args:
+      where (string): what the error begins with.
+      given (any): the value given.
+      known (list[string]): the keys it may have.
+    """
     if type(given) != "dict":
         fail("%s: want fields, not %r" % (where, given))
     for f in given:
@@ -85,17 +115,54 @@ def _fields(where, given, known):
             fail("%s: unknown field %r: want %s" % (where, f, ", ".join(known)))
 
 def _mib(size):
+    """Gives a size, such as "2GiB", in MiB, so that two sizes compare."""
     return int(size[:-3]) * {"MiB": 1, "GiB": 1024, "TiB": 1024 * 1024}[size[-3:]]
 
 def read(text):
-    """Reads the YAML text of a file of machines and checks it whole.
+    """Checks the YAML text of a file of machines, and completes it.
 
-    It takes the text, as a module from Git cannot read the files of a project.
+    The whole text is checked before anything is made. It takes the text and not the
+    name of the file, as a module from Git cannot read the files of a project.
+
+    Args:
+      text (string): the YAML, as local.read gives it.
+
+    Returns:
+      struct: what the other functions take as spec: project, pool, network, and
+        nodes, a list of dicts with every field of NODE.
+
+    Fails:
+      When the text is not YAML, or as check() does.
+
+    Example:
+      spec = read(local.read(src = "nodes.yaml").out.content)
     """
     return check(yaml.decode(text))
 
 def check(data):
-    """Checks what a file of machines holds and fills in the defaults."""
+    """Checks what a file of machines holds, and fills in the defaults.
+
+    Use it instead of read() for data that a course has made itself. The fields are
+    those of the file, which the manual lists.
+
+    Args:
+      data (dict): project, pool, network, defaults and nodes. Only nodes must be
+        there.
+
+    Returns:
+      struct: what the other functions take as spec, as read() returns.
+
+    Fails:
+      With a message that names the node, for an unknown field, a value of the wrong
+      form, a name or an address used twice, or an address outside of its network.
+
+    Example:
+      spec = check({
+          "project": "shop",
+          "defaults": {"image": "ubuntu:24.04"},
+          "nodes": [{"name": "web-01"}, {"name": "web-02"}],
+      })
+    """
     _fields("the file", data, ["project", "pool", "network", "defaults", "nodes"])
     project = data.get("project", "default")
     _text("the file", "project", project, "object")
@@ -128,6 +195,8 @@ def check(data):
         where = "node %d" % (i + 1)
         _fields(where, given, list(NODE))
         _text(where, "name", given.get("name"))
+        # A node wins over the defaults of the file, and those over the module's. Only
+        # vars are mixed; a list of a node takes the place of the other.
         n = merge(NODE, defaults, given)
         if type(n["vars"]) == "dict" and type(defaults.get("vars", {})) == "dict":
             n["vars"] = merge(defaults.get("vars", {}), n["vars"])
@@ -138,6 +207,18 @@ def check(data):
     return struct(project = project, pool = pool, network = network, nodes = out)
 
 def _node(n, subnet, addresses, network):
+    """Checks a node that has all its fields, and completes its disks.
+
+    Args:
+      n (dict): the node, with the defaults in it.
+      subnet (optional[string]): the subnet of the network, if the file has it.
+      addresses (dict): the addresses taken so far, by network and address, with the
+        name of the node. This adds those of n.
+      network (string): the name of the network of the file.
+
+    Returns:
+      dict: n, with a file system for each disk that is mounted.
+    """
     name = n["name"]
     for f in ["image", "memory", "disk", "user", "become"]:
         _text(name, f, n[f])
@@ -159,6 +240,8 @@ def _node(n, subnet, addresses, network):
     for p in n["packages"]:
         _text(name, "packages", p, "package")
 
+    # Two machines at one address would answer in turn, and look like a fault of the
+    # network.
     def take(net, address):
         if type(address) != "string" or not is_ipv4(address):
             fail("%s: address %r: want an IPv4 address" % (name, address))
@@ -171,6 +254,7 @@ def _node(n, subnet, addresses, network):
         if subnet:
             _inside(name, n["address"], subnet)
 
+    # Copies: the disks may come from the defaults, which the nodes share.
     n["disks"] = [dict(d) if type(d) == "dict" else d for d in n["disks"]]
     seen = {}
     for d in n["disks"]:
@@ -191,6 +275,7 @@ def _node(n, subnet, addresses, network):
                 fail("%s: %s is there twice" % (where, key))
             seen[key] = True
 
+    # The network of the file is eth0 already.
     seen = {network: True}
     for w in n["networks"]:
         where = "%s: networks" % name
@@ -203,13 +288,38 @@ def _node(n, subnet, addresses, network):
     return n
 
 def _inside(name, address, net):
+    """Fails unless a machine can have an address of a network.
+
+    Args:
+      name (string): the node, for the error.
+      address (string): the address.
+      net (string): the network, or an address in it with its prefix.
+    """
     if not contains(net, address):
         fail("%s: address %s is not in %s" % (name, address, net))
     if address in (net_host(net, 0), net_host(net, 1), net_host(net, -1)):
         fail("%s: address %s is the network's own, LXD's or the broadcast address of %s" % (name, address, net))
 
 def connect(spec, **lxd_args):
-    """The LXD of the file's project; lxd_args reach a remote LXD, as in lxd.connect."""
+    """Opens the LXD of a file, and its project.
+
+    Nothing is made. The project may be missing: nodes() makes it.
+
+    Args:
+      spec (struct): what read() returned; only its project counts here.
+      **lxd_args (any): how to reach an LXD that is not on this machine, as for
+        lxd.connect: url, client_cert, client_key and server_cert.
+
+    Returns:
+      struct: what the other functions take as lx: project, server for what is
+        outside of the project, and machines for what is in it.
+
+    Fails:
+      When LXD does not answer.
+
+    Example:
+      lx = connect(spec)
+    """
     return struct(
         project = spec.project,
         server = lxd.connect(owner = OWNER, **lxd_args),
@@ -217,28 +327,76 @@ def connect(spec, **lxd_args):
     )
 
 def _query(lx, path):
+    """Reads an object of LXD's API; None if it is not there."""
+    # Reads only, so it runs in a simulation too.
     r = lxd.query(lx, path = path).out
     return json.decode(r.json) if r.exists else None
 
 def _instances(lx):
-    """The instances of the project, by name; None without the project."""
+    """Gives the instances of the project by name; None without the project."""
     if _query(lx.server, "/1.0/projects/" + lx.project) == None:
         return None
     return {i["name"]: i for i in _query(lx.machines, "/1.0/instances?recursion=1") or []}
 
 def nodes(lx, spec, **options):
-    """Makes the machines of the file (machines(), which takes the same options)
-    and returns the set of their hosts, in the order of the file.
+    """Makes the machines of a file, or completes them, and returns their hosts.
+
+    It does what machines() does, for a course that goes on to work on the machines
+    in the same run.
+
+    Args:
+      lx (struct): what connect() returned.
+      spec (struct): what read() returned.
+      **options (any): key, restart and parallel, as for machines().
+
+    Returns:
+      hostset: the hosts, in the order of the file, with the groups and the
+        variables that it gives them. They accept SSH already.
+
+    Fails:
+      As machines().
+
+    Example:
+      hosts = nodes(connect(spec), spec, key = key)
+      web = hosts.filter(lambda h: "web" in h.groups)
     """
     return hostset([host(**m) for m in machines(lx, spec, **options)])
 
 def machines(lx, spec, key = "", restart = False, parallel = 2):
-    """Makes the machines of the file that are not there, completes the others,
-    and returns for each what host() takes, in the order of the file.
+    """Makes the machines of a file, or completes those that are there.
 
-    key is the text of public keys, one per line, for the nodes with no keys of
-    their own. restart lets it restart the machines whose changes need it.
-    parallel is how many machines are made at a time.
+    First it looks at everything, and refuses what cannot be done before anything
+    changes. Then it makes the pool and the network, if the file describes them, the
+    project and the machines, and waits for each until cloud-init has ended, its
+    disks are mounted and sshd listens.
+
+    A second run changes nothing. A machine that the file no longer has is named in
+    a warning, and left as it is. A change that needs a restart is left out with a
+    warning, unless restart is set.
+
+    Args:
+      lx (struct): what connect() returned.
+      spec (struct): what read() returned.
+      key (string): public keys, one on a line, for the nodes that have no keys of
+        their own.
+      restart (bool): stop and start the machines whose changes need it.
+      parallel (int): how many machines are made at a time. LXD gives up on an image
+        after five minutes, so raise it on fast storage only.
+
+    Returns:
+      list[dict]: for each machine, in the order of the file, what host() takes:
+        name, address, user, become, groups, vars and host_key. A machine that a
+        simulation has not made has no host_key, and maybe no known address.
+
+    Fails:
+      Before anything changes: when a node has no key, when a pool, a network or an
+      instance is not as the file needs it, and when a change takes a new machine.
+      Later: when cloud-init fails, or a disk cannot be mounted; the machines made
+      so far stay, and the next run goes on from there.
+
+    Example:
+      made = machines(connect(spec), spec, key = key, restart = True)
+      local.write(dest = "fleet/shop.star", content = fleet(made), overwrite = True)
     """
     if parallel < 1:
         fail("parallel: want 1 or more")
@@ -270,11 +428,15 @@ def machines(lx, spec, key = "", restart = False, parallel = 2):
         if n["name"] in (there or {}):
             _changeable(lx.machines, spec, n, there[n["name"]])
 
+    # Only a pool with a driver and a network with a subnet are the file's to make;
+    # the others were there before, and are used as they are. The pool stays for ever:
+    # no function of this module deletes it.
     if "driver" in spec.pool:
         size = {"size": spec.pool["size"]} if "size" in spec.pool else {}
         lxd.storage_pool(lx.server, name = spec.pool["name"], driver = spec.pool["driver"], config = size)
     if "subnet" in spec.network:
         subnet = spec.network["subnet"]
+        # A bridge of its own, with NAT and DHCP. LXD takes the first address.
         lxd.network(lx.server, name = spec.network["name"], config = {
             "ipv4.address": "%s/%d" % (net_host(subnet, 1), prefix(subnet)),
             "ipv4.nat": "true",
@@ -282,6 +444,8 @@ def machines(lx, spec, key = "", restart = False, parallel = 2):
         })
 
     if there == None:
+        # The project has its own profiles, so that those of others do not get into the
+        # machines, and shares the images, so that each is downloaded once.
         project = lxd.project(lx.server, name = spec.project, features = {"images": False, "profiles": True}).out
         if not is_known(project.json):
             # simulate: LXD answers nothing about a project that is not there
@@ -289,6 +453,7 @@ def machines(lx, spec, key = "", restart = False, parallel = 2):
             return [dict(_host(n), address = n["address"] or project.json) for n in wanted]
 
     out = []
+    # A few machines at a time: each group ends before the next one starts.
     for i in range(0, len(wanted), parallel):
         out += join([spawn(_machine, lx.machines, spec, n, (there or {}).get(n["name"]), prefixes, restart) for n in wanted[i:i + parallel]])
     names = [n["name"] for n in wanted]
@@ -298,13 +463,22 @@ def machines(lx, spec, key = "", restart = False, parallel = 2):
     return out
 
 def _host(n):
+    """Gives what the file itself knows of a host, for host()."""
     return {f: n[f] for f in ["name", "user", "become", "groups", "vars"]}
 
 def _seed(n):
+    """Gives what cloud-init used when it made the machine, and never reads again."""
     return {f: n[f] for f in ["image", "user", "become", "keys", "packages", "timezone", "cloud_init"]}
 
 def _changeable(lx, spec, n, have):
-    """Refuses what only a new machine can have."""
+    """Refuses what only a new machine can have, before anything changes.
+
+    Args:
+      lx (endpoint): the project.
+      spec (struct): the file.
+      n (dict): the node.
+      have (dict): its instance, as LXD has it.
+    """
     name = n["name"]
     if have["config"].get(OWNER) != "yes":
         fail("%s: LXD has an instance of this name that this module did not make" % name)
@@ -331,6 +505,20 @@ def _changeable(lx, spec, n, have):
         fail("%s: only a new machine can have another %s: put it back, or delete the machine first" % (name, "; ".join(changed)))
 
 def _machine(lx, spec, n, have, prefixes, restart):
+    """Makes one machine, or completes it, and waits until it is ready.
+
+    Args:
+      lx (endpoint): the project.
+      spec (struct): the file.
+      n (dict): the node.
+      have (optional[dict]): its instance, as LXD has it; None if there is none.
+      prefixes (map[string, string]): for each other network, its gateway with the
+        prefix.
+      restart (bool): whether the machine may be restarted.
+
+    Returns:
+      dict: what host() takes.
+    """
     name = n["name"]
     config = {
         "limits.cpu": str(n["cpus"]),
@@ -349,6 +537,7 @@ def _machine(lx, spec, n, have, prefixes, restart):
 
     stop = False
     if have:
+        # None of these is changed on a machine that runs.
         waits = [k for k, v in config.items() if have["config"].get(k) != v] + [d for d, v in devices.items() if have["devices"].get(d) != v]
         if waits and have["status"] == "Running":
             if restart:
@@ -364,9 +553,12 @@ def _machine(lx, spec, n, have, prefixes, restart):
         })
     config["boot.autostart"] = "true" if n["autostart"] else "false"
     for d in n["disks"]:
+        # The disk is a volume of its own, so it outlives the machine: a machine made
+        # again under the same name finds its data. A disk is attached without a restart.
         lxd.storage_volume(lx, pool = spec.pool["name"], name = "%s-%s" % (name, d["name"]), content_type = "block", size = d["size"])
         devices[d["name"]] = {"type": "disk", "pool": spec.pool["name"], "source": "%s-%s" % (name, d["name"])}
 
+    # Every step names the machine with what it changes only: LXD keeps the rest.
     def keep(state, config = {}, devices = {}, wait_agent = False):
         return lxd.instance(lx, name = name, type = "virtual-machine", image = n["image"], profiles = [], state = state,
                             config = config, devices = devices, wait_agent = wait_agent, _timeout = "30m").out
@@ -375,11 +567,13 @@ def _machine(lx, spec, n, have, prefixes, restart):
         # LXD gives the interfaces their MAC addresses, which cloud-init must know before the start
         if stop:
             keep("stopped")
+        # Made, or changed, and not started yet.
         made = keep("stopped", config, devices)
         if is_known(made.json):
             config["cloud-init.network-config"] = _network_config(n, json.decode(made.json), prefixes)
     elif stop:
         keep("stopped")
+    # From here on the machine runs, and LXD's agent in it answers.
     vm = keep("running", config, devices, wait_agent = True)
     if not is_known(vm.json):
         # simulate: there is no machine to ask yet
@@ -392,7 +586,11 @@ def _machine(lx, spec, n, have, prefixes, restart):
     )
 
 def _user_data(n):
-    """The text cloud-init gets: the account, the packages, and cloud_init last."""
+    """Writes the text that cloud-init reads at the first start.
+
+    It has the account with its keys, the packages and the script that lets the
+    account become root; cloud_init of the node comes last.
+    """
     data = {
         "ssh_pwauth": False,
         "package_update": True,
@@ -414,7 +612,20 @@ def _user_data(n):
     return "#cloud-config\n" + yaml.encode(data)
 
 def _network_config(n, instance, prefixes):
-    """eth0 by DHCP, and the networks of the file at their addresses, with no route."""
+    """Writes the network of a machine with more than one interface, for cloud-init.
+
+    eth0 asks DHCP, and the others have the addresses of the file and no route, so
+    that the default route is always the one of eth0.
+
+    Args:
+      n (dict): the node.
+      instance (dict): its instance, which has the MAC addresses.
+      prefixes (map[string, string]): for each other network, its gateway with the
+        prefix.
+
+    Returns:
+      string: the YAML.
+    """
     addresses = {w["name"]: "%s/%d" % (w["address"], prefix(prefixes[w["name"]])) for w in n["networks"]}
     out = []
     for dev, d in sorted(instance["devices"].items()):
@@ -424,14 +635,22 @@ def _network_config(n, instance, prefixes):
     return yaml.encode({"version": 1, "config": out})
 
 def _inside_run(lx, name, argv):
+    """Runs a command that only reads in a machine, and gives its output."""
     r = lxd.exec_query(lx, instance = name, argv = argv, _timeout = "5m").out
     if r.rc != 0:
         fail("%s: %s: %s" % (name, " ".join(argv[-1:]), r.stderr.strip()))
     return r.stdout
 
 def _ready(lx, spec, n):
-    """Waits for cloud-init, mounts the disks and waits for sshd."""
+    """Waits for cloud-init, mounts the disks, and waits for sshd.
+
+    Args:
+      lx (endpoint): the project.
+      spec (struct): the file, for its project in a message.
+      n (dict): the node.
+    """
     name = n["name"]
+    # The account and the packages are there only when cloud-init has ended.
     r = lxd.exec_query(lx, instance = name, argv = ["cloud-init", "status", "--wait"], _timeout = "20m").out
     if r.rc not in (0, 2):  # 2: done, with warnings
         fail("%s: cloud-init did not finish: lxc --project %s exec %s -- cat /var/log/cloud-init-output.log" % (name, spec.project, name))
@@ -440,17 +659,32 @@ def _ready(lx, spec, n):
         if "mount" not in d:
             continue
         argv = lambda what: ["sh", "-c", disk, "disk.sh", what, d["name"], d["mount"], d["filesystem"]]
+        # The script answers 0 when the disk is mounted and 3 when there is something to
+        # do. It never formats a disk that holds anything.
         r = lxd.exec_query(lx, instance = name, argv = argv("check"), _timeout = "2m").out
         if r.rc == 3:
             r = lxd.exec(lx, instance = name, argv = argv("apply"), _timeout = "30m").out
         if r.rc != 0:
             fail("%s: %s" % (name, r.stderr.strip()))
+    # Asked inside the machine: the controller may have no route to it.
     r = lxd.exec_query(lx, instance = name, argv = ["sh", "-c", template.render(src = "lxd-nodes/scripts/listening.sh")], _timeout = "2m").out
     if r.rc != 0:
         fail("%s: %s" % (name, r.stderr.strip()))
 
 def _address(lx, name, instance):
-    """The IPv4 address of eth0: the one of the file, or the one DHCP gave."""
+    """Finds the IPv4 address of eth0.
+
+    It is the one of the file, or the one that DHCP gave, which LXD reads in the
+    machine.
+
+    Args:
+      lx (endpoint): the project.
+      name (string): the machine.
+      instance (dict): its instance, as LXD has it.
+
+    Returns:
+      string: the address.
+    """
     fixed = instance["devices"]["eth0"].get("ipv4.address")
     if fixed:
         return fixed
@@ -464,7 +698,21 @@ def _address(lx, name, instance):
     fail("%s: DHCP gave no IPv4 address" % name)
 
 def fleet(made):
-    """The text of a fleet file with what machines() returned, a line for each host."""
+    """Writes the text of a fleet file for the machines.
+
+    It has a line for each group and one for each host, with its key, so that the
+    courses that come later need nothing else. It holds the variables too: keep
+    secrets out of them.
+
+    Args:
+      made (list[dict]): what machines() returned.
+
+    Returns:
+      string: the text, for local.write.
+
+    Example:
+      local.write(dest = "fleet/shop.star", content = fleet(made), mode = "0600", overwrite = True)
+    """
     out = [HEADER]
     for g in sorted({g: True for m in made for g in m["groups"]}):
         out.append("group(%r)" % g)
@@ -474,20 +722,46 @@ def fleet(made):
     return "\n".join(out) + "\n"
 
 def remove(lx, names, volumes = False):
-    """Deletes machines of this module by name, and with volumes their disks."""
+    """Deletes machines by name.
+
+    A machine is stopped as if its power was cut, and is gone for good. The project,
+    the network and the pool stay. A name that is not there is no error, so a second
+    run changes nothing.
+
+    Args:
+      lx (struct): what connect() returned.
+      names (list[string]): the names of the machines.
+      volumes (bool): delete their disks of the field disks too, with the data.
+        Otherwise they stay, and a machine made again under the same name gets them
+        back.
+
+    Fails:
+      When the project is not there, or this module did not make one of the
+      machines; nothing is deleted then.
+
+    Example:
+      remove(connect(spec), ["web-02"], volumes = True)
+    """
     there = _instances(lx)
     if there == None:
         fail("LXD has no project %s" % lx.project)
     for name in names:
         if name in there and there[name]["config"].get(OWNER) != "yes":
             fail("%s: this module did not make it" % name)
+    # All at once: each is deleted by itself.
     join([spawn(lxd.instance, lx.machines, name = name, type = "virtual-machine", state = "absent") for name in names])
     if volumes:
         # NODE-DISK: a disk has no - in its name
         _drop_volumes(lx, lambda v: v.rpartition("-")[0] in names)
 
 def _drop_volumes(lx, wanted):
-    """Deletes the disks of this module whose names wanted() accepts."""
+    """Deletes the disks of this module whose names a function accepts.
+
+    Args:
+      lx (struct): what connect() returned.
+      wanted (function): takes the name of a volume, and returns whether to delete
+        it.
+    """
     for path in _query(lx.machines, "/1.0/storage-pools") or []:
         pool = path.rpartition("/")[2]
         for v in _query(lx.machines, "/1.0/storage-pools/%s/volumes/custom?recursion=1" % pool) or []:
@@ -495,8 +769,23 @@ def _drop_volumes(lx, wanted):
                 lxd.storage_volume(lx.machines, pool = pool, name = v["name"], content_type = v["content_type"], state = "absent")
 
 def teardown(lx, spec):
-    """Deletes the machines of the project, their disks, the project, and the
-    network if the file makes it. Everything has to be this module's."""
+    """Deletes all that a file made, with the data, but its pool.
+
+    That is every machine of the project, also those that the file no longer has,
+    their disks, the project, and the network if the file describes it. A second run
+    finds nothing to do.
+
+    Args:
+      lx (struct): what connect() returned.
+      spec (struct): what read() returned.
+
+    Fails:
+      When something in the project is not of this module, or the project is
+      "default"; nothing is deleted then.
+
+    Example:
+      teardown(connect(spec), spec)
+    """
     if spec.project == "default":
         fail("the project default stays: delete its machines with remove()")
     there = _instances(lx)
@@ -509,6 +798,8 @@ def teardown(lx, spec):
     if theirs:
         fail("nothing deleted: this module did not make " + ", ".join(sorted(theirs)))
     if there != None:
+        # In this order: LXD refuses to delete a disk that a machine uses, and a project
+        # that is not empty. The network is outside of the project.
         remove(lx, list(there))
         _drop_volumes(lx, lambda v: True)
         lxd.project(lx.server, name = spec.project, state = "absent")
@@ -516,16 +807,49 @@ def teardown(lx, spec):
         lxd.network(lx.server, name = spec.network["name"], state = "absent")
 
 def states(lx):
-    """The machines of this module by name, and the state of each in LXD, such as Running or Stopped."""
+    """Tells how each machine of this module is.
+
+    It changes nothing.
+
+    Args:
+      lx (struct): what connect() returned.
+
+    Returns:
+      map[string, string]: for each machine by name, its state as LXD writes it,
+        such as "Running" or "Stopped". It is empty without the project.
+
+    Example:
+      log.info(str(states(lx)))
+    """
     return {n: i["status"] for n, i in (_instances(lx) or {}).items() if i["config"].get(OWNER) == "yes"}
 
 def power(lx, name, state):
-    """Starts a machine (running) and waits for it, or stops it as if its power
-    was cut (stopped). Returns False if a simulation left it undone."""
+    """Starts a machine, or cuts its power.
+
+    A start waits until LXD's agent answers in the machine; its services may still
+    be starting. A stop is not a shutdown: the machine has no time to write what is
+    in its memory, as when a server loses its power.
+
+    Args:
+      lx (struct): what connect() returned.
+      name (string): the machine.
+      state (enum{running,stopped}): what it becomes.
+
+    Returns:
+      bool: False if a simulation left it undone, and True otherwise.
+
+    Fails:
+      When the project has no machine of this module with that name.
+
+    Example:
+      power(lx, "web-01", "stopped")
+      power(lx, "web-01", "running")
+    """
     if state not in ("running", "stopped"):
         fail("%s: state %r: want running or stopped" % (name, state))
     there = states(lx)
     if name not in there:
         fail("%s: no machine of this module in the project %s: it has %s" % (name, lx.project, ", ".join(sorted(there)) or "none"))
+    # Nothing but the state is given, so nothing else of the machine changes.
     vm = lxd.instance(lx.machines, name = name, type = "virtual-machine", state = state, wait_agent = state == "running")
     return is_known(vm.out.json)

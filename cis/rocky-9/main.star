@@ -1,6 +1,17 @@
-"""Hardens Rocky Linux 9 after the CIS Benchmark of Red Hat Enterprise Linux 9 v2.0.0, server profile, level 1 or 2.
+"""Hardens Rocky Linux 9 after the CIS Benchmark, server profile, level 1 or 2.
 
-Read README.md first: it says what the course refuses to guess.
+  sidera course apply -f fleet.star -p level=1 cis/rocky-9/main.star
+  sidera course apply -f fleet.star -p level=2 -p reboot=true cis/rocky-9/main.star
+
+The rules are those of the CIS Benchmark of Red Hat Enterprise Linux 9 v2.0.0. Try
+it on a copy of the host first. It closes every port but that of SSH and tcp_ports,
+removes the packages of servers that are not in keep, and lets in by SSH only the
+user that connects and ssh_users. At level 2 a host stops when the disk of its
+audit logs is full, as CIS asks, and SSH forwards nothing.
+
+The host must have SELinux on, enforcing or permissive. What the course does not
+guess, it returns for a person to judge. README.md says why each choice was made.
+A second run changes nothing.
 """
 
 load("@op//cmd", "cmd")
@@ -26,7 +37,7 @@ PARAMS = params(
     ssh_users = param.list(of = "string", default = [], doc = "users let in by SSH, besides the one that connects"),
     tcp_ports = param.list(of = "int", default = [], doc = "ports to open, besides the one of SSH"),
     keep = param.list(of = "string", default = [], doc = "packages of section 2 that the hosts need, such as nginx"),
-    containers = param.bool(default = False, doc = "the hosts run containers: keep forwarding and overlayfs"),
+    containers = param.bool(default = False, doc = "the hosts run containers: keep forwarding"),
     ntp = param.list(of = "string", default = ["%d.rocky.pool.ntp.org" % i for i in range(4)], doc = "time servers"),
     grub_password_hash = param.string(default = "", doc = "what grub2-mkpasswd-pbkdf2 prints; none: no password"),
     disk = param.string(default = "", doc = "an empty disk for /home and /var (1.1.2); it needs reboot = true"),
@@ -36,11 +47,34 @@ PARAMS = params(
 )
 
 def harden(h, p):
+    """Hardens one host, by all the sections of the benchmark.
+
+    With p.disk it restarts the host early, to move /home and /var to that disk; with
+    p.reboot it restarts the host at the end, if something waits for it.
+
+    Args:
+      h (host): the host. sidera connects to it as a user with sudo, not as root.
+      p (struct): the parameters of this course, ctx.params, or a struct with the same
+        fields.
+
+    Returns:
+      dict: restart_for, the reasons to restart that are left, empty when there are none;
+        and left_to_people, a line for each thing that a person must judge.
+
+    Fails:
+      Before anything changes: when the host is not Rocky Linux 9, sidera connects as root,
+      or SELinux is off. Later: when a step fails, which leaves the host with the steps
+      before it done; a second run goes on from there.
+
+    Example:
+      left = harden(h, ctx.params)["left_to_people"]
+    """
     f = facts.gather(h, subsets = ["os", "mounts", "packages"]).out
     if f.os.id != "rocky" or not f.os.version.startswith("9."):
         fail("%s runs %s %s: this course is for Rocky Linux 9" % (h.name, f.os.id, f.os.version))
     if not h.user or h.user == "root":
         fail("%s: connect as a user with sudo: the course closes SSH to root" % h.name)
+    # From here on every operation runs as root.
     h = h.as_user("root")
 
     # Without SELinux the files have no labels, and the policy would lock
@@ -65,6 +99,14 @@ def harden(h, p):
     return {"restart_for": reasons, "left_to_people": findings(h, p, mounted)}
 
 def main(ctx):
+    """Hardens the hosts of the parameter, all at the same time.
+
+    Returns:
+      map[string, dict]: by the name of the host, what harden() returned.
+
+    Fails:
+      When level is not 1 or 2, or disk is given without reboot; or as harden().
+    """
     p = ctx.params
     assert_(p.level in [1, 2], "level: want 1 or 2")
     assert_(p.reboot or not p.disk, "disk: it needs reboot = true, /var moves while the host restarts")

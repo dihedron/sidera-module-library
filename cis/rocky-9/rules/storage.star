@@ -1,4 +1,4 @@
-"""Section 1.1.2: file systems of their own, on an empty second disk."""
+"""Section 1.1.2: file systems of their own for /home and /var, on an empty second disk."""
 
 load("@op//cmd", "cmd")
 load("@op//file", "file")
@@ -10,7 +10,7 @@ TOOLS = tools(
     provides = provides(packages = ["lvm2"], tools = ["lvcreate", "pvcreate", "vgcreate", "vgs"]),
 )
 
-# mount point: volume, share of the disk in percent, options
+# By mount point: the volume, its share of the disk in percent, and the mount options.
 VOLUMES = {
     "/home": ("home", 10, "nodev,nosuid"),
     "/var": ("var", 55, "nodev,nosuid"),
@@ -20,7 +20,29 @@ VOLUMES = {
 }
 
 def storage(h, disk, mounted):
-    """Moves /home and /var to volumes of disk, and restarts; true if it did."""
+    """Moves /home and /var to volumes of a disk, and restarts the host.
+
+    It copies what is there; the old files stay below the new mounts. What services write to
+    /var during the copy can be lost, so use it on a new host. On a host that has the
+    volumes mounted, it does nothing.
+
+    Args:
+      h (host): the host, as root.
+      disk (string): the empty disk, best by a name that stays, such as
+        "/dev/disk/by-id/ID"; an empty string does nothing.
+      mounted (list[string]): the mount points of the host.
+
+    Returns:
+      bool: whether it moved them, and so restarted the host.
+
+    Fails:
+      When the disk has anything on it, or some of the mount points have a file system
+      of their own already.
+
+    Example:
+      if storage(h, "/dev/disk/by-id/ID", mounted):
+          log.info("restarted", host = h.name)
+    """
     missing = [path for path in VOLUMES if path not in mounted]
     if not disk or not missing:
         return False

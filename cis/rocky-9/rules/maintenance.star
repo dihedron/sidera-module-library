@@ -1,4 +1,4 @@
-"""Section 7, maintenance: modes of system files, and what a person must judge."""
+"""Section 7, maintenance: the modes of system files, and what a person must judge."""
 
 load("@op//cmd", "cmd")
 load("@op//file", "file")
@@ -7,6 +7,7 @@ TOOLS = tools(
     required = ["find", "findmnt", "grep", "ps", "sort", "uniq"],
 )
 
+# The mode and the group of each file; its owner is root.
 FILES = {
     "/etc/passwd": ("0644", "root"),
     "/etc/passwd-": ("0644", "root"),
@@ -20,9 +21,18 @@ FILES = {
     "/etc/security/opasswd": ("0600", "root"),
 }
 
+# What should have a file system of its own (1.1.2).
 PARTITIONS = ["/home", "/var", "/var/tmp", "/var/log", "/var/log/audit"]
 
 def maintenance(h):
+    """Sets the modes of system files, and of the dot files of the users.
+
+    Args:
+      h (host): the host, as root.
+
+    Example:
+      maintenance(h.as_user("root"))
+    """
     for path, (mode, group) in FILES.items():
         if file.stat(h, path = path).out.exists:
             file.attrs(h, path = path, mode = mode, owner = "root", group = group)
@@ -35,7 +45,27 @@ def maintenance(h):
     )
 
 def findings(h, p, mounted):
-    """What is left to people, one line each."""
+    """Looks for what the course does not decide, and changes nothing.
+
+    That is: files that everybody can write or nobody owns, accounts with the same ID or
+    without a password, sudo without a password, services without an SELinux policy, and
+    the options of the course that were not used.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: grub_password_hash and root_password_hash.
+      mounted (list[string]): the mount points of the host.
+
+    Returns:
+      list[string]: a line for each finding, for a person to read.
+
+    Fails:
+      When the search takes more than 20 minutes.
+
+    Example:
+      for line in findings(h, p, mounted):
+          log.warn(line, host = h.name)
+    """
     left = ["no file system of its own (1.1.2): " + m for m in PARTITIONS if m not in mounted]
     if not p.grub_password_hash:
         left.append("no boot loader password (1.4.1): set grub_password_hash")

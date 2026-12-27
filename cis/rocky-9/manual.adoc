@@ -72,7 +72,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`ssh_users` |`[]` |Users let in by SSH, besides the one that connects.
 |`tcp_ports` |`[]` |Ports to open, besides the one of SSH.
 |`keep` |`[]` |Packages of section 2 that the hosts need, such as `nginx`; the course removes the others.
-|`containers` |`False` |The hosts run containers: keep forwarding and, at level 2, overlayfs.
+|`containers` |`False` |The hosts run containers: keep forwarding.
 |`ntp` |`0.rocky.pool.ntp.org` to `3.` |The time servers.
 |`grub_password_hash` |(empty) |What `grub2-mkpasswd-pbkdf2` prints; empty sets no password. It protects the editing of boot entries, not a plain start.
 |`disk` |(empty) |An empty disk for `/home` and `/var` (1.1.2). It needs `reboot`. A disk with anything on it is refused.

@@ -15,5 +15,10 @@ PARAMS = params(
 )
 
 def main(ctx):
+    """Looks at the machines and at the cluster, and changes nothing.
+
+    Returns:
+      dict: how each member is, as status() of ops.star gives it.
+    """
     p = ctx.params
     return status(connect(struct(project = p.project)), [h for h in ctx.fleet.select(p.hosts)], struct(scope = p.scope))

@@ -1,9 +1,12 @@
-"""A Patroni cluster on the fleet's hosts (patroni/cluster.star).
+r"""Makes a PostgreSQL cluster with Patroni on the hosts of the fleet.
 
-sidera course apply -f fleet.star -p tls=pki -p hosts=group:db patroni/main.star
+  sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
+      -p postgres_password=env:PG_PASSWORD -p replicator_password=env:REPL_PASSWORD \
+      patroni/main.star
 
 tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
-each host, those of etcd_hosts too.
+each host, those of etcd_hosts too. A second run changes nothing. cluster.star
+does the work.
 """
 
 load("@op//local", "local")
@@ -27,11 +30,20 @@ PARAMS = params(
 )
 
 def main(ctx):
+    """Makes the cluster, or brings it to the parameters.
+
+    Returns:
+      string: the name of the leader, once every other member streams from it.
+
+    Fails:
+      As cluster() of cluster.star.
+    """
     p = ctx.params
     hosts = [h for h in ctx.fleet.select(p.hosts)]
     etcd_hosts = [h for h in ctx.fleet.select(p.etcd_hosts)] if p.etcd_hosts else []
     certified = {h.name: True for h in hosts + etcd_hosts}
     read = lambda f: local.read(src = p.tls + "/" + f).out.content
+    # The keys go as references: only the operation that writes one reads its file.
     return cluster(hosts, settings(
         ca = read("ca.crt"),
         certs = {n: read(n + ".crt") for n in certified},
