@@ -9,7 +9,7 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.14.0,)")
 
 TOOLS = tools(
     required = ["mount", "tr", "unshare"],
@@ -26,19 +26,18 @@ CONTENT = "/usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml"
 PROFILES = {1: "cis_server_l1", 2: "cis"}
 
 def audit(h, level):
-    for name in ["openscap-scanner", "scap-security-guide"]:
-        pkg.package(h, name = name, _become = True)
-    file.directory(h, path = DIR, mode = "0700", _become = True)
+    h = h.as_user("root")
+    pkg.package(h, names = ["openscap-scanner", "scap-security-guide"])
+    file.directory(h, path = DIR, mode = "0700")
 
     # 2: some rules failed, which is an answer
     out = cmd.query(
         h,
         src = "cis/rocky-9/audit_scan.sh",
         args = [DIR, PROFILES[level], CONTENT],
-        _become = True,
         _timeout = "20m",
     ).out.stdout
-    file.fetch(h, path = DIR + "/report.html", _become = True)
+    file.fetch(h, path = DIR + "/report.html")
 
     rules = {}
     for line in out.splitlines():

@@ -13,7 +13,7 @@ load("//cis/ubuntu-24.04/rules/services.star", "services")
 load("//cis/ubuntu-24.04/rules/setup.star", "setup")
 load("//cis/ubuntu-24.04/rules/storage.star", "storage")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.14.0,)")
 
 PARAMS = params(
     hosts = param.string(default = "host:*", doc = "the hosts to harden"),
@@ -35,6 +35,7 @@ def harden(h, p):
         fail("%s runs %s %s: this course is for Ubuntu 24.04" % (h.name, f.os.id, f.os.version))
     if not h.user or h.user == "root":
         fail("%s: connect as a user with sudo: the course closes SSH to root" % h.name)
+    h = h.as_user("root")
     mounted = [m.path for m in f.mounts]
 
     # first: it copies what the host has
@@ -48,7 +49,7 @@ def harden(h, p):
     maintenance(h)
     integrity(h, p.level)
     if reasons and p.reboot:
-        system.reboot(h, _become = True)
+        system.reboot(h)
         reasons = []
     return {"restart_for": reasons, "left_to_people": findings(h, p, mounted)}
 

@@ -108,7 +108,7 @@ The functions are in `main.star`, `audit.star` and the files of `rules/`, one fo
 
 === `rules/common.star`
 
-`put(h, path, data, mode = "0644")`:: Writes a file of root; true if it changed.
+`put(h, path, data, mode = "0644", validate = None)`:: Writes a file of root, which the command `validate` accepts first; true if it changed. The functions of the sections take a host whose operations run as root, `h.as_user("root")`, as `harden()` gives them.
 `directory(h, path, mode = "0755")`:: Makes a directory of root; true if it changed.
 `conf(title, lines)`:: The text of a settings file, with the heading all of them have.
 `settings(values, sep = " ")`:: See above.
@@ -192,12 +192,12 @@ sidera course apply -f fleet.star -p level=2 -p reboot=true \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.10.0",
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.11.0",
      "harden")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
+    sidera = "[0.14.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
 )
 ----
 
@@ -253,4 +253,4 @@ The course returns these for each host, under `left_to_people`, if they apply:
 * AppArmor profiles marked `unconfined` (1.3.1) whose program is installed.
 * World-writable files, files without an owner, accounts that share a number: listed, not changed.
 
-`disk` is for new hosts: what services write to `/var` during the copy can be lost. The hash for GRUB is a plain parameter, as a secret cannot be part of a text yet (sidera's backlog, B-20).
+`disk` is for new hosts: what services write to `/var` during the copy can be lost. The hash for GRUB is a plain parameter.

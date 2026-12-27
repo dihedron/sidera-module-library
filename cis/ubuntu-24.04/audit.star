@@ -8,7 +8,7 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.14.0,)")
 
 TOOLS = tools(
     required = ["mount", "tr", "unshare"],
@@ -27,24 +27,22 @@ DIR = "/var/lib/cis-audit"
 CONTENT = DIR + "/ssg-ubuntu2404-ds.xml"
 
 def audit(h, level):
-    for name in ["openscap-scanner", "unzip"]:
-        pkg.package(h, name = name, _become = True)
-    if not file.stat(h, path = CONTENT, _become = True).out.exists:
-        file.directory(h, path = DIR, mode = "0700", _become = True)
+    h = h.as_user("root")
+    pkg.package(h, names = ["openscap-scanner", "unzip"])
+    if not file.stat(h, path = CONTENT).out.exists:
+        file.directory(h, path = DIR, mode = "0700")
         file.download(
             h,
             url = "https://github.com/ComplianceAsCode/content/releases/download/v%s/%s.zip" % (VERSION, NAME),
             dest = DIR + "/content.zip",
             sha256 = SHA256,
             via = "target",
-            _become = True,
         )
         cmd.ensure(
             h,
             check = 'test -s "$2"',
             script = 'cd "$1" && unzip -q -j content.zip "*/ssg-ubuntu2404-ds.xml" && rm content.zip',
             args = [DIR, CONTENT],
-            _become = True,
         )
 
     # 2: some rules failed, which is an answer
@@ -52,10 +50,9 @@ def audit(h, level):
         h,
         src = "cis/ubuntu-24.04/audit_scan.sh",
         args = [DIR, str(level), CONTENT],
-        _become = True,
         _timeout = "20m",
     ).out.stdout
-    file.fetch(h, path = DIR + "/report.html", _become = True)
+    file.fetch(h, path = DIR + "/report.html")
 
     rules = {}
     for line in out.splitlines():

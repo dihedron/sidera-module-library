@@ -81,20 +81,18 @@ def sysctl(h, p):
         h,
         src = "cis/ubuntu-24.04/rules/network_sysctl.sh",
         args = [path],
-        _become = True,
         _name = "kernel parameters set elsewhere",
     )
     cmd.ensure(
         h,
         src = "cis/ubuntu-24.04/rules/network_sysctl_load.sh",
         args = [path],
-        _become = True,
         _name = "load kernel parameters",
     )
 
 def firewall(h, p):
     """4: nftables, one firewall and not two; it drops what is not asked for."""
-    pkg.package(h, name = "nftables", _become = True)
+    pkg.package(h, name = "nftables")
 
     # the port of this connection is always open
     ports = sorted({n: True for n in [h.port or 22] + p.tcp_ports}.keys())
@@ -103,11 +101,11 @@ def firewall(h, p):
 # CIS Ubuntu 24.04: firewall. Managed by sidera.
 include "/etc/inet-filter.rules"
 """, mode = "0755") or changed
-    cmd.query(h, script = "nft -c -f /etc/nftables.conf", _become = True, _name = "check the rules")
-    pkg.package(h, name = "ufw", state = "absent", _become = True)
-    service.service(h, name = "nftables", state = "started", enabled = True, _become = True)
+    cmd.query(h, script = "nft -c -f /etc/nftables.conf", _name = "check the rules")
+    pkg.package(h, name = "ufw", state = "absent")
+    service.service(h, name = "nftables", state = "started", enabled = True)
     if changed:
-        service.reload(h, name = "nftables", _become = True)
+        service.reload(h, name = "nftables")
 
 def network(h, p):
     if p.level > 1:

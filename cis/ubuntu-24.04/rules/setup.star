@@ -46,7 +46,6 @@ def block_modules(h, title, names):
         h,
         src = "cis/ubuntu-24.04/rules/setup_modules.sh",
         args = names,
-        _become = True,
         _name = "unload " + title + " modules",
     )
 
@@ -62,13 +61,11 @@ def filesystems(h, p, mounted):
         path = "/etc/fstab",
         line = "tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0",
         match = "^[^#]\\S*\\s+/dev/shm\\s",
-        _become = True,
     )
     cmd.ensure(
         h,
         check = 'findmnt -no OPTIONS /dev/shm | grep -qw noexec',
         script = "mount -o remount,nodev,nosuid,noexec /dev/shm",
-        _become = True,
         _name = "/dev/shm options",
     )
 
@@ -76,28 +73,25 @@ def filesystems(h, p, mounted):
     if "/tmp" in mounted:
         return []
     put(h, "/etc/systemd/system/tmp.mount", TMP_MOUNT)
-    service.service(h, name = "tmp.mount", enabled = True, daemon_reload = True, _become = True)
+    service.service(h, name = "tmp.mount", enabled = True, daemon_reload = True)
     return ["/tmp on tmpfs"]
 
 def apparmor(h, level):
     """1.3. Ubuntu ships profiles marked unconfined, to allow user namespaces to
     single programs. Enforcing them breaks these, so the course takes out those
     whose program is not there, and puts them back once it is."""
-    for name in ["apparmor", "apparmor-utils"]:
-        pkg.package(h, name = name, _become = True)
+    pkg.package(h, names = ["apparmor", "apparmor-utils"])
     for what in ["disable", "enable"]:
         cmd.ensure(
             h,
             src = "cis/ubuntu-24.04/rules/setup_apparmor.sh",
             args = [what],
-            _become = True,
             _name = "apparmor: %s unconfined profiles" % what,
         )
     if level > 1:
         cmd.ensure(
             h,
             src = "cis/ubuntu-24.04/rules/setup_apparmor_enforce.sh",
-            _become = True,
             _name = "apparmor: enforce",
         )
 
@@ -123,11 +117,10 @@ EOF
             path = "/etc/grub.d/10_linux",
             regex = '^CLASS="--class gnu-linux --class gnu --class os"$',
             repl = 'CLASS="--class gnu-linux --class gnu --class os --unrestricted"',
-            _become = True,
         ).changed or changed
     if changed:
-        cmd.run(h, argv = ["update-grub"], _become = True)
-    file.attrs(h, path = "/boot/grub/grub.cfg", mode = "0600", owner = "root", group = "root", _become = True)
+        cmd.run(h, argv = ["update-grub"])
+    file.attrs(h, path = "/boot/grub/grub.cfg", mode = "0600", owner = "root", group = "root")
     return ["kernel command line"] if changed else []
 
 def processes(h):
@@ -135,8 +128,7 @@ def processes(h):
     put(h, "/etc/security/limits.d/cis.conf", conf("no core dumps", ["* hard core 0"]))
     directory(h, "/etc/systemd/coredump.conf.d")
     put(h, "/etc/systemd/coredump.conf.d/cis.conf", conf("no core dumps", ["[Coredump]", "Storage=none", "ProcessSizeMax=0"]))
-    pkg.package(h, name = "prelink", state = "absent", _become = True)
-    pkg.package(h, name = "apport", state = "absent", _become = True)
+    pkg.package(h, names = ["prelink", "apport"], state = "absent")
 
 def banners(h):
     """1.6: no name or version of the system before login."""

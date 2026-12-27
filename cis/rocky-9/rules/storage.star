@@ -26,12 +26,11 @@ def storage(h, disk, mounted):
         return False
     if len(missing) != len(VOLUMES):
         fail("%s: some of %s are mounted already: finish it by hand" % (h.name, ", ".join(VOLUMES.keys())))
-    pkg.package(h, name = "lvm2", _become = True)
+    pkg.package(h, name = "lvm2")
     cmd.ensure(
         h,
         src = "cis/rocky-9/rules/storage_group.sh",
         args = [disk],
-        _become = True,
         _name = "volume group",
     )
     for path, (name, share, _) in VOLUMES.items():
@@ -40,14 +39,12 @@ def storage(h, disk, mounted):
             check = '[ "$(blkid -o value -s TYPE "/dev/cis/$1")" = ext4 ]',
             script = '[ -e "/dev/cis/$1" ] || lvcreate -q -n "$1" -l "$2%VG" cis; mkfs.ext4 -q "/dev/cis/$1"',
             args = [name, str(share)],
-            _become = True,
             _name = "volume for " + path,
         )
     cmd.sh(
         h,
         src = "cis/rocky-9/rules/storage_copy.sh",
         args = ["%s=%s" % (name, path) for path, (name, _, _) in VOLUMES.items()],
-        _become = True,
         _timeout = "1h",
         _name = "copy /home and /var",
     )
@@ -57,9 +54,8 @@ def storage(h, disk, mounted):
             path = "/etc/fstab",
             line = "/dev/cis/%s %s ext4 defaults,%s 0 2" % (name, path, options),
             match = "^[^#]\\S*\\s+%s\\s" % path,
-            _become = True,
         )
 
     # at once: what is written to the old places from now on is lost
-    system.reboot(h, _become = True)
+    system.reboot(h)
     return True
