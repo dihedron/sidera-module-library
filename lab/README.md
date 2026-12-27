@@ -9,10 +9,10 @@ LXD virtual machines that the modules of services (`etcd`, `iam`, `kafka`, `open
 | `iam4`, `iam5` | Debian 12, Ubuntu 24.04 | 10.245.0.17 and .18 | one OpenLDAP and one Keycloak with its embedded database |
 | `bao1` to `bao5` | Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12 | 10.245.0.21 to .25 | an OpenBao, an etcd and a Kafka cluster on five systems |
 | `el1`, `el2`, `el3` | Rocky Linux 9 | 10.245.0.31 to .33 | a Patroni, an OpenBao and a Kafka cluster on Rocky Linux |
-| `mix1`, `mix2` | Rocky Linux 9, Alpine 3.23 | 10.245.0.41 and .42 | an OpenBao cluster together with the three BSDs |
+| `mix1`, `mix2` | Rocky Linux 9, Alpine 3.23 | 10.245.0.41 and .42 | an OpenBao cluster together with the three BSDs, and an etcd and a Kafka cluster with `freebsd` (`mix`); `mix1` alone, OpenLDAP and Keycloak with `freebsd` and `openbsd` (`bid`) |
 | `freebsd`, `openbsd`, `netbsd` | FreeBSD 15.2, OpenBSD 8.0, NetBSD 11.1 | 10.243.0.11 to .13 | an OpenBao cluster, of the three alone (`bsd`) or with `mix1` and `mix2` (`mix`) |
 
-`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="db"` is Patroni on three systems only; the groups are `db`, `iam` (which needs `db`), `bao` and `el`, and two that are built only when named, `bsd` and `mix`. Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
+`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="db"` is Patroni on three systems only; the groups are `db`, `iam` (which needs `db`), `bao` and `el`, and three that are built only when named, `bsd`, `mix` and `bid` (which needs `db`). Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
 
 Each has 2 CPUs, 2 GiB and 8 GiB of disk, in the LXD project `sidera-modules-lab`, on the network `sr-modlab` (10.245.0.0/24) and the ZFS pool `sidera-modules-lab` (dataset `data/sidera-modules-lab`). The plugin removes only what carries the owner key `user.sidera-modules-lab`. The settings are the parameters of `machines.star`.
 
@@ -31,7 +31,7 @@ The plugin: `sidera plugin install lxd@VERSION FILE` here, with the binary of a 
 
 ## The BSDs
 
-LXD's plugin does not make their machines, as LXD has no agent for a BSD: they are those of the engine's own lab, in a checkout of sidera. `LAB_BSD` names its state directory. `bsd` and `mix` take the same machines, so `lab.sh reset` comes between the two.
+LXD's plugin does not make their machines, as LXD has no agent for a BSD: they are those of the engine's own lab, in a checkout of sidera. `LAB_BSD` names its state directory. `bsd`, `mix` and `bid` take the same machines, so run one at a time, with `lab.sh reset` in between. `bid` puts Keycloak on two of them: give `freebsd` and `openbsd` 2 GiB of memory each first. The two networks reach each other through NAT, which etcd's members refuse, so `mix` gives `freebsd` a second network card, 10.245.0.51.
 
 ```bash
 ../sidera/test/lab/bsd/lab.sh reset

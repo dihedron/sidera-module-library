@@ -53,7 +53,8 @@ Keycloak imports a realm when it starts, and only if the realm does not exist ye
 
 == What it needs
 
-Host:: Debian from 13 on, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64. Keycloak needs Java 21, which Debian 12 does not have: it is refused there. The module installs the Java runtime, `curl` and `tar`.
+Host:: Debian from 13 on, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux), Alpine, FreeBSD or OpenBSD, on x86-64 or arm64. The members of a cluster may run different ones. Keycloak needs Java 21, which Debian 12 does not have: it is refused there. The module installs the Java runtime, `curl` and `tar`.
+OpenBSD:: Its Java needs the X11 libraries of the system's file sets `xbase`, `xfont`, `xserv` and `xshare`. The installer adds them unless told not to; a host without them is refused.
 Network:: Clients reach Keycloak on its `port`, 8443 by default. The members of a cluster reach each other on 7800 and 57800, which nobody else needs, and every member the database. Health is on 9000: nobody but the host itself needs it. The host reaches `github.com`, for the release.
 TLS:: A CA, and a certificate and key for each host, for the name in `hostname`.
 Secrets:: The password of the bootstrap admin, `admin`, and that of the database if there is one. Neither reaches the logbook.
@@ -67,7 +68,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 [cols="2,3,2,3,2",options="header"]
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
-| `keycloak.star` | `grep` | - | `openjdk-21-jre-headless`, `java-21-openjdk-headless` or `openjdk21-jre-headless`, `curl`, `tar`, `jq` (for `federation()`) | `curl`, `jq`, `tar`
+| `keycloak.star` | `grep` | - | `openjdk-21-jre-headless`, `java-21-openjdk-headless`, `openjdk21-jre-headless`, `openjdk21-jre` or `jdk*`, `curl`, `tar`, `jq` (for `federation()`) | `curl`, `jq`, `tar`
 |===
 
 == Settings
@@ -154,12 +155,12 @@ sidera course apply -f fleet.star -p hosts=group:kc -p tls=pki \
 [source,python]
 ----
 load("@op//local", "local")
-load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.9.0",
+load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.10.0",
      "SHA256", "VERSION", "federation", "keycloak", "keycloak_settings")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    sidera = "[0.13.2,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 
 def main(ctx):
@@ -203,6 +204,8 @@ Applied on 2026-12-27 to the library's lab (`lab/README.md`), through the `iam` 
 * Port 7800 refused a connection without a certificate of the cluster.
 * The three were one cluster still after the leader of PostgreSQL had failed over and every host of the database had restarted.
 
+On 2026-12-27 also as a cluster on Rocky Linux 9, FreeBSD 15.2 and OpenBSD 8.0, with 2 GiB of memory each: the same logins, with the FreeBSD host down and with the OpenBSD one, and a second run that changed nothing.
+
 == Limits
 
 * The course refuses `--limit`, which would set up a member of a cluster as if it were alone.
@@ -210,5 +213,6 @@ Applied on 2026-12-27 to the library's lab (`lab/README.md`), through the `iam` 
 * Behind a load balancer that ends TLS, Keycloak sees the balancer's address as the client's: the module does not set `proxy-headers`.
 * Keycloak is unpacked once: on a host that has it, a new `version` changes nothing.
 * A realm is imported once: later changes of its export reach Keycloak only with `reimport`, which wipes the embedded database.
-* On Alpine, nothing rotates the service's log, `/var/log/keycloak.log`.
+* On Alpine and FreeBSD, nothing rotates the service's log, `/var/log/keycloak.log`.
+* On OpenBSD, nothing starts Keycloak again if it ends by itself.
 * arm64 is supported, but the lab has only tested x86-64.

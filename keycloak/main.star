@@ -11,7 +11,7 @@ each host. The administrator is admin.
 load("@op//local", "local")
 load("//keycloak/keycloak.star", "SHA256", "VERSION", "keycloak", "keycloak_settings")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.13.2,)")
 
 PARAMS = params(
     hosts = param.string(default = "group:kc", doc = "the hosts; several are a cluster, which needs db_url and url"),

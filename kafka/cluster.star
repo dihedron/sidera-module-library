@@ -1,6 +1,6 @@
 """A Kafka cluster in KRaft mode, each host a broker and a controller, over
-mutual TLS. Debian, Ubuntu, RHEL-like and Alpine hosts, in any mix; three or
-five members.
+mutual TLS. Debian, Ubuntu, RHEL-like, Alpine and FreeBSD hosts, in any mix;
+three or five members.
 
     cluster(hosts, settings(...))
     topic(hosts[0], "orders", partitions = 6)
@@ -16,14 +16,14 @@ load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
-load("//platform/platform.star", "daemon", "platforms", "running")
+load("//platform/platform.star", "bash_scripts", "daemon", "places", "platforms", "running")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(
     required = ["grep"],
     provides = provides(
-        packages = ["bash", "curl", "gcompat", "java-21-openjdk-headless", "openjdk-17-jre-headless", "openjdk-21-jre-headless", "openjdk21-jre-headless", "tar"],
+        packages = ["bash", "curl", "gcompat", "java-21-openjdk-headless", "openjdk-17-jre-headless", "openjdk-21-jre-headless", "openjdk21-jre", "openjdk21-jre-headless", "tar"],
         tools = ["bash", "curl", "kafka-cluster.sh", "kafka-metadata-quorum.sh", "kafka-storage.sh", "kafka-topics.sh", "tar"],
     ),
 )
@@ -34,11 +34,12 @@ DATA = "/var/lib/kafka"
 CACHE = "/var/cache/kafka"
 
 # Java, and what Kafka's scripts and native libraries need: bash, and on
-# Alpine the C library's names of glibc
+# Alpine the C library's names of glibc. FreeBSD has a tar of its own
 PACKAGES = {
     "debian": ["openjdk-21-jre-headless"],
     "redhat": ["java-21-openjdk-headless"],
     "alpine": ["openjdk21-jre-headless", "bash", "gcompat"],
+    "freebsd": ["openjdk21-jre", "bash"],
 }
 
 UUID = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
@@ -111,17 +112,19 @@ def member(s, hosts, i, p):
     packages = PACKAGES[p.family]
     if p.os_id == "debian" and p.version == "12":
         packages = ["openjdk-17-jre-headless"]  # it has no Java 21
-    for n, name in enumerate(packages + ["curl", "tar"]):
+    for n, name in enumerate(packages + (["curl", "tar"] if p.kernel == "linux" else ["curl"])):
         pkg.package(h, name = name, update_cache = n == 0, _become = True)
+    places(h, p, ["/opt", "/var/lib"])
     user.group(h, name = "kafka", system = True, _become = True)
     user.user(h, name = "kafka", group = "kafka", system = True, home = DATA, shell = p.nologin, create_home = False, _become = True)
 
     name = "kafka_%s-%s" % (s.scala, s.version)
     archive = "%s/%s.tgz" % (CACHE, name)
-    opt = "/opt/" + name
+    dest = "/opt/" + name
     file.directory(h, path = CACHE, mode = "0755", _become = True)
     file.download(h, url = "%s/%s/%s.tgz" % (s.mirror, s.version, name), sha256 = s.sha256, dest = archive, mode = "0644", _become = True)
-    file.unpack(h, host_src = archive, dest = opt, creates = opt + "/bin/kafka-server-start.sh", strip = 1, _become = True)
+    file.unpack(h, host_src = archive, dest = dest, creates = dest + "/bin/kafka-server-start.sh", strip = 1, _become = True)
+    bash_scripts(h, p, dest + "/bin")
 
     for d in [ETC, ETC + "/tls"]:
         file.directory(h, path = d, owner = "root", group = "kafka", mode = "0750", _become = True)
@@ -129,7 +132,7 @@ def member(s, hosts, i, p):
     read = lambda f: local.read(src = "kafka/templates/" + f).out.content
     pem = template.render("{{.key}}\n{{.cert}}", key = s.keys[h.name], cert = s.certs[h.name])
     changed = [
-        file.link(h, path = HOME, target = opt, force = True, _become = True).changed,
+        file.link(h, path = HOME, target = dest, force = True, _become = True).changed,
         file.content(h, path = ETC + "/tls/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
         file.content(h, path = ETC + "/tls/server.pem", secret_data = pem, mode = "0640", group = "kafka", _become = True).changed,
         file.content(h, path = ETC + "/server.properties", mode = "0644", _become = True, data = template.render(

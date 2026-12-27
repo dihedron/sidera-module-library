@@ -1,7 +1,7 @@
 """Keycloak from its release archive, served over https with the certificate
 given, its realms imported at the first start. Ubuntu, RHEL-like and Alpine
-hosts, and Debian from 13 on: Keycloak needs Java 21. One host, or a cluster of
-several on one PostgreSQL database.
+hosts, Debian from 13 on, FreeBSD and OpenBSD: Keycloak needs Java 21. One host,
+or a cluster of several on one PostgreSQL database.
 
     keycloak(hosts, keycloak_settings(...))
     federation(hosts, s, "acme", urls = ["ldaps://..."], ...)
@@ -18,13 +18,13 @@ load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
-load("//platform/platform.star", "daemon", "platforms", "running")
+load("//platform/platform.star", "daemon", "places", "platforms", "running")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.13.2,)")
 
 TOOLS = tools(
     required = ["grep"],
-    provides = provides(packages = ["curl", "java-21-openjdk-headless", "openjdk-21-jre-headless", "openjdk21-jre-headless", "jq", "tar"], tools = ["curl", "jq", "tar"]),
+    provides = provides(packages = ["curl", "java-21-openjdk-headless", "jdk*", "openjdk-21-jre-headless", "openjdk21-jre", "openjdk21-jre-headless", "jq", "tar"], tools = ["curl", "jq", "tar"]),
 )
 
 # the release the courses install, unless told otherwise
@@ -33,7 +33,10 @@ SHA256 = "2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd"
 
 HOME = "/opt/keycloak"
 ETC = "/etc/keycloak"
-JAVA = {"debian": "openjdk-21-jre-headless", "redhat": "java-21-openjdk-headless", "alpine": "openjdk21-jre-headless"}
+JAVA = {"debian": "openjdk-21-jre-headless", "redhat": "java-21-openjdk-headless", "alpine": "openjdk21-jre-headless", "freebsd": "openjdk21-jre", "openbsd": "jdk%21"}
+
+# where Java is, when it is not on the PATH
+JAVA_PATH = {"openbsd": "/usr/local/jdk-21/bin/java"}
 
 def keycloak_settings(
         version,
@@ -104,6 +107,8 @@ def keycloak(hosts, s):
     for h in hosts:
         if ps[h.name].os_id == "debian" and ps[h.name].version == "12":
             fail("keycloak: %s runs Debian 12, which has no Java 21" % h.name)
+        if ps[h.name].family == "openbsd" and not file.stat(h, path = "/usr/X11R6/lib").out.exists:
+            fail("keycloak: %s has no X11 libraries, which OpenBSD's Java needs: install its file sets xbase, xfont, xserv and xshare" % h.name)
     join([spawn(install, h, ps[h.name], s) for h in hosts])
     # one after another: the first makes the database's tables and the realms,
     # and clients go on with the others
@@ -117,8 +122,9 @@ def keycloak(hosts, s):
 def install(h, p, s):
     """Java, and Keycloak's release, on one host."""
     pkg.package(h, name = JAVA[p.family], update_cache = True, _become = True)
-    for name in ["curl", "tar"]:
+    for name in ["curl", "tar"] if p.kernel == "linux" else ["curl"]:
         pkg.package(h, name = name, _become = True)
+    places(h, p, ["/opt"])
     user.group(h, name = "keycloak", system = True, _become = True)
     user.user(h, name = "keycloak", group = "keycloak", system = True, home = HOME, shell = p.nologin, create_home = False, _become = True)
     file.directory(h, path = HOME, owner = "keycloak", group = "keycloak", mode = "0755", _become = True)
@@ -149,7 +155,9 @@ def server(h, p, s, clustered):
         else:
             c = file.content(h, path = path, data = r, mode = "0600", _become = "keycloak")
         changed = changed or c.changed
-    env = file.content(h, path = ETC + "/keycloak.env", secret_data = environment(s), mode = "0600", _become = True)
+    env = file.content(h, path = ETC + "/keycloak.env", secret_data = environment(s), _become = True,
+                       # OpenBSD's service reads it as its user, the others' as root
+                       **(dict(mode = "0640", group = "keycloak") if p.family == "openbsd" else dict(mode = "0600")))
     args = ["start", "--import-realm", "--hostname=" + s.hostname, "--https-port=%d" % s.port, "--http-enabled=false", "--health-enabled=true",
             "--https-certificate-file=" + ETC + "/tls.crt", "--https-certificate-key-file=" + ETC + "/tls.key"]
     if s.ca:
@@ -161,7 +169,8 @@ def server(h, p, s, clustered):
     else:
         args.append("--cache=local")
     unit = daemon(h, p, "keycloak", description = "Keycloak", command = HOME + "/bin/kc.sh", args = args, user = "keycloak",
-                  env_file = ETC + "/keycloak.env", env = {"JAVA_OPTS_KC_HEAP": "-Xmx" + s.heap})
+                  env_file = ETC + "/keycloak.env", env = dict({"JAVA_OPTS_KC_HEAP": "-Xmx" + s.heap}, **({"JAVA": JAVA_PATH[p.family]} if p.family in JAVA_PATH else {})),
+                  process = "(/bin/sh %s/bin/kc.sh|%s) .*" % (HOME, JAVA_PATH[p.family]) if p.family in JAVA_PATH else "")
     if s.reimport and (changed or env.changed or unit):
         service.service(h, name = "keycloak", state = "stopped", daemon_reload = p.init == "systemd", _become = True)
         file.absent(h, path = HOME + "/data/h2", recurse = True, _become = True)

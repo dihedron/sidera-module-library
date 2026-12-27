@@ -3,7 +3,7 @@
 sidera course test platform
 """
 
-load("//platform/platform.star", "daemon", "platforms", "running")
+load("//platform/platform.star", "bash_scripts", "daemon", "places", "platforms", "running")
 
 def system(family, id, arch = "x86_64", version = "1", kernel = "Linux"):
     return {"returns": {"os": {"family": family, "id": id, "version": version, "name": id + " " + version, "kernel": kernel, "release": "6", "arch": arch, "hostname": "h"}}}
@@ -55,6 +55,16 @@ def test_daemon(ctx):
     daemon(hosts[0], ps["ubuntu"], "demo", description = "Demo", command = "/bin/demo", user = "root", confined = True)
     assert.contains(mock.calls("file.content")[2].args["data"], "LimitCORE=0\n\n[Install]\n")
 
+def test_a_daemon_of_root_on_the_bsds(ctx):
+    # they have no group called root
+    hosts, ps = of(*BSDS)
+    mock.op("file.directory")
+    mock.op("file.content")
+    for h in hosts:
+        daemon(h, ps[h.name], "demo", description = "Demo", command = "/bin/demo", user = "root", run_dir = "demo")
+    for c in mock.calls("file.content"):
+        assert.contains(c.args["data"], '-o "root" -g "wheel" "/var/run/demo"')
+
 def test_daemon_on_the_bsds(ctx):
     hosts, ps = of(*BSDS)
     assert.eq([(ps[n].init, ps[n].kernel, ps[n].arch, ps[n].root_group) for n in BSDS], [(n, n, "amd64", "wheel") for n in BSDS])
@@ -78,6 +88,14 @@ def test_daemon_on_the_bsds(ctx):
     mock.op("file.content", answer = lambda c: {"changed": c.args["path"].startswith("/etc/login.conf.d/")})
     assert.true(daemon(hosts[1], ps["openbsd"], "demo", description = "Demo", command = "/bin/demo", user = "demo", nofile = 1024))
 
+def test_a_script_as_a_daemon(ctx):
+    hosts, ps = of("openbsd")
+    mock.op("file.content")
+    daemon(hosts[0], ps["openbsd"], "demo", description = "Demo", command = "/bin/demo.sh", user = "demo", process = "(/bin/sh /bin/demo.sh|/bin/java .*)")
+    data = mock.calls("file.content")[0].args["data"]
+    # rc.subr sets its own, so it comes after it
+    assert.contains(data[data.find(". /etc/rc.d/rc.subr"):], "\npexp='(/bin/sh /bin/demo.sh|/bin/java .*)'\n")
+
 def test_daemon_refuses_what_an_init_expands(ctx):
     hosts, ps = of("alpine")
     for bad in ["$(id)", "a\tb", "%n", "`id`", "a;b", "\"", "a\nb"]:
@@ -96,3 +114,13 @@ def test_running_does_not_restart_what_it_started(ctx):
     hosts, ps = of("ubuntu")
     mock.op("service.service", changed = True)
     assert.true(running(hosts[0], ps["ubuntu"], "demo", restart = True), "it says that it started it")
+
+def test_what_a_bsd_lacks(ctx):
+    mock.op("file.directory")
+    mock.op("cmd.ensure")
+    hosts, ps = of("ubuntu", "freebsd", "netbsd")
+    for h in hosts:
+        places(h, ps[h.name], ["/opt"])
+        bash_scripts(h, ps[h.name], "/opt/x/bin")
+    assert.eq([(c.host, c.args["group"]) for c in mock.calls("file.directory")], [("freebsd", "wheel"), ("netbsd", "wheel")])
+    assert.eq([c.args["args"][1] for c in mock.calls("cmd.ensure")], ["/usr/local/bin/bash", "/usr/pkg/bin/bash"])

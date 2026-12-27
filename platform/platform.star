@@ -7,12 +7,16 @@ name themselves.
     running(h, ps[h.name], "openbao", restart = changed)
 """
 
+load("@op//cmd", "cmd")
 load("@op//facts", "facts")
 load("@op//file", "file")
 load("@op//local", "local")
 load("@op//service", "service")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
+
+# used on a BSD only, by bash_scripts()
+TOOLS = tools(optional = ["grep", "head", "mktemp"])
 
 # uname -m, to the names that releases use
 ARCHS = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
@@ -63,7 +67,19 @@ def platforms(hosts, supported, module):
         fail("%s: %s: supported are the families %s, on amd64 and arm64" % (module, "; ".join(wrong), ", ".join(supported)))
     return out
 
-def daemon(h, p, name, description, command, user, args = [], env_file = "", env = {}, run_dir = "", notify = False, nofile = 0, after = [], confined = False):
+def places(h, p, paths):
+    """Makes the directories paths, such as /opt and /var/lib, which every
+    Linux has and no BSD."""
+    for path in paths if p.kernel != "linux" else []:
+        file.directory(h, path = path, owner = "root", group = p.root_group, mode = "0755", _become = True)
+
+def bash_scripts(h, p, dir):
+    """Has the scripts of dir that ask for /bin/bash run with the bash of a
+    BSD's package, which is elsewhere. dir is a copy of the module's own."""
+    if p.kernel != "linux":
+        cmd.ensure(h, src = "platform/scripts/bash.sh", args = [dir, "/usr/pkg/bin/bash" if p.kernel == "netbsd" else "/usr/local/bin/bash"], _become = True)
+
+def daemon(h, p, name, description, command, user, args = [], env_file = "", env = {}, run_dir = "", notify = False, nofile = 0, after = [], confined = False, process = ""):
     """Writes the definition of the service name for the init system of h: a
     systemd unit, or an OpenRC or rc.d script. Returns whether it changed.
 
@@ -87,6 +103,9 @@ def daemon(h, p, name, description, command, user, args = [], env_file = "", env
       or a profile for the program (slapd). systemd's own isolation is then
       left off: NoNewPrivileges keeps a program out of its SELinux domain,
       and a private view of the file system hides the log from AppArmor.
+    process: OpenBSD finds a service by its command line, which is not command
+      and args where these are a script: an extended regular expression that
+      matches the whole line, of a program that takes the script's place too.
     """
     for a in [command, run_dir] + args + env.values():
         for c in a.elems():
@@ -99,8 +118,8 @@ def daemon(h, p, name, description, command, user, args = [], env_file = "", env
     quote = '\\"%s\\"' if p.init in ["openrc", "freebsd"] else '"%s"'
     text = template.render(
         local.read(src = "platform/templates/service." + p.init).out.content,
-        name = name, description = description, command = command, args = " ".join([quote % a if " " in a else a for a in args]), run_dir = run_dir, user = user,
-        env_file = env_file, env = ["%s=%s" % (k, env[k]) for k in sorted(env)], notify = notify, nofile = nofile, after = after, confined = confined,
+        name = name, description = description, command = command, args = " ".join([quote % a if " " in a else a for a in args]), run_dir = run_dir, user = user, group = p.root_group if user == "root" else user,
+        env_file = env_file, env = ["%s=%s" % (k, env[k]) for k in sorted(env)], notify = notify, nofile = nofile, after = after, confined = confined, process = process,
     )
     changed = False
     if p.init == "freebsd":

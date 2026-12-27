@@ -35,14 +35,14 @@ def openbao_only(ctx):
 def iam_only(ctx):
     p = ctx.params
     three = [h for h in ctx.fleet.select("group:identity")]
-    alone = ctx.fleet.host("iam4")
+    names = [h.name for h in ctx.fleet.select("group:iam")] if "iam" in ctx.fleet.groups else []
     ldaps = {}
-    for hosts in [three, [alone]]:
+    for hosts in [three] + ([[ctx.fleet.host("iam4")]] if "iam4" in names else []):
         # alice is added to one host, and the others know her
         cmd.ensure(hosts[0], args = at_ldap(hosts[0], p), secret_env = {"ALICE": secret(p.alice_password)}, _become = True, src = "alice.sh")
         for h in hosts:
             ldaps[h.name] = retry(lambda: ldap(h, p), attempts = 10, delay = "1s")
-    members = three + [ctx.fleet.host("iam5")]
+    members = three + ([ctx.fleet.host("iam5")] if "iam5" in names else [])
     for i, h in enumerate(members):
         # her session is known to another member too
         keycloak(h, three[i - 1] if h in three else h, p)
@@ -158,7 +158,7 @@ def openbao(hosts, p):
 # the CAs are in directories of root and the service's group: root reads them
 def at_ldap(h, p):
     """The address, the base and the CA of the directory on h."""
-    ca = [d + "/tls/ca.crt" for d in ["/etc/ldap", "/etc/openldap"] if file.stat(h, path = d + "/tls/ca.crt", _become = True).out.exists][0]
+    ca = [d + "/tls/ca.crt" for d in ["/etc/ldap", "/etc/openldap", "/usr/local/etc/openldap"] if file.stat(h, path = d + "/tls/ca.crt", _become = True).out.exists][0]
     return [h.address, ",".join(["dc=" + part for part in p.domain.split(".")]), ca]
 
 def ldap(h, p):

@@ -71,9 +71,9 @@ def test_second_run(ctx):
     assert.eq(mock.calls("service.restart"), [])
 
 def test_refusals(ctx):
-    installed(systems = dict(SYSTEMS, e2 = system("freebsd", "freebsd")))
+    installed(systems = dict(SYSTEMS, e2 = system("openbsd", "openbsd")))
     hosts = nodes()
-    assert.fails(lambda: cluster(hosts, config(hosts)), "e2 runs freebsd 1")
+    assert.fails(lambda: cluster(hosts, config(hosts)), "e2 runs openbsd 1")
     assert.fails(lambda: cluster(nodes(2), config(hosts)), "a cluster has 1, 3 or 5")
     assert.fails(lambda: cluster(hosts, config(nodes(1))), "no certificate or key for e2")
     for name in ["", "member", "a b", "a/b"]:
@@ -90,3 +90,18 @@ def test_drill(ctx):
     assert.eq(drill(nodes()), {"first": "e1", "second": "e2"})
     assert.eq([(c.host, c.args["state"]) for c in mock.calls("service.service")], [("e1", "stopped"), ("e1", "started")])
     assert.fails(lambda: drill(nodes(1)), "needs 3 or 5")
+
+def test_freebsd(ctx):
+    freebsd = {"returns": {"os": {"family": "freebsd", "id": "freebsd", "version": "15.2", "name": "FreeBSD 15.2", "kernel": "FreeBSD", "release": "15.2", "arch": "amd64", "hostname": "h"}}}
+    installed(systems = dict(SYSTEMS, e3 = freebsd))
+    hosts = nodes()
+    cluster(hosts, config(hosts))
+    assert.eq([c.args["name"] for c in mock.calls("pkg.package") if c.host == "e3"], ["coreos-etcd36"])
+    # the package's programs are not replaced
+    assert.eq(sorted({c.host: True for c in mock.calls("file.link") + mock.calls("file.download")}), ["e1", "e2"])
+    assert.contains([c.args["data"] for c in mock.calls("file.content") if c.args["path"] == "/usr/local/etc/rc.d/etcd"][0], "/usr/local/bin/etcd --name=e3 ")
+    # nothing to look up for FreeBSD alone
+    installed(systems = {"e1": freebsd})
+    before = len(mock.calls("http.get"))
+    cluster(nodes(1), config(nodes(1)))
+    assert.eq(len(mock.calls("http.get")), before)

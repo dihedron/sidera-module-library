@@ -1,6 +1,6 @@
 # Kafka cluster
 
-An [Apache Kafka](https://kafka.apache.org) cluster in KRaft mode, without ZooKeeper, over mutual TLS. For Debian, Ubuntu, Rocky Linux, AlmaLinux and Alpine hosts, in any mix; three or five members, each a broker and a controller.
+An [Apache Kafka](https://kafka.apache.org) cluster in KRaft mode, without ZooKeeper, over mutual TLS. For Debian, Ubuntu, Rocky Linux, AlmaLinux, Alpine and FreeBSD hosts, in any mix; three or five members, each a broker and a controller.
 
 - Kafka comes from Apache's release archive, checked against the SHA-256 you give, and runs on Java 21 (17 on Debian 12).
 - Every connection shows a certificate of the cluster's CA: between members, and from clients. There is no listener without TLS.
@@ -26,11 +26,11 @@ Keep the hosts in the same order: it gives them their node ids.
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.9.0", "cluster", "settings", "topic")
+load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.10.0", "cluster", "settings", "topic")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 
 def main(ctx):

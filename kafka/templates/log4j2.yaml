@@ -1,5 +1,5 @@
 # Managed by sidera (sidera-module-library): the log goes to the journal, or on
-# Alpine to /var/log/kafka.log. Kafka's own configuration writes files that
+# Alpine and FreeBSD to /var/log/kafka.log. Kafka's own configuration writes files that
 # nothing ever deletes.
 Configuration:
   Appenders:

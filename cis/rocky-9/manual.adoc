@@ -200,12 +200,12 @@ sidera course apply -f fleet.star -p level=2 -p reboot=true \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/main.star@v0.9.0",
+load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/main.star@v0.10.0",
      "harden")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 ----
 

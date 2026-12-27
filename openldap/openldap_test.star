@@ -9,6 +9,9 @@ load("//openldap/main.star", "main")
 def system(family, id = "", version = "1"):
     return {"returns": {"os": {"family": family, "id": id or family, "version": version, "name": (id or family) + " " + version, "kernel": "Linux", "release": "6", "arch": "x86_64", "hostname": "h"}}}
 
+def bsd(family):
+    return {"returns": {"os": {"family": family, "id": family, "version": "15.2", "name": family, "kernel": {"freebsd": "FreeBSD", "openbsd": "OpenBSD"}[family], "release": "15.2", "arch": "amd64", "hostname": "h"}}}
+
 def installed(os = system("debian")):
     mock.op("facts.gather", answer = lambda c: os)
     mock.op("file.stat", returns = {"exists": False, "type": "absent"})
@@ -133,3 +136,18 @@ def test_account(ctx):
 
 def test_refuses_a_limit(ctx):
     assert.fails(lambda: main(struct(fleet = struct(limit = "host:a"))), "--limit would set up a member")
+
+def test_directory_on_the_bsds(ctx):
+    want = {
+        "freebsd": ("openldap26-server", "/usr/local/etc/openldap/iam.conf", "/var/db/openldap-data/iam", "/usr/local/etc/rc.d/iam_openldap"),
+        "openbsd": ("openldap-server--", "/etc/openldap/iam.conf", "/var/openldap-data/iam", "/etc/rc.d/iam_openldap"),
+    }
+    for family, (package, path, data, rc) in want.items():
+        installed(bsd(family))
+        replicas()
+        directory([host(family, address = "10.0.1.1"), host("o" + family, address = "10.0.1.2")], config(family, "o" + family, replicator_password = secret("env:REPL")))
+        assert.eq([c.args["name"] for c in mock.calls("pkg.package") if c.host == family], [package])
+        files = {c.args["path"]: c.args for c in mock.calls("file.content") if c.host == family}
+        assert.true(path in files, path)
+        assert.contains(files[rc]["data"], "/usr/local/libexec/slapd")
+        assert.true(data in [c.args["path"] for c in mock.calls("file.directory") if c.host == family], data)

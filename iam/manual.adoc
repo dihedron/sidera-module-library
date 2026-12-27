@@ -31,7 +31,7 @@ The hosts of the three can be the same ones.
 
 == What it needs
 
-Hosts:: Those of the modules, which may run different systems. Debian 12 has no Java 21: it can hold the directory or the database, and not Keycloak. Alpine can hold all but the database.
+Hosts:: Those of the modules, which may run different systems. Debian 12 has no Java 21: it can hold the directory or the database, and not Keycloak. Alpine, FreeBSD and OpenBSD can hold all but the database.
 TLS:: A CA, and a certificate and key for each host, for its address. Those of Keycloak's hosts also hold the name in `keycloak_url`, and those of PostgreSQL's also `127.0.0.1`, as a server and as a client.
 A load balancer:: In front of a cluster of Keycloak, at `keycloak_url`. The module does not install one.
 Secrets:: The passwords in the table below; each is read only when it is needed.
@@ -64,6 +64,7 @@ Secrets:: The passwords in the table below; each is read only when it is needed.
 |`db_url` |(empty) |A PostgreSQL database that is there, as a `+jdbc:postgresql://+` URL, instead of `db`.
 |`db_username` |`keycloak` |The user of `db_url`.
 |`db_password` |`env:KC_DB_PASSWORD` |The password of Keycloak's database. Used with `db` or `db_url`.
+|`db_clients` |(empty) |CIDRs that may connect to the PostgreSQL cluster of `db`, besides the hosts of Keycloak: such as the address of a router that hides them (NAT).
 |`postgres_password` |`env:PG_PASSWORD` |The password of the superuser `postgres`. Used with `db`.
 |`pg_replicator_password` |`env:REPL_PASSWORD` |The password of PostgreSQL's replication user. Used with `db`.
 |===
@@ -74,6 +75,7 @@ Secrets:: The passwords in the table below; each is read only when it is needed.
 
 `iam(lhs, khs, dbs, p, read)`:: All of it, on the hosts of OpenLDAP, Keycloak and PostgreSQL, with the parameters `p`; `read` gives a file of the directory `tls`. It refuses what cannot work before it changes anything.
 `ldap(lhs, p, read)`, `postgresql(dbs, khs, p, read)`, `login(khs, dbs, p, read)`:: The directory; the database, whose URL it returns; Keycloak on it, whose settings it returns.
+`clients_of(khs, more)`:: The CIDRs that PostgreSQL lets in: the hosts of Keycloak, and `more`.
 `url_of(dbs)`:: The URL of the database `keycloak` on `dbs`.
 `some(ctx, sel)`:: The hosts that `sel` selects; it fails if a selection that is not empty finds none.
 `certs(hosts, p, read)`:: The certificates and the keys of `hosts`, by name.
@@ -104,14 +106,14 @@ The passwords come from the environment variables of the table, unless a paramet
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.9.0",
+load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.10.0",
      "account", "base_of", "directory", "ldap_settings", "tree")
-load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.9.0",
+load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.10.0",
      "SHA256", "VERSION", "federation", "keycloak", "keycloak_settings")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    sidera = "[0.13.2,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 
 def main(ctx):
@@ -163,9 +165,11 @@ Applied on 2026-12-27 to the library's lab (`lab/README.md`) of LXD virtual mach
 |Restart of the three hosts at once |Every service came back by itself, and the same checks passed
 |===
 
+On 2026-12-27 also with OpenLDAP and Keycloak on Rocky Linux 9, FreeBSD 15.2 and OpenBSD 8.0, and the same PostgreSQL: a second run took 9 s and changed nothing, and a person logged in on the hosts left while each BSD in turn was down. The BSDs reached PostgreSQL through NAT, which `db_clients` let in.
+
 == Limits
 
 * The course refuses `--limit`, which would set up a member of a cluster as if it were alone.
-* `patroni` takes its other settings, such as `clients` or `pg_major`, from its defaults: a project that needs others loads the modules itself.
+* `patroni` takes its other settings, such as `pg_major`, from its defaults: a project that needs others loads the modules itself.
 * A new `federation_password` is set in the directory first and in Keycloak a moment later: people of the directory cannot log in in between.
 * The limits of each module are in its manual.

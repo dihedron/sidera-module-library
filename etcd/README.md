@@ -1,8 +1,8 @@
 # etcd cluster
 
-[etcd](https://etcd.io) over mutual TLS, on one, three or five hosts: Debian, Ubuntu, Rocky Linux, AlmaLinux and Alpine, in any mix. The [Patroni module](../patroni) loads it.
+[etcd](https://etcd.io) over mutual TLS, on one, three or five hosts: Debian, Ubuntu, Rocky Linux, AlmaLinux, Alpine and FreeBSD, in any mix. The [Patroni module](../patroni) loads it.
 
-- etcd comes from its release, checked against the published `SHA256SUMS`, and runs as its own user.
+- etcd comes from its release, checked against the published `SHA256SUMS`, or on FreeBSD from its package, and runs as its own user.
 - Members and clients get in with a certificate of the cluster's CA only. Whoever has one can change everything: give etcd a CA of its own.
 - A change restarts one member after another, each once the cluster is whole again.
 

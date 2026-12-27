@@ -109,3 +109,13 @@ def test_topic(ctx):
     mock.op("cmd.ensure")
     topic(nodes(1)[0], "orders", partitions = 6)
     assert.eq(mock.calls("cmd.ensure")[0].args["args"], ["10.0.0.1:9092", "orders", "6", "3"])
+
+def test_freebsd(ctx):
+    freebsd = {"returns": {"os": {"family": "freebsd", "id": "freebsd", "version": "15.2", "name": "FreeBSD 15.2", "kernel": "FreeBSD", "release": "15.2", "arch": "amd64", "hostname": "h"}}}
+    installed(n = 3, systems = dict(SYSTEMS, k3 = freebsd))
+    hosts = nodes(3)
+    cluster(hosts, config(hosts))
+    assert.eq([c.args["name"] for c in mock.calls("pkg.package") if c.host == "k3"], ["openjdk21-jre", "bash", "curl"])
+    bash = [(c.host, c.args["args"]) for c in mock.calls("cmd.ensure") if c.args["src"] == "platform/scripts/bash.sh"]
+    assert.eq(bash, [("k3", ["/opt/kafka_2.13-4.4.0/bin", "/usr/local/bin/bash"])])
+    assert.eq([c.host for c in mock.calls("file.directory") if c.args["path"] == "/opt"], ["k3"])

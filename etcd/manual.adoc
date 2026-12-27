@@ -18,7 +18,7 @@ sidera's own manual covers the engine: courses, the fleet, parameters, secrets a
 
 == What it does
 
-It installs an etcd cluster of one, three or five members from etcd's release archive, checked against the published `SHA256SUMS`. The hosts may run different systems, in any mix.
+It installs an etcd cluster of one, three or five members from etcd's release archive, checked against the published `SHA256SUMS`; on FreeBSD, which etcd releases nothing for, from FreeBSD's package. The hosts may run different systems, in any mix.
 
 * Everything is mutual TLS: a member lets in other members, and clients, only with a certificate of the cluster's CA. Nothing listens in the clear.
 * etcd runs as the user `etcd`, as the service `etcd`, with its data in `/var/lib/etcd/NAME`.
@@ -28,9 +28,9 @@ The course returns the endpoints, `HOST:PORT`, that clients name. The `patroni` 
 
 == What it needs
 
-Hosts:: One, three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64. Any other number, or another system, is refused before anything changes. A cluster of one stops with its host.
+Hosts:: One, three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux), Alpine or FreeBSD, on x86-64 or arm64. Any other number, or another system, is refused before anything changes. A cluster of one stops with its host.
 SELinux:: The module works with SELinux enforcing, whose mode it never changes.
-Network:: The members reach each other on 2380, and clients reach them on 2379. The controller and the hosts reach `github.com`, for the release.
+Network:: The members reach each other on 2380, and clients reach them on 2379. The controller and the hosts reach `github.com`, for the release; FreeBSD hosts reach their package repository.
 TLS:: A CA, and a certificate and key for each member. A certificate names the member's address and `127.0.0.1`, and serves both as a server and as a client (`serverAuth` and `clientAuth`).
 A CA of its own:: etcd has no users here: whoever has a certificate of the CA can read and change everything. Give etcd a CA that signs for its members and its clients only.
 
@@ -41,7 +41,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 [cols="2,3,2,3,2",options="header"]
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
-| `cluster.star` | - | - | `tar` | `etcd`, `etcdctl`, `etcdutl`, `tar`
+| `cluster.star` | - | - | `tar`; `coreos-etcd*` | `etcd`, `etcdctl`, `etcdutl`, `tar`
 |===
 
 == Settings
@@ -56,7 +56,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 |`hosts` |`group:etcd` |The members: 1, 3 or 5 hosts.
 |`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member.
-|`version` |`3.6.5` |etcd's release.
+|`version` |`3.6.5` |etcd's release. A FreeBSD host has the package of the same minor version, such as `coreos-etcd36`, whose last number may differ: etcd allows that within a cluster.
 |`name` |`etcd` |The name of the cluster.
 |===
 
@@ -83,7 +83,8 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns its endpoints.
 `member(s, hosts, h, p, archive)`:: etcd, the certificates and the service of one member, on the platform `p`. `cluster()` calls it for each host.
 `endpoints_of(hosts)`:: Where clients reach the members: `HOST:PORT` for each.
-`releases(hosts, ps, version)`:: By host name, the release archive for its processor, with its hash.
+`releases(hosts, ps, version)`:: By host name, the release archive for its processor, with its hash; `None` for a FreeBSD host.
+`release(h, version, archive)`:: Installs the programs of the release on a Linux host. `member()` calls it.
 `sha256_of(sums, name)`:: The hash of the file `name` in a `SHA256SUMS` listing. It fails when the file is not listed.
 `etcdctl(hosts, h, args)`:: What `etcdctl` prints on the member `h`, with `hosts` as its endpoints.
 `healthy(hosts)`:: Fails unless every member answers.
@@ -110,12 +111,12 @@ sidera course apply -f fleet.star -p hosts=group:etcd -p tls=pki etcd/main.star
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:etcd/cluster.star@v0.9.0",
+load("@git//github.com/dihedron/sidera-module-library:etcd/cluster.star@v0.10.0",
      "cluster", "settings")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 
 def main(ctx):
@@ -148,10 +149,15 @@ Applied on 2026-12-26 to the library's lab (`lab/README.md`), with etcd 3.6.5: a
 * The service starts by itself after the restart of every host.
 * A second run changes nothing.
 
+On 2026-12-27 the same on three FreeBSD 15.2 hosts, with etcd from FreeBSD's package, and on a cluster that mixes Rocky Linux 9, Alpine 3.23 and FreeBSD 15.2.
+
 == Limits
 
 * The members of a cluster cannot be added, removed or replaced: use `etcdctl member`.
+* The members reach each other without NAT: etcd refuses one that comes from an address its certificate does not name.
 * There are no users and no rights: see "A CA of its own".
-* On Alpine, nothing rotates the service's log, `/var/log/etcd.log`.
+* On FreeBSD, `pkg upgrade` changes etcd, not this module.
+* OpenBSD and NetBSD are refused: they have no current etcd.
+* On Alpine and FreeBSD, nothing rotates the service's log, `/var/log/etcd.log`.
 * A new `version` must be one that etcd can upgrade to: one minor version at a time.
 * arm64 is supported, but the lab has only tested x86-64.

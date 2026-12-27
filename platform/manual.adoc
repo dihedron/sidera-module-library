@@ -45,6 +45,8 @@ Hosts of those families, on x86-64 or arm64. It installs nothing.
 
 `platforms(hosts, supported, module)`:: The platform of each host, by its name, with these fields: `family`; `os_id` and `version`, as the system says them; `kernel` (`linux`, `freebsd`, `openbsd` or `netbsd`); `arch` (`amd64` or `arm64`, as releases call them); `init` (`systemd`, `openrc`, or the name of the BSD); `nologin`; and `root_group`, the group of root's files (`root`, or `wheel` on a BSD). It fails with the name of every host whose family is not in `supported`; `module` starts the message.
 `daemon(h, p, name, description, command, user, ...)`:: Writes the systemd unit, or the OpenRC or rc.d script, of the service `name` on the platform `p`. It returns whether the file changed. Further arguments are in the table below.
+`places(h, p, paths)`:: Makes the directories `paths`, such as `/opt` and `/var/lib`, which every Linux has and no BSD.
+`bash_scripts(h, p, dir)`:: On a BSD, has the scripts of `dir`, a copy of the module's own, run with the `bash` of the package instead of `/bin/bash`, which is not there. The course installs the package. `platform.star` uses `grep`, `head` and `mktemp` for it.
 `running(h, p, name, restart = False)`:: Starts the service `name`, now and at boot, and returns whether it had to. With `restart`, it restarts one that ran already.
 
 [cols="2,1,5"]
@@ -61,18 +63,19 @@ Hosts of those families, on x86-64 or arm64. It installs nothing.
 |`nofile` |`0` |The limit of open files; 0 keeps the system's. The kernel's own limit holds on a BSD, and FreeBSD already gives all of it.
 |`after` |`[]` |Services of the same host to start first. OpenBSD starts them in the order they were enabled.
 |`confined` |`False` |The distribution has a SELinux domain or an AppArmor profile for the program: systemd's own isolation is left off, as it would keep the program out of it.
+|`process` |`""` |For a `command` that is a script. OpenBSD finds a service by its whole command line: an extended regular expression that matches it, and that of a program which takes the script's place.
 |===
 
 == A course
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:platform/platform.star@v0.9.0",
+load("@git//github.com/dihedron/sidera-module-library:platform/platform.star@v0.10.0",
      "daemon", "platforms", "running")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 
 def main(ctx):
