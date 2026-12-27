@@ -1,0 +1,127 @@
+= The Patroni on LXD Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The patroni-lxd module of sidera-module-library: day-to-day work on a Patroni cluster on LXD
+
+[preface]
+== About this manual
+
+It describes the `patroni-lxd` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It looks after a Patroni cluster, made by the module `patroni`, whose members are virtual machines that the module `lxd-nodes` made:
+
+* shows each machine, and the role and the state of its member;
+* cuts the power of the leader, and waits until another member leads;
+* restarts a member, or starts one that is down, and waits until the cluster is whole.
+
+It installs nothing. To make the machines and the cluster, apply `lxd-nodes/main.star` and `patroni/main.star`; to stop any machine, `lxd-nodes/power.star`; to delete everything, `lxd-nodes/teardown.star`.
+
+== What it needs
+
+LXD:: The plugin `lxd` of sidera, 0.6.0 or later, and the machines of `lxd-nodes`. A machine that it did not make is refused.
+A cluster:: Members that have the same names in the fleet and in LXD, with etcd on the members, as `patroni` installs it unless told otherwise.
+
+== The courses' parameters
+
+`patroni-lxd/status.star` shows the cluster and changes nothing. `patroni-lxd/stop-leader.star` stops the leader. `patroni-lxd/restart.star` restarts one member. All take these parameters (`-p NAME=VALUE`):
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`project` |(required) |The LXD project of the machines.
+|`hosts` |`group:db` |The members of the cluster, in the fleet.
+|`scope` |`pg` |The name of the cluster.
+|`node` |(required) |`restart.star` only: the member to restart.
+|===
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p project=shop patroni-lxd/status.star
+sidera course apply -f fleet.star -p project=shop patroni-lxd/stop-leader.star
+sidera course apply -f fleet.star -p project=shop -p node=pg1 patroni-lxd/restart.star
+----
+
+== Functions
+
+`patroni-lxd/ops.star` holds the module. `lx` is what `connect()` of `lxd-nodes` returns, `hosts` the members, and `s` the settings of the cluster, of which only `scope` counts here.
+
+`status(lx, hosts, s)`:: For each member, a text such as `Running: Leader, running`. Without a majority of the members nobody can say who leads: it warns, and the roles are `role unknown`.
+`stop_leader(lx, hosts, s)`:: Cuts the power of the leader and waits up to two minutes for another one. It returns both, as `stopped` and `leader`.
+`restart(lx, hosts, s, name)`:: Stops the member if it runs, starts it, and waits until the cluster is whole. It returns the leader. While others are down it names them in a warning, does not wait for the cluster, and returns `None`.
+`main(ctx)`:: The courses.
+
+`stop_leader()` and `restart()` refuse to take down a member that runs when no majority would be left: with three members, when one is down already; with five, when two are.
+
+A stop is as if the power was cut: PostgreSQL does not shut down in order. Clients of the leader lose their connections, and what was committed stays.
+
+== A course
+
+A project needs one file, with a course for each task:
+
+[source,python]
+----
+# ops.star
+load("@git//github.com/dihedron/sidera-module-library:lxd-nodes/nodes.star@v0.12.0",
+     "connect")
+load("@git//github.com/dihedron/sidera-module-library:patroni-lxd/ops.star@v0.12.0",
+     cluster_restart = "restart", cluster_status = "status", cluster_stop = "stop_leader")
+
+REQUIRES = requires(
+    sidera = "[0.14.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
+)
+PARAMS = params(node = param.string(default = "", doc = "the member to restart"))
+
+LX = struct(project = "shop")
+S = struct(scope = "pg")
+
+def members(ctx):
+    return [h for h in ctx.fleet.select("group:db")]
+
+def status(ctx):
+    return cluster_status(connect(LX), members(ctx), S)
+
+def stop_leader(ctx):
+    return cluster_stop(connect(LX), members(ctx), S)
+
+def restart(ctx):
+    return cluster_restart(connect(LX), members(ctx), S, ctx.params.node)
+----
+
+[source,bash]
+----
+sidera course apply ops.star:status
+sidera course apply ops.star:stop_leader
+sidera course apply ops.star:restart -p node=pg1
+----
+
+== Tests
+
+`sidera course test patroni-lxd` runs `patroni-lxd/ops_test.star` against a mocked LXD and a mocked cluster: the status, also without a majority; the stop of the leader, and its refusal; clusters of three and of five; a restart, also with others down; and machines that are not of `lxd-nodes`.
+
+== On the lab
+
+Applied on 2026-12-27 to a cluster of three Ubuntu 24.04 machines, with etcd on them:
+
+* the leader was stopped and another member led 11 seconds after the course began; a second stop was refused, as two members were left;
+* the stopped member came back, and a running standby was restarted, each with the cluster whole at the end;
+* with two of three members stopped, the status said which machines ran and that the cluster did not answer. The restart of the last one was refused, and the two others brought the cluster back.
+
+The course of the section above was one of those applied.
+
+== Limits
+
+* The majority is counted on the members: with etcd on hosts of its own, look after its majority yourself.
+* It does not see a member that runs but does not follow: `patroni-lxd/status.star` shows it.
+* Two runs at the same time can each stop a member.

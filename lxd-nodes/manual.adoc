@@ -130,6 +130,27 @@ The whole file is checked before anything is made: an unknown field, a name or a
 |`volumes` |`false` |Delete the machines' disks of `disks` too, with their data. Without it they stay, and a node made again under the same name gets them back.
 |===
 
+`lxd-nodes/power.star` stops, starts or restarts one machine, and returns the state of each:
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`project` |(required) |The LXD project.
+|`node` |none |The machine. Empty changes none.
+|`state` |`running` |What it becomes: `running`, `stopped` or `restarted`. A stop is as if the power was cut.
+|===
+
+`lxd-nodes/teardown.star` deletes for good all that a file made, with the data: the machines, also those that left the file, their disks, the project, and the network if the file has its `subnet`. The pool stays. It deletes nothing if one of them is not the module's, and the project `default` is refused.
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`nodes` |(required) |The YAML file.
+|`project` |(required) |The project of the file, to confirm.
+|===
+
 == Changes
 
 [cols="3,5"]
@@ -149,7 +170,7 @@ A disk that holds anything is never formatted, and a disk is not mounted over a 
 
 == Functions
 
-`lxd-nodes/nodes.star` holds the module; `main.star` and `down.star` are the courses that apply it as it is.
+`lxd-nodes/nodes.star` holds the module; `main.star`, `down.star`, `power.star` and `teardown.star` are the courses that apply it as it is.
 
 `read(text)`:: Checks the YAML text of a file of machines, and returns what the other functions take.
 `check(data)`:: The same for data that a course has made itself.
@@ -158,7 +179,10 @@ A disk that holds anything is never formatted, and a disk is not mounted over a 
 `machines(lx, spec, ...)`:: The same, but returns for each machine a dict of what `host()` takes.
 `fleet(made)`:: The text of a fleet file, from what `machines()` returned.
 `remove(lx, names, volumes = False)`:: Deletes machines that this module made.
-`main(ctx)`:: The courses of `main.star` and `down.star`.
+`teardown(lx, spec)`:: Deletes all that the file made, but its pool. A second run finds nothing to do.
+`states(lx)`:: The state in LXD of each machine that this module made, by name, such as `Running`.
+`power(lx, name, state)`:: Starts a machine (`running`) and waits for it, or cuts its power (`stopped`). It returns `False` if a simulation left it undone.
+`main(ctx)`:: The courses.
 
 == A course
 
@@ -195,7 +219,7 @@ The project pins the plugin `lxd` in its `sidera.lock`, with `sidera plugin inst
 
 == Tests
 
-`sidera course test lxd-nodes` runs `lxd-nodes/nodes_test.star` against a mocked LXD: the example above, each error of the file, a second run, each change, with and without a restart, a machine of someone else, a node that left the file, and the deletion.
+`sidera course test lxd-nodes` runs `lxd-nodes/nodes_test.star` against a mocked LXD: the example above, each error of the file, a second run, each change, with and without a restart, a machine of someone else, a node that left the file, the power, and the deletion of a machine and of everything.
 
 == On the lab
 
@@ -206,6 +230,7 @@ Applied on 2026-12-27 to LXD 5.21 with machines of 1 GiB: Ubuntu 24.04, Debian 1
 * A new disk was mounted without a restart. More memory, a larger root disk and a new network were left out with a warning, then applied with `restart = true`, and the run after changed nothing.
 * A machine added to the file was made, and one taken away was named and left running.
 * `down.star` deleted machines, their disks only with `volumes=true`, and refused an instance that the module had not made. A machine made again found its disk with the data.
+* `power.star` stopped machines and gave the state of all. `teardown.star` refused the name of another project, deleted three machines, the project and the network, and found nothing to do the second time.
 
 The library's own lab, up to 20 machines, is made by this module.
 

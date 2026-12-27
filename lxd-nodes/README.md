@@ -11,6 +11,8 @@ One YAML file describes machines; the module makes them on [LXD](https://canonic
 sidera plugin install lxd@0.6.0 ./sidera-lxd    # once, from a checked release of sidera-lxd-plugin
 sidera course apply -p nodes=nodes.yaml -p key=$HOME/.ssh/id_ed25519.pub -p fleet=shop.star lxd-nodes/main.star
 sidera course apply -p project=shop -p 'delete=["web-01"]' lxd-nodes/down.star
+sidera course apply -p project=shop -p node=web-01 -p state=restarted lxd-nodes/power.star
+sidera course apply -p nodes=nodes.yaml -p project=shop lxd-nodes/teardown.star    # everything, with the data
 ```
 
 [`testdata/shop.yaml`](testdata/shop.yaml) is an example of the file.

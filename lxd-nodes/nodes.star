@@ -1,6 +1,7 @@
 """Virtual machines on LXD from a YAML file: read() checks its text, connect()
 opens the project it names, and nodes() makes the machines, or completes them,
-and returns their hosts. remove() deletes machines by name.
+and returns their hosts. states() and power() look after them, remove() deletes
+machines by name, and teardown() everything that a file made but its pool.
 """
 
 load("@op//lxd", "lxd")
@@ -481,11 +482,50 @@ def remove(lx, names, volumes = False):
         if name in there and there[name]["config"].get(OWNER) != "yes":
             fail("%s: this module did not make it" % name)
     join([spawn(lxd.instance, lx.machines, name = name, type = "virtual-machine", state = "absent") for name in names])
-    if not volumes:
-        return
+    if volumes:
+        # NODE-DISK: a disk has no - in its name
+        _drop_volumes(lx, lambda v: v.rpartition("-")[0] in names)
+
+def _drop_volumes(lx, wanted):
+    """Deletes the disks of this module whose names wanted() accepts."""
     for path in _query(lx.machines, "/1.0/storage-pools") or []:
         pool = path.rpartition("/")[2]
         for v in _query(lx.machines, "/1.0/storage-pools/%s/volumes/custom?recursion=1" % pool) or []:
-            # NODE-DISK: a disk has no - in its name
-            if v["name"].rpartition("-")[0] in names and v["config"].get(OWNER) == "yes":
+            if wanted(v["name"]) and v["config"].get(OWNER) == "yes":
                 lxd.storage_volume(lx.machines, pool = pool, name = v["name"], content_type = v["content_type"], state = "absent")
+
+def teardown(lx, spec):
+    """Deletes the machines of the project, their disks, the project, and the
+    network if the file makes it. Everything has to be this module's."""
+    if spec.project == "default":
+        fail("the project default stays: delete its machines with remove()")
+    there = _instances(lx)
+    made = {"the project " + spec.project: "/1.0/projects/" + spec.project}
+    if "subnet" in spec.network:
+        made["the network " + spec.network["name"]] = "/1.0/networks/" + spec.network["name"]
+    found = {what: _query(lx.server, path) for what, path in made.items()}
+    found.update(there or {})
+    theirs = [what for what, o in found.items() if o != None and o["config"].get(OWNER) != "yes"]
+    if theirs:
+        fail("nothing deleted: this module did not make " + ", ".join(sorted(theirs)))
+    if there != None:
+        remove(lx, list(there))
+        _drop_volumes(lx, lambda v: True)
+        lxd.project(lx.server, name = spec.project, state = "absent")
+    if "subnet" in spec.network:
+        lxd.network(lx.server, name = spec.network["name"], state = "absent")
+
+def states(lx):
+    """The machines of this module by name, and the state of each in LXD, such as Running or Stopped."""
+    return {n: i["status"] for n, i in (_instances(lx) or {}).items() if i["config"].get(OWNER) == "yes"}
+
+def power(lx, name, state):
+    """Starts a machine (running) and waits for it, or stops it as if its power
+    was cut (stopped). Returns False if a simulation left it undone."""
+    if state not in ("running", "stopped"):
+        fail("%s: state %r: want running or stopped" % (name, state))
+    there = states(lx)
+    if name not in there:
+        fail("%s: no machine of this module in the project %s: it has %s" % (name, lx.project, ", ".join(sorted(there)) or "none"))
+    vm = lxd.instance(lx.machines, name = name, type = "virtual-machine", state = state, wait_agent = state == "running")
+    return is_known(vm.out.json)
