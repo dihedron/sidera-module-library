@@ -2,7 +2,7 @@
 
 An [Apache Kafka](https://kafka.apache.org) cluster in KRaft mode, without ZooKeeper, over mutual TLS. For Debian, Ubuntu, Rocky Linux, AlmaLinux, Alpine and FreeBSD hosts, in any mix; three or five members, each a broker and a controller.
 
-- Kafka comes from Apache's release archive, checked against the SHA-256 you give, and runs on Java 21 (17 on Debian 12).
+- Kafka comes from Apache's release archive, checked against its SHA-256, and runs on Java 21 (17 on Debian 12).
 - Every connection shows a certificate of the cluster's CA: between members, and from clients. There is no listener without TLS.
 - Each partition is on three hosts, and a write counts once two have it. Topics are made on purpose, with `topic()`.
 - A change restarts one member after another, each once the cluster is whole again.
@@ -12,36 +12,31 @@ Whoever holds a certificate of the CA can do everything in the cluster. Give Kaf
 ## Running it
 
 ```bash
-# once, and keep it: the cluster's id
-head -c 16 /dev/urandom | base64 | tr +/ -_ | tr -d =
-sidera course apply -f fleet.star -p hosts=group:kafka -p tls=pki -p cluster_id=ID \
-  -p version=4.4.0 -p sha256=5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d \
-  kafka/install.star
+sidera course apply -f fleet.star kafka/install.star                                      # with certificates of its own
+sidera course apply -f fleet.star kafka/status.star                                       # who leads, and how each member is
+sidera course apply -f fleet.star -p node=leader kafka/stop.star                          # any member: its service stops
+sidera course apply -f fleet.star -p node=k1 kafka/rejoin.star
+sidera course apply -f fleet.star -p version=4.4.0 kafka/upgrade.star                     # one member at a time
+sidera course apply -f fleet.star kafka/uninstall.star                                    # the records stay
 ```
 
-`pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, and is for a server and a client.
+The CA is in `secrets/kafka-NAME`, which Git must ignore: keep a copy. For certificates of yours give `-p tls=pki`: `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, and is for a server and a client.
 
 Keep the hosts in the same order: it gives them their node ids.
 
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.11.0", "cluster", "settings", "topic")
+load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.12.0", "cluster", "settings", "topic")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
 )
 
 def main(ctx):
     hosts = [h for h in ctx.fleet.select("group:kafka")]
-    cluster(hosts, settings(
-        ca = ca_pem,
-        certs = {h.name: cert_pem[h.name] for h in hosts},
-        keys = {h.name: secret("vault:pki/kafka/" + h.name) for h in hosts},
-        cluster_id = "VEHtzLVKTLKyRLXla3Z9IA",
-        version = "4.4.0", sha256 = "5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d",
-    ))
+    cluster(hosts, settings(name = "orders"))
     topic(hosts[0], "orders", partitions = 6)
 ```
 
