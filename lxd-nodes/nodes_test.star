@@ -4,19 +4,20 @@ sidera course test lxd-nodes
 """
 
 load("//lxd-nodes/main.star", "main")
-load("//lxd-nodes/nodes.star", "HEADER", "OWNER", "SEED", "check", "connect", "fleet", "machines", "nodes", "read", "remove")
+load("//lxd-nodes/nodes.star", "HEADER", "OWNER", "SEED", "check", "connect", "teardown", "fleet", "machines", "nodes", "power", "read", "remove", "states")
 
 KEY = "ssh-ed25519 AAAAC3Nz admin@example.org"
 HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEbK4FUi6QfLPJnMBMDQHjEGpi0RCn1gs2rMl9JDK+Uw"
 FILE = "lxd-nodes/testdata/shop.yaml"
 TEXT = template.render(src = FILE)
 
-def lxd_mock(instances = [], project = True, volumes = [], ran = {}, state = None):
+def lxd_mock(instances = [], project = True, volumes = [], ran = {}, state = None, mark = "yes"):
     """An LXD with the instances; ran maps the first word of a script's call to its result."""
     def query(c):
         path = c.args["path"]
         got = {
-            "/1.0/projects/shop": {} if project else None,
+            "/1.0/projects/shop": {"config": {OWNER: mark}} if project else None,
+            "/1.0/networks/shopbr0": {"config": {OWNER: mark}} if project else None,
             "/1.0/instances?recursion=1": instances,
             "/1.0/networks/storage0": {"config": {"ipv4.address": "10.30.0.1/24"}},
             "/1.0/networks/lxdbr0": {"config": {"ipv4.address": "10.1.0.1/24"}},
@@ -304,3 +305,47 @@ def test_remove(ctx):
     assert.eq(mock.calls("lxd.storage_volume"), [])
     remove(lx, ["web-01"], volumes = True)
     assert.eq([(c.args["name"], c.args["state"]) for c in mock.calls("lxd.storage_volume")], [("web-01-data", "absent")])
+
+def test_states_and_power(ctx):
+    mine = {OWNER: "yes"}
+    lxd_mock(instances = [{"name": "web-01", "status": "Running", "config": mine}, {"name": "theirs", "status": "Running", "config": {}}])
+    lx = connect(struct(project = "shop"))
+    assert.eq(states(lx), {"web-01": "Running"})
+    for name in ["theirs", "web-1"]:
+        assert.fails(lambda: power(lx, name, "stopped"), "%s: no machine of this module in the project shop: it has web-01" % name)
+    assert.fails(lambda: power(lx, "web-01", "absent"), "want running or stopped")
+    nothing_made()
+    assert.true(power(lx, "web-01", "stopped"))
+    assert.true(power(lx, "web-01", "running"))
+    assert.eq([(c.args["name"], c.args["state"], c.args["wait_agent"]) for c in mock.calls("lxd.instance")], [("web-01", "stopped", False), ("web-01", "running", True)])
+
+def absent(op):
+    return [c.args["name"] for c in mock.calls(op) if c.args["state"] == "absent"]
+
+def test_teardown(ctx):
+    mine = {OWNER: "yes"}
+    spec = read(TEXT)
+    left = {"name": "left-the-file", "status": "Stopped", "config": mine}
+    there = [{"name": "web-01", "status": "Running", "config": mine}, left]
+
+    # nothing goes when something is not the module's
+    lxd_mock(instances = there + [{"name": "theirs", "status": "Running", "config": {}}])
+    assert.fails(lambda: teardown(connect(spec), spec), "this module did not make theirs")
+    lxd_mock(instances = there, mark = "")
+    assert.fails(lambda: teardown(connect(spec), spec), "this module did not make the network shopbr0, the project shop")
+    nothing_made()
+
+    lxd_mock(instances = there, volumes = [{"name": n, "config": c, "content_type": "block"} for n, c in [("web-01-data", mine), ("gone-data", mine), ("other", {})]])
+    teardown(connect(spec), spec)
+    assert.eq(sorted(absent("lxd.instance")), ["left-the-file", "web-01"])
+    assert.eq(absent("lxd.storage_volume"), ["web-01-data", "gone-data"])
+    assert.eq((absent("lxd.project"), absent("lxd.network")), (["shop"], ["shopbr0"]))
+    assert.eq(mock.calls("lxd.storage_pool"), [])
+
+def test_teardown_again(ctx):
+    spec = read(TEXT)
+    lxd_mock(project = False)
+    teardown(connect(spec), spec)
+    assert.eq(mock.calls("lxd.instance"), [])
+    spec = check(dict(yaml.decode(TEXT), project = "default"))
+    assert.fails(lambda: teardown(connect(spec), spec), "the project default stays")

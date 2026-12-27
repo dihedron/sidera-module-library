@@ -14,6 +14,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`openbao`](openbao) | An OpenBao cluster on Raft, over TLS: init with PGP-encrypted shares, unseal, policies, secrets engines and auth methods |
 | [`openldap`](openldap) | OpenLDAP with a tree of people, groups and service accounts, over TLS, on one host or replicated |
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
+| [`patroni-lxd`](patroni-lxd) | Day-to-day work on a `patroni` cluster on machines of `lxd-nodes`: who leads, a failover, a restart |
 | [`platform`](platform) | What differs between the systems: loaded by the modules that install a service |
 
 ## Status
