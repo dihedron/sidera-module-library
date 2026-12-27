@@ -307,9 +307,10 @@ On 2026-12-27, on the five Linux systems, with certificates that the cluster mad
 * `install.star` and its entry `open` made the cluster in 51 s, and a second run changed nothing;
 * `upgrade.star` moved it from 2.7.3 to 2.7.4 in 67 s. No write was lost. Each restart of a member with 2.7.3 held up the writes for 8 to 14 s, a standby too, as that release takes long to stop;
 * with 2.7.4, two members were stopped, each the active one at that time, and all came back; a third stop was refused. Then every certificate was made again, and `install.star` restarted the five members in 17 s. No write waited longer than a second, and none of the 526 was lost;
+* `rejoin.star` without key shares waited, and went on once the member was unsealed by hand;
 * `uninstall.star` took 5 s. `install.star` made the same cluster of the data that stayed, and the same key shares unsealed it.
 
-These courses have not run on the BSDs yet, nor has a course waited for people to unseal, which the tests cover.
+These courses have not run on the BSDs yet.
 
 Raft makes a new member a voter only once it has been stable for about ten seconds: until then, `ready()` succeeds, and the cluster does not yet survive the loss of a member.
 
