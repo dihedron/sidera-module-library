@@ -18,7 +18,9 @@
 # all of them. Two more take the machines of sidera's BSD lab (its
 # test/lab/bsd/lab.sh up), whose state directory LAB_BSD names: bsd (OpenBao on
 # FreeBSD, OpenBSD and NetBSD) and mix (the same three with Rocky Linux and
-# Alpine). Run one of the two at a time, and lab.sh reset between them.
+# Alpine; and etcd and Kafka on these two and FreeBSD).
+# bid, with db, is OpenLDAP and Keycloak on Rocky Linux, FreeBSD and OpenBSD:
+# give the two BSDs 2 GiB of memory. Run one of the two at a time, and lab.sh reset between them.
 #
 # SIDERA names the sidera to use (default: sidera on the PATH). The courses of
 # the modules run from the library's root, as a project would; the lab's own
@@ -31,6 +33,7 @@ root="$(dirname "$lab")"
 state="$lab/.state"
 SIDERA="${SIDERA:-sidera}"
 PROJECT=sidera-modules-lab
+LEG=10.245.0.51 # of freebsd, on the network of the other machines
 SHARES=5 THRESHOLD=3
 LAB_GROUPS="${LAB_GROUPS:-db iam bao el}"
 OPENBAO="bao el bsd mix" # the groups with an OpenBao cluster
@@ -74,6 +77,12 @@ module() {
 
 has() { case " $LAB_GROUPS " in *" $1 "*) return 0 ;; esac; return 1; }
 
+# identity: OpenLDAP and Keycloak are among the groups
+identity() { has iam || has bid; }
+
+# any CLUSTER: a group of LAB_GROUPS, or free
+any() { if [ "$1" = free ]; then free; else has "$1"; fi; }
+
 # only: LAB_GROUPS as a list parameter, without bsd, whose machines LXD's
 # plugin does not make; selinux adds no machine of its own
 only() { printf '%s' "$LAB_GROUPS" | jq -Rc 'split(" ") | map(select(. != "" and . != "bsd"))'; }
@@ -82,9 +91,30 @@ only() { printf '%s' "$LAB_GROUPS" | jq -Rc 'split(" ") | map(select(. != "" and
 bsds() {
 	[ -f "${LAB_BSD:-}/fleet.star" ] || die "LAB_BSD must name the state directory of sidera's test/lab/bsd, with its machines up"
 	(umask 077 && cp "$LAB_BSD/id_ed25519" "$state/id_ed25519.bsd")
-	grep -q "^group(\"$1\")" "$state/fleet.star" || printf 'group("%s")\n' "$1" >>"$state/fleet.star"
-	sed "s/, user = /, groups = [\"$1\"]&/" "$LAB_BSD/fleet.star" >>"$state/fleet.star"
+	set -- "$1" "$([ "$1" = bid ] && echo identity || echo free)" "$([ "$1" = bid ] && echo '\(freebsd\|openbsd\)' || echo freebsd)"
+	for g in "$1" "$2"; do
+		grep -q "^group(\"$g\")" "$state/fleet.star" || printf 'group("%s")\n' "$g" >>"$state/fleet.star"
+	done
+	sed "/^host(\"$3/s/, user = /, groups = [\"$1\", \"$2\"]&/; /groups/!s/, user = /, groups = [\"$1\"]&/" "$LAB_BSD/fleet.star" >>"$state/fleet.star"
+	[ "$1" != mix ] || leg
 }
+
+# leg: a second network card for freebsd, on the network of mix1 and mix2. The
+# two networks reach each other through NAT, and etcd refuses a member that
+# comes from another address than its certificate's.
+leg() {
+	bsd="lxc --project ${LAB_BSD_NAME:-sidera-bsd} config device"
+	$bsd get freebsd eth1 network </dev/null >/dev/null 2>&1 ||
+		$bsd add freebsd eth1 nic network=sr-modlab ipv4.address="$LEG" </dev/null
+	ssh -n -i "$state/id_ed25519.bsd" -o IdentitiesOnly=yes -o UserKnownHostsFile="$LAB_BSD/known_hosts" "deploy@$(sed -n 's/^host("freebsd", address = "\([0-9.]*\)".*/\1/p' "$LAB_BSD/fleet.star")" \
+		"for i in 1 2 3 4 5 6 7 8 9; do ifconfig vtnet1 >/dev/null 2>&1 && break; sleep 1; done
+		doas sysrc ifconfig_vtnet1='inet $LEG/24' && doas ifconfig vtnet1 inet $LEG/24"
+	sed -i "/^host(\"freebsd\"/s/address = \"[0-9.]*\"/address = \"$LEG\"/" "$state/fleet.star"
+}
+
+# free: an etcd and a Kafka cluster can have FreeBSD members: its one machine
+# with mix1 and mix2, or three machines of it in LAB_BSD
+free() { ! has bid && [ "$(grep -c '^host.*"free"' "$state/fleet.star")" = 3 ]; }
 
 # shares CLUSTER: its key shares, decrypted by their "holders": the lab's own
 # GnuPG home.
@@ -133,24 +163,28 @@ etcd() {
 }
 
 # iam ARGS: OpenLDAP and Keycloak as clusters on three systems, with the
-# PostgreSQL of the group db; and one host of each, in the same realm.
+# PostgreSQL of the group db; and one host of each, in the same realm. The BSDs
+# are on another network of LXD, whose NAT gives them the address of the router.
 iam() {
 	module "$@" -p ldap=group:identity -p keycloak=group:identity -p db=group:db -p keycloak_url=https://id.modules.lab:8443 \
-		-p realm=people -p realm_export=lab/files/people.json -p epel=true -p tls=lab/.state/pki -p domain=example.org iam/main.star
-	module "$@" -p ldap=host:iam4 -p keycloak=host:iam5 -p keycloak_url=https://id.modules.lab:8443 \
+		-p realm=people -p realm_export=lab/files/people.json -p epel=true -p tls=lab/.state/pki -p domain=example.org \
+		-p "db_clients=$(if has bid; then echo '["10.245.0.1/32"]'; else echo '[]'; fi)" iam/main.star
+	! has iam || module "$@" -p ldap=host:iam4 -p keycloak=host:iam5 -p keycloak_url=https://id.modules.lab:8443 \
 		-p realm=people -p realm_export=lab/files/people.json -p tls=lab/.state/pki -p domain=example.org iam/main.star
 }
 
 apply() {
 	# iam makes the cluster of db, and lets Keycloak in
-	! has db || has iam || patroni db "$@"
+	! has db || has iam || has bid || patroni db "$@"
 	! has el || patroni el "$@"
 	! has bao || etcd bao "$@"
 	! has bao || openbao bao "$@"
 	for c in el bsd mix; do ! has "$c" || openbao "$c" "$@"; done
+	! free || etcd free "$@"
+	! free || kafka free "$@"
 	! has bao || kafka bao "$@"
 	! has el || kafka el "$@"
-	! has iam || iam "$@"
+	! identity || iam "$@"
 }
 
 case "${1:-}" in
@@ -161,14 +195,16 @@ up)
 	mkdir -p "$state"
 	chmod 700 "$state"
 	[ -f "$state/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C "$PROJECT" -f "$state/id_ed25519"
-	! has iam || has db || die "iam needs the group db, whose PostgreSQL it uses"
+	! identity || has db || die "iam and bid need the group db, whose PostgreSQL they use"
+	! has bid || ! { has iam || has bsd || has mix; } || die "bid takes the names or the machines of iam, bsd and mix: run it with db only"
 	! has bsd || ! has mix || die "bsd and mix take the same machines: one at a time"
 	if [ "$(only)" = "[]" ]; then
 		: >"$state/fleet.star"
 	else
 		(cd "$lab" && "$SIDERA" course apply -o plain -p "only=$(only)" up.star)
 	fi
-	for c in bsd mix; do ! has "$c" || bsds "$c"; done
+	for c in bsd mix bid; do ! has "$c" || bsds "$c"; done
+	! has bid || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star x11.star)
 	! grep -q '^group("selinux")' "$state/fleet.star" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star prepare.star)
 	# shellcheck disable=SC2046 # one argument per host
 	sh "$lab/pki.sh" "$state/pki" $(hosts)
@@ -193,22 +229,22 @@ verify)
 				-p bao_token=env:BAO_TOKEN verify.star:openbao_only)
 		}
 	done
-	for c in bao el; do
-		! has "$c" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" verify.star:kafka_only)
+	for c in bao el free; do
+		! any "$c" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" verify.star:kafka_only)
 	done
 	! has bao || {
 		shares bao
 		(cd "$lab/vault" && agent "$SIDERA" course apply -o plain -f ../.state/fleet.star -p bao_token=env:BAO_TOKEN \
 			-p value=env:KV_VALUE verify.star)
 	}
-	for c in bao db el; do
-		! has "$c" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" verify.star:etcd_only)
+	for c in bao db el free; do
+		! any "$c" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" verify.star:etcd_only)
 	done
 	for c in db el; do
 		! has "$c" || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "hosts=group:$c" \
 			-p postgres_password=env:PG_PASSWORD verify.star:patroni_only)
 	done
-	! has iam || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star \
+	! identity || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star \
 		-p ldap_admin_password=env:LDAP_ADMIN -p keycloak_admin_password=env:KC_ADMIN \
 		-p alice_password=env:ALICE verify.star:iam_only)
 	;;
@@ -222,23 +258,29 @@ failover)
 		}
 	done
 	# PostgreSQL's leader stays while etcd changes its own
-	for c in bao db el; do
-		! has "$c" || module -p "hosts=group:$c" etcd/drill.star
+	for c in bao db el free; do
+		! any "$c" || module -p "hosts=group:$c" etcd/drill.star
 	done
 	for c in db el; do
 		! has "$c" || module -p "hosts=group:$c" patroni/drill.star
 	done
-	for c in bao el; do
-		! has "$c" || module -p "hosts=group:$c" kafka/drill.star
+	for c in bao el free; do
+		! any "$c" || module -p "hosts=group:$c" kafka/drill.star
 	done
-	! has iam || {
-		(cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p alice_password=env:ALICE -p new_password=env:ALICE_NEW drill.star)
+	! identity || {
+		for down in $(if has bid; then echo freebsd openbsd; else echo iam1; fi); do
+			(cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star -p "down=$down" -p alice_password=env:ALICE \
+				-p new_password=env:ALICE_NEW drill.star)
+		done
 		# another password for Keycloak's account in the directory, and back
 		(KC_LDAP="$KC_LDAP-2" && export KC_LDAP && iam && iam --detailed-exitcode)
 		iam
 	}
 	;;
 down)
+	# the leg of freebsd holds the network
+	! grep -q "^host(\"freebsd\", address = \"$LEG\"" "$state/fleet.star" 2>/dev/null ||
+		lxc --project "${LAB_BSD_NAME:-sidera-bsd}" config device remove freebsd eth1 </dev/null
 	(cd "$lab" && "$SIDERA" course apply -o plain down.star -p destroy="$PROJECT")
 	rm -rf "$state"
 	;;

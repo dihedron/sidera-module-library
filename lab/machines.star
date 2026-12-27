@@ -3,7 +3,8 @@ addresses as fleet.star, which up.star writes from them."""
 
 # bao1-bao5: the OpenBao cluster, one host of each system; el1-el3: another one,
 # all on Rocky Linux, and a Patroni cluster; mix1-mix2: the Linux members of an
-# OpenBao cluster with the three BSDs (run.sh); db1-db3: a Patroni cluster on three
+# OpenBao cluster with the three BSDs, and of an etcd and a Kafka one with
+# FreeBSD (run.sh); mix1 also with FreeBSD and OpenBSD, of OpenLDAP and Keycloak; db1-db3: a Patroni cluster on three
 # systems, whose PostgreSQL also serves iam1-iam3: OpenLDAP and Keycloak, each a
 # cluster on three systems; iam4 and iam5: one host of each. The hosts of
 # the group selinux run it enforcing (prepare.star).
@@ -24,8 +25,8 @@ MACHINES = [
     {"name": "el1", "image": "images:rockylinux/9/cloud", "host": 31, "groups": ["el", "selinux"]},
     {"name": "el2", "image": "images:rockylinux/9/cloud", "host": 32, "groups": ["el", "selinux"]},
     {"name": "el3", "image": "images:rockylinux/9/cloud", "host": 33, "groups": ["el", "selinux"]},
-    {"name": "mix1", "image": "images:rockylinux/9/cloud", "host": 41, "groups": ["mix", "selinux"]},
-    {"name": "mix2", "image": "images:alpine/3.23/cloud", "host": 42, "groups": ["mix"]},
+    {"name": "mix1", "image": "images:rockylinux/9/cloud", "host": 41, "groups": ["mix", "free", "bid", "identity", "selinux"]},
+    {"name": "mix2", "image": "images:alpine/3.23/cloud", "host": 42, "groups": ["mix", "free"]},
 ]
 
 OWNER = "user.sidera-modules-lab"

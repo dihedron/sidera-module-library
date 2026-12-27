@@ -4,7 +4,7 @@ module, and in which order.
 sidera course test iam
 """
 
-load("//iam/main.star", "iam", "ldap", "login", "main", "some", "url_of")
+load("//iam/main.star", "clients_of", "iam", "ldap", "login", "main", "some", "url_of")
 
 def params_of(**kw):
     return struct(**dict(dict(
@@ -74,6 +74,9 @@ def test_a_selection_of_nothing(ctx):
 
 def test_refuses_a_limit(ctx):
     assert.fails(lambda: main(struct(fleet = struct(limit = "host:a"))), "--limit would set up a member")
+
+def test_who_reaches_the_database(ctx):
+    assert.eq(clients_of(hosts("kc", 2, 2), ["192.0.2.1/32"]), ["10.0.2.1/32", "10.0.2.2/32", "192.0.2.1/32"])
 
 def test_the_url_of_the_database(ctx):
     assert.eq(url_of(hosts("db", 3, 3)), "jdbc:postgresql://" + "10.0.3.1:5432,10.0.3.2:5432,10.0.3.3:5432" + "/keycloak?targetServerType=primary&sslmode=verify-full&sslrootcert=/etc/keycloak/ca.crt")

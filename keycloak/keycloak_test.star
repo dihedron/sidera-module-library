@@ -91,3 +91,19 @@ def test_federation(ctx):
 
 def test_refuses_a_limit(ctx):
     assert.fails(lambda: main(struct(fleet = struct(limit = "host:a"))), "--limit would set up a member")
+
+def test_keycloak_on_the_bsds(ctx):
+    def bsd(family, kernel):
+        return {"returns": {"os": {"family": family, "id": family, "version": "15.2", "name": family, "kernel": kernel, "release": "15.2", "arch": "amd64", "hostname": "h"}}}
+
+    installed(bsd("freebsd", "FreeBSD"))
+    keycloak([host("f")], kc("f"))
+    assert.eq([c.args["name"] for c in mock.calls("pkg.package")], ["openjdk21-jre", "curl"])
+    installed(bsd("openbsd", "OpenBSD"))
+    assert.fails(lambda: keycloak([host("o")], kc("o")), "o has no X11 libraries")
+    mock.op("file.stat", returns = {"exists": True, "type": "directory"})
+    keycloak([host("o")], kc("o"))
+    files = {c.args["path"]: c.args for c in mock.calls("file.content") if c.host == "o"}
+    assert.contains(files["/etc/rc.d/keycloak"]["data"], "export JAVA=/usr/local/jdk-21/bin/java;")
+    assert.contains(files["/etc/rc.d/keycloak"]["data"], "pexp='(/bin/sh /opt/keycloak/bin/kc.sh|/usr/local/jdk-21/bin/java) .*'")
+    assert.eq((files["/etc/keycloak/keycloak.env"]["mode"], files["/etc/keycloak/keycloak.env"]["group"]), ("0640", "keycloak"))

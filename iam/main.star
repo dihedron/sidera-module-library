@@ -18,7 +18,7 @@ load("//keycloak/keycloak.star", "SHA256", "VERSION", "federation", "keycloak", 
 load("//openldap/openldap.star", "account", "base_of", "directory", "ldap_settings", "tree")
 load("//patroni/cluster.star", "cluster", "database", "settings")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.13.2,)")
 
 PARAMS = params(
     ldap = param.string(default = "host:ldap1", doc = "the hosts of OpenLDAP: 1, 2 or 3; empty: none"),
@@ -39,6 +39,7 @@ PARAMS = params(
     db_url = param.string(default = "", doc = "a PostgreSQL database that is there, jdbc:postgresql://..."),
     db_username = param.string(default = "keycloak", doc = "the user of db_url"),
     db_password = param.secret(default = "env:KC_DB_PASSWORD", doc = "password of Keycloak's database; used with db or db_url"),
+    db_clients = param.list(of = "string", default = [], doc = "CIDRs that may connect to the PostgreSQL cluster of db, besides the hosts of Keycloak"),
     postgres_password = param.secret(default = "env:PG_PASSWORD", doc = "password of the superuser postgres; used with db"),
     pg_replicator_password = param.secret(default = "env:REPL_PASSWORD", doc = "password of PostgreSQL's replication user; used with db"),
 )
@@ -110,10 +111,14 @@ def postgresql(dbs, khs, p, read):
     its URL, which names every member and finds the primary."""
     crt, key = certs(dbs, p, read)
     s = settings(ca = read("ca.crt"), certs = crt, keys = key, postgres_password = p.postgres_password,
-                 replicator_password = p.pg_replicator_password, clients = [h.address + "/32" for h in khs])
+                 replicator_password = p.pg_replicator_password, clients = clients_of(khs, p.db_clients))
     cluster(dbs, s)
     database(dbs, s, "keycloak", p.db_password)
     return url_of(dbs)
+
+def clients_of(khs, more):
+    """The CIDRs PostgreSQL lets in: the hosts of Keycloak, and more."""
+    return [h.address + "/32" for h in khs] + list(more)
 
 def url_of(dbs):
     """The database keycloak on the members dbs of a cluster."""

@@ -21,7 +21,7 @@ load("@op//http", "http")
 load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@op//user", "user")
-load("//platform/platform.star", "daemon", "platforms", "running")
+load("//platform/platform.star", "daemon", "places", "platforms", "running")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 
@@ -93,8 +93,7 @@ def member(h, p, s, url, sha, hcl, peers):
     archive = CACHE + "/" + url.split("/")[-1]
     file.download(h, url = url, sha256 = sha, dest = archive, mode = "0644", _become = True)
     program = cmd.ensure(h, src = "openbao/scripts/install.sh", args = [s.version, archive], _become = True)
-    if p.kernel != "linux":  # no BSD has /opt
-        file.directory(h, path = "/opt", owner = "root", group = p.root_group, mode = "0755", _become = True)
+    places(h, p, ["/opt"])
     # root writes in these, so they are root's. tls is open to all, for the
     # CA that status() reads: the key keeps a mode of its own
     for d in [HOME, HOME + "/tls"]:

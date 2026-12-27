@@ -1,5 +1,6 @@
-"""An etcd cluster over mutual TLS, from etcd's release archive. Debian,
-RHEL-like and Alpine hosts, in any mix; one, three or five members.
+"""An etcd cluster over mutual TLS, from etcd's release archive, or from the
+package on FreeBSD, which etcd releases nothing for. Debian, RHEL-like, Alpine
+and FreeBSD hosts, in any mix; one, three or five members.
 
     endpoints = cluster(hosts, settings(...))
 
@@ -14,13 +15,13 @@ load("@op//http", "http")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
-load("//platform/platform.star", "daemon", "platforms", "running")
+load("//platform/platform.star", "daemon", "places", "platforms", "running")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 
-TOOLS = tools(provides = provides(packages = ["tar"], tools = ["etcd", "etcdctl", "etcdutl", "tar"]))
+TOOLS = tools(provides = provides(packages = ["coreos-etcd*", "tar"], tools = ["etcd", "etcdctl", "etcdutl", "tar"]))
 
-FAMILIES = ["alpine", "debian", "redhat"]
+FAMILIES = ["alpine", "debian", "freebsd", "redhat"]
 RELEASES = "https://github.com/etcd-io/etcd/releases/download/v%s/"
 TLS = "/etc/etcd/tls"
 DATA = "/var/lib/etcd"
@@ -36,7 +37,8 @@ def settings(ca, certs, keys, version = "3.6.5", name = "etcd", heartbeat = 100,
     certs, keys: by host name, the PEM of each member's certificate (for its
       address and 127.0.0.1, as a server and as a client) and its key, a
       secret.
-    version: etcd's release, checked against its published SHA256SUMS.
+    version: etcd's release, checked against its published SHA256SUMS. FreeBSD
+      hosts have the package of the same minor version, such as 3.6.
     name: the cluster's, which keeps it apart from others on the network.
     heartbeat, election: etcd's intervals, in milliseconds.
     """
@@ -58,10 +60,14 @@ def endpoints_of(hosts):
     return [h.address + ":2379" for h in hosts]
 
 def releases(hosts, ps, version):
-    """By host name, the release archive for its processor: url, file, sha256."""
+    """By host name, the release archive for its processor: url, file, sha256;
+    None for a FreeBSD host, which has a package."""
+    out = {h.name: None for h in hosts}
+    hosts = [h for h in hosts if ps[h.name].family != "freebsd"]
+    if not hosts:
+        return out
     base = RELEASES % version
     sums = http.get(url = base + "SHA256SUMS").out.body
-    out = {}
     for h in hosts:
         name = "etcd-v%s-%s-%s.tar.gz" % (version, ps[h.name].kernel, ps[h.name].arch)
         out[h.name] = struct(url = base + name, file = name, sha256 = sha256_of(sums, name))
@@ -93,20 +99,21 @@ def cluster(hosts, s):
 def member(s, hosts, h, p, archive):
     """etcd, the certificates and the service of one member; returns whether
     something changed that a restart must bring in."""
-    pkg.package(h, name = "tar", update_cache = True, _become = True)
+    if archive == None:
+        # its programs are where the links below are on Linux
+        software = pkg.package(h, name = "coreos-etcd" + "".join(s.version.split(".")[:2]), update_cache = True, _become = True).changed
+    else:
+        software = release(h, s.version, archive)
+    places(h, p, ["/var/lib"])
     user.group(h, name = "etcd", system = True, _become = True)
     user.user(h, name = "etcd", group = "etcd", system = True, home = DATA, shell = p.nologin, create_home = False, _become = True)
-    opt = "/opt/etcd-v" + s.version
-    file.directory(h, path = CACHE, mode = "0755", _become = True)
-    file.download(h, url = archive.url, sha256 = archive.sha256, dest = CACHE + "/" + archive.file, mode = "0644", _become = True)
-    file.unpack(h, host_src = CACHE + "/" + archive.file, dest = opt, creates = opt + "/etcd", strip = 1, _become = True)
     file.directory(h, path = "/etc/etcd", mode = "0755", _become = True)
     file.directory(h, path = TLS, owner = "root", group = "etcd", mode = "0750", _become = True)
     file.directory(h, path = DATA, owner = "etcd", group = "etcd", mode = "0700", _become = True)
-    links = [file.link(h, path = "/usr/local/bin/" + t, target = opt + "/" + t, force = True, _become = True).changed for t in ["etcd", "etcdctl", "etcdutl"]]
     peer, client = "https://%s:2380" % h.address, "https://%s:2379" % h.address
     cert = ["cert-file=%s/server.crt" % TLS, "key-file=%s/server.key" % TLS, "trusted-ca-file=%s/ca.crt" % TLS, "client-cert-auth"]
-    return any(links + [
+    return any([
+        software,
         file.content(h, path = TLS + "/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
         file.content(h, path = TLS + "/server.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
         file.content(h, path = TLS + "/server.key", secret_data = s.keys[h.name], mode = "0640", group = "etcd", _become = True).changed,
@@ -119,6 +126,16 @@ def member(s, hosts, h, p, archive):
             "--heartbeat-interval=%d" % s.heartbeat, "--election-timeout=%d" % s.election,
         ] + ["--" + a for a in cert] + ["--peer-" + a for a in cert]),
     ])
+
+def release(h, version, archive):
+    """The programs of etcd's release on a Linux host; returns whether they
+    changed."""
+    pkg.package(h, name = "tar", update_cache = True, _become = True)
+    opt = "/opt/etcd-v" + version
+    file.directory(h, path = CACHE, mode = "0755", _become = True)
+    file.download(h, url = archive.url, sha256 = archive.sha256, dest = CACHE + "/" + archive.file, mode = "0644", _become = True)
+    file.unpack(h, host_src = CACHE + "/" + archive.file, dest = opt, creates = opt + "/etcd", strip = 1, _become = True)
+    return any([file.link(h, path = "/usr/local/bin/" + t, target = opt + "/" + t, force = True, _become = True).changed for t in ["etcd", "etcdctl", "etcdutl"]])
 
 def etcdctl(hosts, h, args):
     """What etcdctl prints on the member h, with the hosts as its endpoints

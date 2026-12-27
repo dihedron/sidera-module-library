@@ -9,10 +9,13 @@ daemon_logger="daemon.info"
 . /etc/rc.d/rc.subr
 
 rc_bg=YES
+{{- if .process}}
+pexp='{{.process}}'
+{{- end}}
 {{- if .run_dir}}
 
 rc_pre() {
-	install -d -m 0755 -o "{{.user}}" -g "{{.user}}" "/var/run/{{.run_dir}}"
+	install -d -m 0755 -o "{{.user}}" -g "{{.group}}" "/var/run/{{.run_dir}}"
 }
 {{- end}}
 

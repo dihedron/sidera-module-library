@@ -1,7 +1,8 @@
 """OpenLDAP: slapd from the distribution's archive, serving ldaps:// with the
 certificate given, and a tree of people, groups and service accounts.
-Debian, RHEL-like and Alpine hosts, with the same configuration. One host, or
-two or three that replicate to each other and all accept writes.
+Debian, RHEL-like, Alpine, FreeBSD and OpenBSD hosts, with the same
+configuration. One host, or two or three that replicate to each other and all
+accept writes.
 
     directory(hosts, ldap_settings(...))
 
@@ -23,28 +24,47 @@ TOOLS = tools(
     required = ["grep", "head", "sort"],
     optional = ["debconf-set-selections", "debconf-show"],
     provides = provides(
-        packages = ["epel-release", "ldap-utils", "openldap", "openldap-back-mdb", "openldap-clients", "openldap-overlay-syncprov", "openldap-servers", "slapd"],
+        packages = ["epel-release", "ldap-utils", "openldap", "openldap-back-mdb", "openldap-clients", "openldap-overlay-syncprov", "openldap-server--", "openldap-servers", "openldap26-server", "slapd"],
         tools = ["ldapadd", "ldappasswd", "ldapsearch", "ldapwhoami", "slapcat"],
     ),
 )
 
-# the module's own service: the packages' differ, and stay off
+# the module's own service: the packages' differ, and stay off. The rc.d of a
+# BSD takes no - in a name
 SERVICE = "iam-openldap"
 
+def service_of(p):
+    """The name of the module's service on the platform p."""
+    return SERVICE if p.kernel == "linux" else SERVICE.replace("-", "_")
+
 # others: the data of a directory made by the package, or by hand. run_dir and
-# socket_dir: where ldapi:/// is, on each system.
+# socket_dir: where ldapi:/// is, on each system. overlays: the replication is
+# a module to load; the BSDs have it built in.
 LAYOUTS = {
     "debian": struct(
+        slapd = "/usr/sbin/slapd", overlays = True,
         packages = ["slapd", "ldap-utils"], etc = "/etc/ldap", user = "openldap", modules = "/usr/lib/ldap",
         data = "/var/lib/ldap/iam", others = ["/var/lib/ldap/data.mdb"], run_dir = "slapd", socket_dir = "",
     ),
     "redhat": struct(
+        slapd = "/usr/sbin/slapd", overlays = True,
         packages = ["openldap-servers", "openldap-clients"], etc = "/etc/openldap", user = "ldap", modules = "",
         data = "/var/lib/ldap/iam", others = ["/var/lib/ldap/data.mdb"], run_dir = "", socket_dir = "",
     ),
     "alpine": struct(
+        slapd = "/usr/sbin/slapd", overlays = True,
         packages = ["openldap", "openldap-back-mdb", "openldap-overlay-syncprov", "openldap-clients"], etc = "/etc/openldap", user = "ldap", modules = "/usr/lib/openldap",
         data = "/var/lib/openldap/iam", others = ["/var/lib/openldap/openldap-data/data.mdb"], run_dir = "", socket_dir = "/var/lib/openldap/run",
+    ),
+    "freebsd": struct(
+        slapd = "/usr/local/libexec/slapd", overlays = False,
+        packages = ["openldap26-server"], etc = "/usr/local/etc/openldap", user = "ldap", modules = "",
+        data = "/var/db/openldap-data/iam", others = ["/var/db/openldap-data/data.mdb"], run_dir = "openldap", socket_dir = "",
+    ),
+    "openbsd": struct(
+        slapd = "/usr/local/libexec/slapd", overlays = False,
+        packages = ["openldap-server--"], etc = "/etc/openldap", user = "_openldap", modules = "",
+        data = "/var/openldap-data/iam", others = ["/var/openldap-data/data.mdb"], run_dir = "", socket_dir = "",
     ),
 }
 
@@ -177,20 +197,20 @@ def server(h, p, s, id, others):
     conf = template.render(
         local.read(src = "openldap/templates/slapd.conf").out.content,
         schemas = ["core", "cosine", "inetorgperson", "nis"], etc = f.etc, modules = f.modules, tls = tls, base = s.base, data = f.data,
-        id = id, others = [o.address for o in others], replicator = s.replicator_password if others else "")
+        overlays = f.overlays, id = id, others = [o.address for o in others], replicator = s.replicator_password if others else "")
     changed = [
         file.content(h, path = tls + "/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
         file.content(h, path = tls + "/server.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
         file.content(h, path = tls + "/server.key", secret_data = s.keys[h.name], mode = "0640", group = f.user, _become = True).changed,
         file.content(h, path = f.etc + "/iam.conf", mode = "0640", group = f.user, _become = True, **({"secret_data": conf} if type(conf) == "secret" else {"data": conf})).changed,
         # slapd opens its ports as root, and then changes to its user
-        daemon(h, p, SERVICE, description = "OpenLDAP", command = "/usr/sbin/slapd", user = "root", run_dir = f.run_dir, nofile = 65536, confined = True,
+        daemon(h, p, service_of(p), description = "OpenLDAP", command = f.slapd, user = "root", run_dir = f.run_dir, nofile = 65536, confined = True,
                args = ["-d", "0", "-u", f.user, "-g", f.user, "-f", f.etc + "/iam.conf", "-h", "ldap:/// ldaps:/// ldapi:///"]),
     ]
     if p.family == "debian":
         # its package's own service, which has no configuration
         service.service(h, name = "slapd", state = "stopped", enabled = False, _become = True)
-    running(h, p, SERVICE, restart = any(changed))
+    running(h, p, service_of(p), restart = any(changed))
     retry(lambda: answers(h), attempts = 30, delay = "1s")
 
 def add(h, ldif):

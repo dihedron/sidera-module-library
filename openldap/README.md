@@ -1,6 +1,6 @@
 # OpenLDAP
 
-slapd from the distribution's packages, with a configuration, a database and a service of its own, the same on Debian, Ubuntu, Rocky Linux, AlmaLinux and Alpine; on one host, or on two or three that replicate to each other and all accept writes. It serves `ldaps://` with the certificates it is given, and can add a tree once: people, groups, and the service accounts that applications bind as. The [IAM module](../iam) loads it.
+slapd from the distribution's packages, with a configuration, a database and a service of its own, the same on Debian, Ubuntu, Rocky Linux, AlmaLinux, Alpine, FreeBSD and OpenBSD; on one host, or on two or three that replicate to each other and all accept writes. It serves `ldaps://` with the certificates it is given, and can add a tree once: people, groups, and the service accounts that applications bind as. The [IAM module](../iam) loads it.
 
 ```bash
 sidera course apply -f fleet.star -p hosts=group:ldap -p tls=pki -p domain=example.org \

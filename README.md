@@ -17,7 +17,16 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.9.0: needs sidera 0.13.0 or later, and 0.13.1 for OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.10.0: needs sidera 0.13.0 or later, 0.13.1 for OpenBSD hosts, and 0.13.2 for `keycloak` and `iam`. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.10.0, services on the BSDs:
+
+- `etcd` and `kafka` run on **FreeBSD**, in clusters of it or mixed with Linux.
+- `openldap`, `keycloak` and `iam` run on **FreeBSD and OpenBSD**, in clusters mixed with Linux.
+- `iam` has `db_clients`, for clients of its PostgreSQL other than Keycloak, or behind NAT.
+- `platform` has `places()` and `bash_scripts()`, for programs that expect the directories and the shell of Linux, and `daemon()` takes a script on OpenBSD with `process`.
+
+Before upgrading from 0.9.0: `keycloak` and `iam` need sidera 0.13.2.
 
 New in 0.9.0:
 
@@ -85,13 +94,14 @@ From 0.2.0 or earlier, first follow the notes of [0.3.0](https://github.com/dihe
 Known limits:
 
 - `patroni` does not run on Alpine: PGDG has no packages for it.
-- Of the services, only `openbao` runs on the BSDs. On OpenBSD and NetBSD, nothing starts it again if it ends by itself.
+- On the BSDs, `openbao` runs on all three, `etcd` and `kafka` on FreeBSD, `openldap` and `keycloak` on FreeBSD and OpenBSD, and `patroni` on none. On OpenBSD and NetBSD, nothing starts a service again if it ends by itself.
+- Keycloak on OpenBSD needs the X11 file sets of the system, as its Java does.
 - In `kafka`, a certificate of the CA gives every right: there are no ACLs. Give Kafka a CA of its own. Members cannot be added or removed.
 - Keycloak is unpacked once: on a host that has it, a new `version` changes nothing.
 - arm64 is supported by the modules of services, but the lab has only tested x86-64.
 - On Alpine, FreeBSD and NetBSD, nothing rotates the services' logs.
 
-Tested on the library's lab on 2026-12-26, with SELinux enforcing on Rocky Linux and AlmaLinux: Kafka and OpenBao on five systems in one cluster and on three Rocky Linux hosts; OpenBao on FreeBSD 15.2, OpenBSD 8.0 and NetBSD 11.1, alone and with Linux; Patroni on Ubuntu, Debian and Rocky Linux in one cluster and on three Rocky Linux hosts; OpenLDAP and Keycloak across systems. Each cluster failed over and came back after the restart of every host, Kafka was upgraded from 4.3.2 to 4.4.0 without losing a record, and a second run changed nothing. The CIS modules have not changed since 0.2.0.
+Tested on the library's lab on 2026-12-26 and 27, with SELinux enforcing on Rocky Linux and AlmaLinux: Kafka and OpenBao on five systems in one cluster and on three Rocky Linux hosts; OpenBao on FreeBSD 15.2, OpenBSD 8.0 and NetBSD 11.1, alone and with Linux; etcd and Kafka on three FreeBSD hosts, and on one with Rocky Linux and Alpine; Patroni on Ubuntu, Debian and Rocky Linux in one cluster and on three Rocky Linux hosts; OpenLDAP and Keycloak across Linux systems, and on Rocky Linux, FreeBSD and OpenBSD together. Each cluster failed over and came back after the restart of every host, Kafka was upgraded from 4.3.2 to 4.4.0 without losing a record, and a second run changed nothing. The CIS modules have not changed since 0.2.0.
 
 ## Using a module
 
@@ -104,11 +114,11 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/main.star
 From your own project:
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.9.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.10.0", "harden")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 ```
 

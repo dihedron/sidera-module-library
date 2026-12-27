@@ -15,9 +15,9 @@ start_cmd="{{.name}}_start"
 
 {{.name}}_start() {
 	echo "Starting $name."
-	[ -e "/var/log/{{.name}}.log" ] || install -m 0640 -o "{{.user}}" -g "{{.user}}" /dev/null "/var/log/{{.name}}.log"
+	[ -e "/var/log/{{.name}}.log" ] || install -m 0640 -o "{{.user}}" -g "{{.group}}" /dev/null "/var/log/{{.name}}.log"
 {{- if .run_dir}}
-	install -d -m 0755 -o "{{.user}}" -g "{{.user}}" "/var/run/{{.run_dir}}"
+	install -d -m 0755 -o "{{.user}}" -g "{{.group}}" "/var/run/{{.run_dir}}"
 {{- end}}
 	ulimit -c 0
 {{- if .nofile}}

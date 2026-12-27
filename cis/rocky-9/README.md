@@ -42,11 +42,11 @@ Try it on a copy of the host first. At level 2 a host **stops** when the disk of
 A project loads the course's functions and calls them on its own hosts, once sidera has modules from Git (sidera 0.6):
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/main.star@v0.9.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/rocky-9/main.star@v0.10.0", "harden")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 ```
 

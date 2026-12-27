@@ -31,7 +31,7 @@ The course returns the name of the active controller, once every member is in th
 
 == What it needs
 
-Hosts:: Three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux) or Alpine, on x86-64 or arm64. Any other number of hosts, or another system, is refused before anything changes.
+Hosts:: Three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux), Alpine or FreeBSD, on x86-64 or arm64. Any other number of hosts, or another system, is refused before anything changes.
 The same order:: The order of the hosts gives them their node ids, from 1. Never change it. A member whose id changed does not start: its storage holds the old one.
 Java:: The module installs Java 21, or Java 17 on Debian 12, which has no Java 21. Kafka supports both.
 Memory:: 1 GiB for the heap of each member (`heap`), and as much again for the system's cache.
@@ -41,7 +41,7 @@ Network:: The members reach each other on 9092 (brokers) and 9093 (controllers);
 TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`, and is for a server and a client (`serverAuth` and `clientAuth`). The key is in PKCS#8: its file begins with `BEGIN PRIVATE KEY`.
 A CA of its own:: Whoever holds a certificate of the CA can read, write and administer everything. Do not use a CA that signs certificates for anything else.
 
-Kafka lives in `/opt/kafka`, a link to the release's directory, with its configuration in `/etc/kafka` and its data in `/var/lib/kafka`. It runs as the user `kafka`, as a systemd unit, or on Alpine as an OpenRC service that `supervise-daemon` watches. Its log goes to the journal, or on Alpine to `/var/log/kafka.log`.
+Kafka lives in `/opt/kafka`, a link to the release's directory, with its configuration in `/etc/kafka` and its data in `/var/lib/kafka`. It runs as the user `kafka`, as a systemd unit, on Alpine as an OpenRC service that `supervise-daemon` watches, or on FreeBSD as an rc.d service that `daemon` watches. Its log goes to the journal, or on Alpine and FreeBSD to `/var/log/kafka.log`.
 
 === What it runs and installs
 
@@ -50,7 +50,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 [cols="2,2,2,4,4",options="header"]
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
-| `cluster.star` | `grep` | - | `openjdk-21-jre-headless`, `openjdk-17-jre-headless`, `java-21-openjdk-headless`, `openjdk21-jre-headless`, `bash`, `gcompat`, `curl`, `tar` | `kafka-cluster.sh`, `kafka-metadata-quorum.sh`, `kafka-storage.sh`, `kafka-topics.sh`, `bash`, `curl`, `tar`
+| `cluster.star` | `grep` | - | `openjdk-21-jre-headless`, `openjdk-17-jre-headless`, `java-21-openjdk-headless`, `openjdk21-jre-headless`, `openjdk21-jre`, `bash`, `gcompat`, `curl`, `tar` | `kafka-cluster.sh`, `kafka-metadata-quorum.sh`, `kafka-storage.sh`, `kafka-topics.sh`, `bash`, `curl`, `tar`
 |===
 
 == Settings
@@ -135,12 +135,12 @@ sidera course apply -f fleet.star -p hosts=group:kafka -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.9.0",
+load("@git//github.com/dihedron/sidera-module-library:kafka/cluster.star@v0.10.0",
      "cluster", "settings", "topic")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 
 def main(ctx):
@@ -197,10 +197,13 @@ On both:
 
 The cluster of five systems was made with Kafka 4.3.2 and then upgraded to 4.4.0 by the module, in 3 minutes, while a producer wrote with `acks=all` and retries: all of its 757 records were there afterwards.
 
+On 2026-12-27 the same checks passed on a cluster of three FreeBSD 15.2 hosts with 2 GiB of memory each, and on one that mixes Rocky Linux 9, Alpine 3.23 and FreeBSD 15.2.
+
 == Limits
 
 * A certificate of the CA gives every right: the module sets no ACLs, and SASL is not supported.
 * The members cannot be added to or removed from a cluster: its controllers are a fixed list (`controller.quorum.voters`).
 * A new CA cannot be brought in while the cluster runs: members with the old one and with the new one would refuse each other. First give a `ca` that holds both.
-* On Alpine, nothing rotates `/var/log/kafka.log`: give it a rule of `logrotate`, or the like.
+* OpenBSD and NetBSD are refused.
+* On Alpine and FreeBSD, nothing rotates `/var/log/kafka.log`: give it a rule of `logrotate`, or the like.
 * arm64 is supported, but the lab has only tested x86-64.

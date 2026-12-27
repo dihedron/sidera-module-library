@@ -181,12 +181,12 @@ sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.9.0",
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.10.0",
      "cluster", "settings")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.9.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
 )
 
 def main(ctx):
