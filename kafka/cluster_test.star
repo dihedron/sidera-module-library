@@ -3,7 +3,7 @@
 sidera course test kafka
 """
 
-load("//kafka/cluster.star", "cluster", "ready", "settings", "topic")
+load("//kafka/cluster.star", "cluster", "find_id", "ready", "settings", "topic")
 
 def system(family, id, version, arch = "x86_64"):
     return {"returns": {"os": {"family": family, "id": id, "version": version, "name": id + " " + version, "kernel": "Linux", "release": "6", "arch": arch, "hostname": "h"}}}
@@ -33,9 +33,27 @@ def state(n, leader = 1, late = [], down = [], lagging = []):
         ["lagging %s\n" % l for l in lagging],
     )
 
-def installed(n = 5, changed = False, started = False, systems = SYSTEMS):
+def installed(n = 5, changed = False, started = False, systems = SYSTEMS, ids = {}, have = "4.4.0", other = False, simulated = False):
+    """The hosts: the clusters of their storages by name, the release they have, or
+    get, and whether they trust another CA."""
+    def query(c):
+        src, args = c.args["src"], c.args["args"]
+        out = state(n, leader = 2)
+        if src == "kafka/scripts/installed.sh":
+            out = "" if simulated else have
+        elif src == "kafka/scripts/id.sh":
+            out = ids.get(c.host, "") if args[0] == "have" else " 00 01 02 03 04 05 06 07\n 08 09 0a 0b 0c 0d 0e ff\n"
+        elif src == "certs/scripts/other.sh":
+            out = "other" if other else ""
+        elif src == "certs/scripts/public.sh":
+            out = "" if simulated else "PUBLIC " + c.host
+        return {"returns": {"stdout": out}}
+
     mock.op("facts.gather", answer = lambda c: systems[c.host])
-    mock.op("cmd.query", returns = {"stdout": state(n, leader = 2)})
+    mock.op("cmd.query", answer = query)
+    mock.op("local.write")
+    mock.op("local.ca", returns = {"certificate": "OWN CA"})
+    mock.op("local.certificate", answer = lambda c: {"returns": {"certificate": "FOR " + c.args["public_key"]}})
     for op in ["cmd.ensure", "file.directory", "file.download", "file.unpack", "file.link", "pkg.package", "user.group", "user.user", "service.restart"]:
         mock.op(op)
     mock.op("file.content", changed = changed)
@@ -73,7 +91,7 @@ def test_a_change_restarts_one_after_another(ctx):
     cluster(hosts, config(hosts))
     assert.eq([c.host for c in mock.calls("service.restart")], ["k1", "k2", "k3"])
     # the cluster is whole before the first restart, and after each
-    assert.eq(len(mock.calls("cmd.query")), 4)
+    assert.eq(len([c for c in mock.calls("cmd.query") if c.args["src"] == "kafka/scripts/status.sh"]), 4)
 
 def test_no_change_no_restart(ctx):
     installed(n = 3)
@@ -89,6 +107,37 @@ def test_refusals(ctx):
     assert.fails(lambda: config(nodes(3), cluster_id = "short"), "want 22 letters")
     assert.fails(lambda: config(nodes(3), cluster_id = "$" * 22), "want 22 letters")
     assert.eq(mock.calls("file.content") + mock.calls("pkg.package"), [])
+
+def test_own_certificates_and_id(ctx):
+    installed(n = 3)
+    cluster(nodes(3), settings(name = "orders"))
+    assert.eq([c.args["dest"] for c in mock.calls("local.ca")], ["secrets/kafka-orders/ca"])
+    pem = {c.host: c.args["args"] for c in mock.calls("cmd.ensure") if c.args["src"] == "kafka/scripts/pem.sh"}
+    assert.eq(pem["k2"], ["/etc/kafka/tls", "FOR PUBLIC k2"])
+    # no private key is sent
+    assert.eq([c for c in mock.calls("file.content") if c.args["path"].endswith("server.pem")], [])
+    # the 16 bytes of the mock, in base64
+    assert.eq({c.args["args"][0]: True for c in mock.calls("cmd.ensure") if c.args["src"] == "kafka/scripts/format.sh"}.keys(), ["AAECAwQFBgcICQoLDA0O_w"])
+
+def test_the_id_that_is_there(ctx):
+    installed(ids = {"k2": ID})
+    assert.eq(find_id(nodes(3)), ID)
+    installed(ids = {"k1": "other", "k2": ID})
+    assert.fails(lambda: find_id(nodes(3)), "different clusters: k1: other, k2: " + ID)
+
+def test_what_is_not_replaced(ctx):
+    installed(other = True)
+    assert.fails(lambda: cluster(nodes(3), settings()), "another CA made the cluster")
+    installed(have = "4.10.0")
+    assert.fails(lambda: cluster(nodes(3), settings()), "k1 has 4.10.0, newer than 4.4.0")
+    assert.eq(mock.calls("file.content") + mock.calls("pkg.package"), [])
+    assert.fails(lambda: settings(version = "4.9.9"), "give its sha256")
+    assert.fails(lambda: settings(certs = {"k1": "CERT"}), "without the CA")
+    assert.fails(lambda: settings(name = "a b"), "want letters")
+
+def test_simulation_of_a_new_cluster(ctx):
+    installed(simulated = True)
+    assert.eq(cluster(nodes(3), settings()), "simulated")
 
 def test_ready(ctx):
     hosts = nodes(3)
