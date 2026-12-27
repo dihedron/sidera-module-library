@@ -139,7 +139,7 @@ The upgrade restarts one member after another, the leader last. The next one fol
 
 It refuses a cluster of which a member does not answer, an older version, and a jump of more than one minor version. It takes no backup: `etcdctl snapshot save` does. For a new minor version it wants `backup_taken=true`, as an older etcd may not open the data afterwards.
 
-`uninstall.star` removes the service, the programs of every release in `/opt`, and the archives. The data, the certificates and the account `etcd` stay, and `install.star` makes the same cluster of them again. With `data=true` and the name of the cluster in `confirm`, the data, the certificates and the keys on the hosts are deleted too: there is no way back.
+`uninstall.star` removes the service, the programs of every release in `/opt`, and the archives. The data, the certificates, the account `etcd` and, on Alpine and the BSDs, the log stay, and `install.star` makes the same cluster of them again. With `data=true` and the name of the cluster in `confirm`, the data, the certificates and the keys on the hosts are deleted too: there is no way back.
 
 == A course
 
@@ -198,7 +198,7 @@ Applied on 2026-12-26 to the library's lab (`lab/README.md`), with etcd 3.6.5: a
 
 On 2026-12-27 the same on three FreeBSD 15.2 hosts, with etcd from FreeBSD's package, and on a cluster that mixes Rocky Linux 9, Alpine 3.23 and FreeBSD 15.2.
 
-The upgrade from 3.6 to 3.7, the removal, and the return on the data that stayed were tried on 2026-12-27 on three FreeBSD 15.2 hosts, and under Patroni on Ubuntu 24.04, Debian 12 and Rocky Linux 9: see the manual of `patroni`.
+The upgrade from 3.6 to 3.7, the removal, and the return on the data that stayed were tried on 2026-12-27 on three FreeBSD 15.2 hosts, on a cluster of Rocky Linux 9, AlmaLinux 9, Ubuntu 24.04, Debian 12 and Alpine 3.23, and under Patroni on Ubuntu 24.04, Debian 12 and Rocky Linux 9: see the manual of `patroni`.
 
 == Limits
 
