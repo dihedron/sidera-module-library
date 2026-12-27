@@ -42,10 +42,14 @@ def authority(secrets, name):
     Example:
       ca = authority("secrets", "etcd-shop")
     """
-    # one that is there and differs is somebody's, and stays
-    attempt(local.write, dest = secrets + "/.gitignore", content = "*\n")
+    _unseen(secrets)
     dir = secrets + "/" + name
     return struct(dir = dir, pem = local.ca(dest = dir + "/ca", name = name + " CA").out.certificate)
+
+def _unseen(secrets):
+    """Keeps the directory for secrets out of Git, as its own .gitignore says."""
+    # one that is there and differs is somebody's, and stays
+    attempt(local.write, dest = secrets + "/.gitignore", content = "*\n")
 
 def same_authority(hosts, path, ca):
     """Refuses hosts that trust another CA already.
@@ -71,11 +75,11 @@ def same_authority(hosts, path, ca):
     if other:
         fail("%s: another CA made the cluster, not the one in %s: put back the files of that directory, or give the certificates" % (", ".join(other), ca.dir))
 
-def certificate(h, ca, key, owner, group, mode, addresses, file = ""):
+def certificate(h, ca, key, owner, group, mode, addresses, file = "", names = []):
     """Has a host make its private key, and the CA sign a certificate for it.
 
-    The certificate is for a server and for a client, for the name of the host and
-    for the addresses. The caller writes it to the host. Its copy in the project is
+    The certificate is for a server and for a client, for the name of the host,
+    for more names and for the addresses. The caller writes it to the host. Its copy in the project is
     in the directory of the CA. openssl is installed on a host that has none.
 
     Args:
@@ -88,6 +92,8 @@ def certificate(h, ca, key, owner, group, mode, addresses, file = ""):
       addresses (list[string]): the IP addresses that the certificate is for.
       file (string): the name of the copy, without .crt; empty for the host's name.
         A host with two keys of one CA needs two.
+      names (list[string]): more DNS names, such as that of the load balancer before
+        the hosts.
 
     Returns:
       string: the PEM; UNKNOWN in a simulation that would make it.
@@ -106,7 +112,7 @@ def certificate(h, ca, key, owner, group, mode, addresses, file = ""):
     public = cmd.query(h, src = "certs/scripts/public.sh", args = [key], _become = True).out.stdout
     if not public or not is_known(ca.pem):
         return UNKNOWN
-    pem = local.certificate(dest = "%s/%s.crt" % (ca.dir, file or h.name), ca = ca.dir + "/ca", public_key = public, name = h.name, addresses = addresses).out.certificate
+    pem = local.certificate(dest = "%s/%s.crt" % (ca.dir, file or h.name), ca = ca.dir + "/ca", public_key = public, name = h.name, names = names, addresses = addresses).out.certificate
     return pem if is_known(pem) else UNKNOWN
 
 def password(ca, name):
@@ -114,6 +120,8 @@ def password(ca, name):
 
     Args:
       ca (struct): what authority() returned: the password is a file of its directory.
+        A struct with dir alone, such as "secrets/etcd-shop", will do. A .gitignore
+        keeps the directory above it out of Git, as with authority().
       name (string): the file.
 
     Returns:
@@ -122,6 +130,8 @@ def password(ca, name):
     Example:
       admin = password(ca, "admin.password")
     """
+    # also without a CA of its own, when nobody has called authority()
+    _unseen(ca.dir.rpartition("/")[0])
     dest = ca.dir + "/" + name
     # After a run that made it there is nothing left to do. A simulation makes nothing,
     # and no operation could read the file.

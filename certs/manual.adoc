@@ -53,7 +53,7 @@ sidera 0.18.0, and `openssl` on the hosts, which it installs on a Linux host tha
 
 `authority(secrets, name)`:: The CA in `SECRETS/NAME`, made if it is missing. It returns `dir`, the directory, and `pem`, the certificate.
 `same_authority(hosts, path, ca)`:: Fails when a host has a CA with another key in the file `path`. Call it before anything changes.
-`certificate(h, ca, key, owner, group, mode, addresses, file = "")`:: Has the host make the private key `key`, if it is not there, and returns the PEM of the certificate that the CA signs for it: for a server and a client, for the name of the host and its `addresses`. The caller writes it to the host. `file` names the copy in the project, for a second key of the same host.
+`certificate(h, ca, key, owner, group, mode, addresses, file = "", names = [])`:: Has the host make the private key `key`, if it is not there, and returns the PEM of the certificate that the CA signs for it: for a server and a client, for the name of the host and its `addresses`. The caller writes it to the host. `file` names the copy in the project, for a second key of the same host. `names` are more DNS names, such as that of a load balancer.
 `password(ca, name)`:: The password in the file `name` of the directory of `ca`, as a secret, made if it is missing. It is `None` in a simulation that would make it.
 
 `UNKNOWN` is the text that stands for a certificate in a simulation, which cannot make one.
@@ -93,7 +93,6 @@ def main(ctx):
 * `uninstall.star` of the other modules never deletes files of the project: delete `secrets/NAME` by hand when the cluster is gone for good.
 * A CA that you made with `openssl` and put in `secrets/NAME` is renewed rightly from the release of sidera after 0.18.0: earlier, clients that use OpenSSL reject the renewed one.
 * A CA is not replaced by another on a cluster that runs.
-* A certificate can name addresses and the host's name in the fleet, and no other name.
 
 == Tests
 

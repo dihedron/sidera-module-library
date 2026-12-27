@@ -25,16 +25,33 @@ It loads the modules of this library that make an identity service, applies them
 . `keycloak`: Keycloak, on one host or as a cluster, on that database, on the one of `db_url`, or on its embedded one.
 . The connection, if `realm` names a realm: the realm is made if it is missing, and the people of the directory can log in to it. Keycloak reads the directory as `cn=keycloak,ou=services,BASE`, an account that writes nothing and sees no password.
 
-A second run changes nothing, and applies a new password or host. The directory or Keycloak can be left out. What each does, needs and limits is in its own manual; a project that wants people in the directory from the start loads the modules itself, as below.
+It makes the certificates and the passwords too, unless they are given. A second run changes nothing, and applies a new password or host. The directory or Keycloak can be left out. What each does, needs and limits is in its own manual; a project that wants people in the directory from the start loads the modules itself, as below.
 
 The hosts of the three can be the same ones.
 
 == What it needs
 
 Hosts:: Those of the modules, which may run different systems. Debian 12 has no Java 21: it can hold the directory or the database, and not Keycloak. Alpine, FreeBSD and OpenBSD can hold all but the database.
-TLS:: A CA, and a certificate and key for each host, for its address. Those of Keycloak's hosts also hold the name in `keycloak_url`, and those of PostgreSQL's also `127.0.0.1`, as a server and as a client.
+sidera:: 0.18.0 or later.
+TLS:: Nothing, or certificates of yours: a CA, and a certificate and key for each host, for its address. Those of Keycloak's hosts also hold the name in `keycloak_url`, and those of PostgreSQL's also `127.0.0.1`, as a server and as a client.
 A load balancer:: In front of a cluster of Keycloak, at `keycloak_url`. The module does not install one.
-Secrets:: The passwords in the table below; each is read only when it is needed.
+Secrets:: Nothing, or the passwords in the table below; each is read only when it is needed.
+
+=== What the course makes
+
+What is not given is made, and kept in directories of the project that Git ignores. *Keep a copy of them*:
+
+[cols="2,3"]
+|===
+|Directory |What is in it
+
+|`secrets/openldap-DOMAIN` |The CA of the directory, and the passwords of `cn=admin` and of the replicator.
+|`secrets/patroni-pg`, `secrets/etcd-pg` |With `db`: the CAs of PostgreSQL and etcd, and the passwords of PostgreSQL's superuser and replication user.
+|`secrets/keycloak-keycloak` |The CA of Keycloak, whose `ca.crt` its clients need, and `admin.password`.
+|`secrets/iam-DOMAIN` |The password that Keycloak reads the directory with, and with `db` that of its database.
+|===
+
+Each host makes its own private key, which never leaves it. Keycloak trusts the CAs of the directory and of the database, and those of `trust`. Two services in one project need two directories: give one of them another `secrets`.
 
 == Settings
 
@@ -48,38 +65,72 @@ Secrets:: The passwords in the table below; each is read only when it is needed.
 
 |`ldap` |`host:ldap1` |The hosts of OpenLDAP: 1, 2 or 3. Empty: none.
 |`keycloak` |`host:kc1` |The hosts of Keycloak. Several are a cluster, which needs `keycloak_url`, and `db` or `db_url`. Empty: none.
-|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each host.
+|`tls` |(empty) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each host. Empty: the course makes them.
+|`trust` |(empty) |A file of the project with more CAs that Keycloak trusts, such as that of the server of `db_url`.
+|`secrets` |`secrets` |The directory of the project for what the course makes.
 |`domain` |(required) |The DNS domain of the directory, such as `example.org`, which gives its base DN.
-|`ldap_admin_password` |`env:LDAP_ADMIN` |The password of `cn=admin`, a secret reference.
-|`ldap_replicator_password` |`env:LDAP_REPLICATOR` |The password the hosts of OpenLDAP read each other with. Used with several.
-|`keycloak_admin_password` |`env:KC_ADMIN` |The password of Keycloak's admin.
+|`ldap_admin_password` |(made) |The password of `cn=admin`, a secret reference.
+|`ldap_replicator_password` |(made) |The password the hosts of OpenLDAP read each other with. Used with several.
+|`keycloak_admin_password` |(made) |The password of Keycloak's admin.
 |`epel` |`False` |On RHEL-like hosts, enable EPEL, which has OpenLDAP's server.
 |`keycloak_version` |`26.8.4` |Keycloak's release.
-|`keycloak_sha256` |(26.8.4's) |The SHA-256 of `keycloak-VERSION.tar.gz`.
+|`keycloak_sha256` |(empty) |The SHA-256 of `keycloak-VERSION.tar.gz`. Empty for a release that the `keycloak` module knows.
 |`keycloak_url` |(empty) |The URL clients reach Keycloak at; empty, with one host, is `+https://HOST:8443+`.
 |`realm` |(empty) |The realm that the people of the directory log in to, made if it is missing. Empty: the two are not connected.
 |`realm_export` |(empty) |A realm export of the project, `NAME.json`, imported once as the realm `NAME`.
-|`federation_password` |`env:KC_LDAP` |The password that Keycloak reads the directory with. Used with `realm`.
+|`federation_password` |(made) |The password that Keycloak reads the directory with. Used with `realm`.
 |`db` |(empty) |The hosts to make a PostgreSQL cluster on: 3 or 5. Empty: none.
 |`db_url` |(empty) |A PostgreSQL database that is there, as a `+jdbc:postgresql://+` URL, instead of `db`.
 |`db_username` |`keycloak` |The user of `db_url`.
-|`db_password` |`env:KC_DB_PASSWORD` |The password of Keycloak's database. Used with `db` or `db_url`.
+|`db_password` |(made) |The password of Keycloak's database. Needed with `db_url`; made with `db`.
 |`db_clients` |(empty) |CIDRs that may connect to the PostgreSQL cluster of `db`, besides the hosts of Keycloak: such as the address of a router that hides them (NAT).
-|`postgres_password` |`env:PG_PASSWORD` |The password of the superuser `postgres`. Used with `db`.
-|`pg_replicator_password` |`env:REPL_PASSWORD` |The password of PostgreSQL's replication user. Used with `db`.
+|`postgres_password` |(made) |The password of the superuser `postgres`. Used with `db`.
+|`pg_replicator_password` |(made) |The password of PostgreSQL's replication user. Used with `db`.
 |===
 
 == Functions
 
-`iam/install.star` is the course.
+`iam/install.star` holds the parts of the installation, and `iam/ops.star` looks after them; the other files are courses that call these.
 
 `iam(lhs, khs, dbs, p, read)`:: All of it, on the hosts of OpenLDAP, Keycloak and PostgreSQL, with the parameters `p`; `read` gives a file of the directory `tls`. It refuses what cannot work before it changes anything.
-`ldap(lhs, p, read)`, `postgresql(dbs, khs, p, read)`, `login(khs, dbs, p, read)`:: The directory; the database, whose URL it returns; Keycloak on it, whose settings it returns.
+`ldap(lhs, p, read)`, `postgresql(dbs, khs, p, read, pw)`, `login(khs, dbs, p, read, ca = "")`:: The directory; the database with the password `pw`, whose URL it returns; Keycloak on it, which trusts the CAs in `ca`, and whose settings it returns.
+`trusted(lhs, dbs, p, read)`:: The CAs that Keycloak trusts, for `login()`.
+`given(s)`, `made(p, name)`:: A password parameter, or `None` when it was left out; a password that the course keeps in `secrets/iam-DOMAIN`.
 `clients_of(khs, more)`:: The CIDRs that PostgreSQL lets in: the hosts of Keycloak, and `more`.
 `url_of(dbs)`:: The URL of the database `keycloak` on `dbs`.
 `some(ctx, sel)`:: The hosts that `sel` selects; it fails if a selection that is not empty finds none.
-`certs(hosts, p, read)`:: The certificates and the keys of `hosts`, by name.
-`main(ctx)`:: The course: `iam()` on the hosts that the parameters select.
+`tls(hosts, p, read)`:: The certificates and the keys of `hosts`, by name, if they are given.
+`status(lhs, khs, dbs, domain)`, `upgrade(lhs, khs, dbs, domain, version, sha256 = "", backup_taken = False)`, `uninstall(lhs, khs, dbs, domain, data = False, confirm = "")`:: How each part is; newer versions of all; the removal of all.
+`main(ctx)`:: The course in each file, on the hosts that the parameters select.
+
+== Looking after the service
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p domain=example.org -p ldap=group:ldap \
+  -p keycloak=group:kc -p db=group:db iam/status.star
+----
+
+Give `status.star`, `upgrade.star` and `uninstall.star` the same `ldap`, `keycloak`, `db` and `domain` as `install.star`; a part whose hosts are empty is left out.
+
+They also take:
+
+[cols="3,2,2,5"]
+|===
+|Course |Parameter |Default |What it is
+
+|`upgrade.star` |`keycloak_version` |`26.8.4` |The release of Keycloak to have.
+|`upgrade.star` |`keycloak_sha256` |(empty) |As that of `install.star`.
+|`upgrade.star` |`backup_taken` |`false` |There is a backup of Keycloak's database. Needed for a new minor release.
+|`uninstall.star` |`data` |`false` |Delete the people, the databases, the settings, the certificates and the keys on the hosts too, for good.
+|`uninstall.star` |`confirm` |(empty) |With `data`: the domain.
+|===
+
+* `status.star` says how each host of each part is, and changes nothing.
+* `upgrade.star` moves Keycloak to `keycloak_version`, then OpenLDAP and PostgreSQL to the newest packages of their repositories, one host at a time. A new minor release of Keycloak stops all of its members, and needs `-p backup_taken=true`. etcd stays as it is: `etcd/upgrade.star` upgrades it.
+* `uninstall.star` removes Keycloak, PostgreSQL with Patroni and etcd, and OpenLDAP. The data, the settings and the certificates stay, and `install.star` makes the same service of them again. With `-p data=true -p confirm=DOMAIN` they are deleted too, people and logins included: there is no way back. A database of `db_url` is never touched.
+
+To take one host out and bring it back, use `stop.star` and `rejoin.star` of its module, such as `keycloak/stop.star`.
 
 == A course
 
@@ -88,7 +139,7 @@ Secrets:: The passwords in the table below; each is read only when it is needed.
 [source,bash]
 ----
 sidera course apply -f fleet.star -p ldap=host:ldap1 -p keycloak=host:kc1 \
-  -p tls=pki -p domain=example.org -p realm=acme iam/install.star
+  -p domain=example.org -p realm=acme iam/install.star
 ----
 
 And as clusters, with a database of their own:
@@ -97,23 +148,23 @@ And as clusters, with a database of their own:
 ----
 sidera course apply -f fleet.star -p ldap=group:ldap -p keycloak=group:kc \
   -p db=group:db -p keycloak_url=https://id.example.org \
-  -p tls=pki -p domain=example.org -p realm=acme iam/install.star
+  -p domain=example.org -p realm=acme iam/install.star
 ----
 
-The passwords come from the environment variables of the table, unless a parameter names another reference. `sidera course preflight iam/install.star` lists the parameters.
+With certificates and passwords of yours, add `-p tls=pki`, and parameters such as `-p ldap_admin_password=env:LDAP_ADMIN`. `sidera course preflight iam/install.star` lists the parameters.
 
 === From a project
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.11.0",
+load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.12.0",
      "account", "base_of", "directory", "ldap_settings", "tree")
-load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.11.0",
-     "SHA256", "VERSION", "federation", "keycloak", "keycloak_settings")
+load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.12.0",
+     "federation", "keycloak", "keycloak_settings")
 
 REQUIRES = requires(
-    sidera = "[0.13.2,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
 )
 
 def main(ctx):
@@ -129,16 +180,14 @@ def main(ctx):
             people = {"alice": secret("vault:ldap/alice")},
             groups = {"admins": ["alice"]}),
     ))
-    s = keycloak_settings(
-        version = VERSION, sha256 = SHA256,
+    s = keycloak(kc, keycloak_settings(
         admin_password = secret("vault:kc/admin"), ca = ca_pem,
         certs = {h.name: cert_pem[h.name] for h in kc},
         keys = {h.name: secret("vault:pki/" + h.name) for h in kc},
         hostname = "https://id.example.org",
         db_url = kc_db_url,
         db_username = "keycloak", db_password = secret("vault:kc/db"),
-    )
-    keycloak(kc, s)
+    ))
     reader = "cn=keycloak,ou=services," + base
     account(ldap, reader, secret("vault:ldap/keycloak"))
     federation(kc, s, "acme", ["ldaps://" + h.address for h in ldap],
@@ -149,7 +198,7 @@ Certificates are given as their contents, and keys and passwords as secrets, not
 
 == Tests
 
-`sidera course test iam` runs `iam/iam_test.star` against mocked operations, with no host: what the course gives to each module, in which order, and what it refuses.
+`sidera course test iam` runs `iam/iam_test.star` against mocked operations, with no host: what the course gives to each module, in which order, what it makes itself, and what it refuses; and the courses that look after the service.
 
 == On the lab
 
@@ -167,9 +216,23 @@ Applied on 2026-12-27 to the library's lab (`lab/README.md`) of LXD virtual mach
 
 On 2026-12-27 also with OpenLDAP and Keycloak on Rocky Linux 9, FreeBSD 15.2 and OpenBSD 8.0, and the same PostgreSQL: a second run took 9 s and changed nothing, and a person logged in on the hosts left while each BSD in turn was down. The BSDs reached PostgreSQL through NAT, which `db_clients` let in.
 
+On the night of 2026-12-27 the courses of the life of the service ran on the same clusters, this time with nothing given: the courses made the certificates and the passwords.
+
+[cols="1,3"]
+|===
+|A simulation of the new service |4 s, and it changed nothing
+|`install.star` |270 s, downloads included; a second run took 13 s and changed nothing
+|`upgrade.star` |154 s; Keycloak went from 26.8.3 to 26.8.4, and a person of the directory logged in on the three hosts after it
+|`uninstall.star`, then `install.star` |55 s and 200 s; the data had stayed, and the same person logged in with the same password
+|`uninstall.star` with `data` |Refused with the wrong `confirm`; with the right one it took 47 s and left no data
+|===
+
+These courses have not run on the BSDs yet.
+
 == Limits
 
-* The course refuses `--limit`, which would set up a member of a cluster as if it were alone.
+* `install.star` refuses `--limit`, which would set up a member of a cluster as if it were alone.
+* A simulation of a new service shows the parts that it can, and not the connection between them.
 * `patroni` takes its other settings, such as `pg_major`, from its defaults: a project that needs others loads the modules itself.
 * A new `federation_password` is set in the directory first and in Keycloak a moment later: people of the directory cannot log in in between.
 * The limits of each module are in its manual.

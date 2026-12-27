@@ -26,8 +26,8 @@ def world(openssl = True, key = True, other = [], signed = "PEM", again = False)
 
 CA = struct(dir = "secrets/x", pem = "CA PEM")
 
-def signed():
-    return certificate(host("a", address = "10.0.0.1"), CA, "/etc/x/server.key", "root", "x", "0640", ["10.0.0.1"])
+def signed(**kw):
+    return certificate(host("a", address = "10.0.0.1"), CA, "/etc/x/server.key", "root", "x", "0640", ["10.0.0.1"], **kw)
 
 def test_authority(ctx):
     world()
@@ -54,6 +54,11 @@ def test_certificate(ctx):
     assert.eq([args[k] for k in ["dest", "ca", "public_key", "name", "addresses"]], ["secrets/x/a.crt", "secrets/x/ca", "PUBLIC of a", "a", ["10.0.0.1"]])
     assert.eq(mock.calls("pkg.package"), [])
 
+def test_a_certificate_for_more_names(ctx):
+    world()
+    signed(names = ["id.example.org"])
+    assert.eq(mock.calls("local.certificate")[0].args["names"], ["id.example.org"])
+
 def test_openssl_is_installed(ctx):
     world(openssl = False)
     signed()
@@ -67,6 +72,8 @@ def test_nothing_to_sign_in_a_simulation(ctx):
 def test_password(ctx):
     world()
     assert.eq(password(CA, "admin.password").ref, "file:secrets/x/admin.password")
+    # Git ignores it, though nobody has made a CA
+    assert.eq([c.args["dest"] for c in mock.calls("local.write")], ["secrets/.gitignore"])
 
 def test_no_password_in_a_simulation(ctx):
     # it would be made again by a second call, as the first made nothing

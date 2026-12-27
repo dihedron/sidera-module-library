@@ -176,6 +176,9 @@ etcd() {
 # PostgreSQL of the group db; and one host of each, in the same realm. The BSDs
 # are on another network of LXD, whose NAT gives them the address of the router.
 iam() {
+	set -- "$@" -p ldap_admin_password=env:LDAP_ADMIN -p ldap_replicator_password=env:LDAP_REPLICATOR \
+		-p keycloak_admin_password=env:KC_ADMIN -p federation_password=env:KC_LDAP -p db_password=env:KC_DB_PASSWORD \
+		-p postgres_password=env:PG_PASSWORD -p pg_replicator_password=env:REPL_PASSWORD
 	module "$@" -p ldap=group:identity -p keycloak=group:identity -p db=group:db -p keycloak_url=https://id.modules.lab:8443 \
 		-p realm=people -p realm_export=lab/files/people.json -p epel=true -p tls=lab/.state/pki -p domain=example.org \
 		-p "db_clients=$(if has bid; then echo '["10.245.0.1/32"]'; else echo '[]'; fi)" iam/install.star
