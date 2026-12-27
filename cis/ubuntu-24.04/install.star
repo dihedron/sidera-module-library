@@ -1,7 +1,7 @@
 """Hardens Ubuntu 24.04 after the CIS Benchmark v1.0.0, server profile, level 1 or 2.
 
-  sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/main.star
-  sidera course apply -f fleet.star -p level=2 -p reboot=true cis/ubuntu-24.04/main.star
+  sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/install.star
+  sidera course apply -f fleet.star -p level=2 -p reboot=true cis/ubuntu-24.04/install.star
 
 Try it on a copy of the host first. It closes every port but that of SSH and
 tcp_ports, removes the packages of servers that are not in keep, and lets in by SSH

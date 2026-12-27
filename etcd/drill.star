@@ -39,7 +39,7 @@ def drill(hosts):
     Fails:
       Before anything changes: with less than 3 members, or when one does not answer.
       When the others have no leader after 30 attempts; the first is still stopped
-      then, and etcd/main.star starts it again.
+      then, and etcd/install.star starts it again.
 
     Example:
       log.info(str(drill(hosts)))

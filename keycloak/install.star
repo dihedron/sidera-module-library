@@ -1,7 +1,7 @@
 r"""Installs Keycloak on the hosts of the fleet.
 
   sidera course apply -f fleet.star -p hosts=host:kc1 -p tls=pki \
-      -p admin_password=env:KC_ADMIN keycloak/main.star
+      -p admin_password=env:KC_ADMIN keycloak/install.star
 
 One host uses the embedded database, or a PostgreSQL one that db_url names; several
 are a cluster, which needs db_url and url. tls is a directory of the project with

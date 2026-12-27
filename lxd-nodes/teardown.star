@@ -1,18 +1,21 @@
-"""Deletes for good all that lxd-nodes/main.star made from a file, with the data.
+"""Deletes for good all that lxd-nodes/setup.star made from a file, with the data.
 
-  sidera course apply -p nodes=nodes.yaml -p project=shop lxd-nodes/teardown.star
+  sidera course apply -p project=shop lxd-nodes/teardown.star
 
-That is the machines, their disks, the project and the network. The pool stays.
+That is the machines, their disks, the project and the network, and the hosts in
+the fleet file. The pool stays, and so does the SSH key in secrets/, which opens
+nothing any more.
 """
 
 load("@op//local", "local")
-load("//lxd-nodes/nodes.star", "connect", "teardown", "read")
+load("//lxd-nodes/nodes.star", "connect", "read", "teardown", "unset")
 
-REQUIRES = requires(sidera = "[0.14.0,)")
+REQUIRES = requires(sidera = "[0.18.0,)")
 
 PARAMS = params(
-    nodes = param.string(doc = "the YAML file that describes the machines"),
+    nodes = param.string(default = "nodes.yaml", doc = "the YAML file that describes the machines"),
     project = param.string(doc = "the LXD project of the file, to confirm"),
+    fleet = param.string(default = "fleet.star", doc = "the fleet file that setup.star wrote, which is emptied; empty: none"),
 )
 
 def main(ctx):
@@ -28,3 +31,5 @@ def main(ctx):
     if ctx.params.project != spec.project:
         fail("%s is about the project %s, not %s: nothing deleted" % (ctx.params.nodes, spec.project, ctx.params.project))
     teardown(connect(spec), spec)
+    if ctx.params.fleet:
+        unset(spec, ctx.params.fleet)

@@ -1,6 +1,6 @@
 """Sections 3 and 4, network: protocols, kernel parameters and the firewall.
 
-network() runs them all; harden() of main.star calls it.
+network() runs them all; harden() of install.star calls it.
 """
 
 load("@op//cmd", "cmd")

@@ -24,7 +24,7 @@ It looks after a Patroni cluster, made by the module `patroni`, whose members ar
 * cuts the power of the leader, and waits until another member leads;
 * restarts a member, or starts one that is down, and waits until the cluster is whole.
 
-It installs nothing. To make the machines and the cluster, apply `lxd-nodes/main.star` and `patroni/main.star`; to stop any machine, `lxd-nodes/power.star`; to delete everything, `lxd-nodes/teardown.star`.
+It installs nothing. To make the machines and the cluster, apply `lxd-nodes/setup.star` and `patroni/install.star`; to stop any machine, `lxd-nodes/power.star`; to delete everything, `lxd-nodes/teardown.star`.
 
 == What it needs
 

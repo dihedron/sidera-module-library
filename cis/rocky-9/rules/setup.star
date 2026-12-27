@@ -1,6 +1,6 @@
 """Section 1, initial setup: file systems, SELinux, boot loader, cryptography, banners.
 
-setup() runs them all; harden() of main.star calls it. The file systems of 1.1.2, on a
+setup() runs them all; harden() of install.star calls it. The file systems of 1.1.2, on a
 disk of their own, are in storage.star.
 """
 

@@ -1,6 +1,6 @@
 """Section 6, logs and audit: journald, rsyslog, auditd and AIDE.
 
-harden() of main.star calls logging(), and integrity() after all the other sections.
+harden() of install.star calls logging(), and integrity() after all the other sections.
 """
 
 load("@op//cmd", "cmd")

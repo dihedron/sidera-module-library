@@ -13,10 +13,10 @@ PostgreSQL from [PGDG](https://www.postgresql.org/download/linux/), managed by [
 ```bash
 sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
   -p postgres_password=env:PG_PASSWORD -p replicator_password=env:REPL_PASSWORD \
-  patroni/main.star
+  patroni/install.star
 ```
 
-`pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, for a server and a client. `sidera course preflight patroni/main.star` lists the other parameters, such as `pg_major`, `etcd_hosts` and `clients`.
+`pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, for a server and a client. `sidera course preflight patroni/install.star` lists the other parameters, such as `pg_major`, `etcd_hosts` and `clients`.
 
 ## From a project
 

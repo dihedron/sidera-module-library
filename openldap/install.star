@@ -1,7 +1,7 @@
 r"""Makes an OpenLDAP directory on the hosts of the fleet.
 
   sidera course apply -f fleet.star -p hosts=group:ldap -p tls=pki \
-      -p domain=example.org -p admin_password=env:LDAP_ADMIN openldap/main.star
+      -p domain=example.org -p admin_password=env:LDAP_ADMIN openldap/install.star
 
 tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
 each host. The administrator is cn=admin of the domain's base. The directory

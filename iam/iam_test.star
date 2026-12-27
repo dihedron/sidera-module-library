@@ -1,10 +1,10 @@
-"""Tests of iam/main.star against mocked operations: what it gives to each
+"""Tests of iam/install.star against mocked operations: what it gives to each
 module, and in which order.
 
 sidera course test iam
 """
 
-load("//iam/main.star", "clients_of", "iam", "ldap", "login", "main", "some", "url_of")
+load("//iam/install.star", "clients_of", "iam", "ldap", "login", "main", "some", "url_of")
 
 def params_of(**kw):
     return struct(**dict(dict(

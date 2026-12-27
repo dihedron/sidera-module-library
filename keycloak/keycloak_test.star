@@ -4,7 +4,7 @@ sidera course test keycloak
 """
 
 load("//keycloak/keycloak.star", "environment", "federation", "keycloak", "keycloak_settings")
-load("//keycloak/main.star", "main")
+load("//keycloak/install.star", "main")
 
 def system(family, id = "", version = "1"):
     return {"returns": {"os": {"family": family, "id": id or family, "version": version, "name": (id or family) + " " + version, "kernel": "Linux", "release": "6", "arch": "x86_64", "hostname": "h"}}}

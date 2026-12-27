@@ -63,7 +63,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 === The course's parameters
 
-`openldap/main.star` takes these parameters (`-p NAME=VALUE`):
+`openldap/install.star` takes these parameters (`-p NAME=VALUE`):
 
 [cols="3,2,5"]
 |===
@@ -96,7 +96,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 == Functions
 
-`openldap/openldap.star` holds the module; `openldap/main.star` is the course that applies it as it is.
+`openldap/openldap.star` holds the module; `openldap/install.star` is the course that applies it as it is.
 
 `base_of(domain)`:: The base DN of a DNS domain: `example.org` is `dc=example,dc=org`. It refuses a domain that is not one.
 `ldap_settings(domain, admin_password, ca, certs, keys, ...)`:: What a directory needs: see the table above.
@@ -110,7 +110,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `in_sync(hosts, base)`:: Fails until every host holds the last change of each of the others.
 `base_id(h, p, s)`:: The `entryUUID` of the base entry on `h`, or an empty text; `directory()` finds with it the host that has the entries.
 `server(h, p, s, id, others)`:: The files and the service of one host, with the server ID `id`, which reads `others`. `directory()` calls it.
-`main(ctx)`:: The course of `main.star`: the directory, with its three empty branches.
+`main(ctx)`:: The course of `install.star`: the directory, with its three empty branches.
 
 == A course
 
@@ -121,10 +121,10 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 sidera course apply -f fleet.star -p hosts=group:ldap -p tls=pki \
   -p domain=example.org -p admin_password=env:LDAP_ADMIN \
   -p replicator_password=env:LDAP_REPLICATOR \
-  openldap/main.star
+  openldap/install.star
 ----
 
-`sidera course preflight openldap/main.star` lists the parameters.
+`sidera course preflight openldap/install.star` lists the parameters.
 
 === From a project
 

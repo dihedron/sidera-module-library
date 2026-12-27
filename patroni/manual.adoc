@@ -74,7 +74,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 === The course's parameters
 
-`patroni/main.star` takes these parameters (`-p NAME=VALUE`):
+`patroni/install.star` takes these parameters (`-p NAME=VALUE`):
 
 [cols="3,2,5"]
 |===
@@ -136,7 +136,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 
 == Functions
 
-`patroni/cluster.star` holds the module; `patroni/main.star` is the course that applies it from a checkout.
+`patroni/cluster.star` holds the module; `patroni/install.star` is the course that applies it from a checkout.
 
 `settings(ca, certs, keys, postgres_password, replicator_password, ...)`:: What a cluster needs: see the table above.
 `cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns the name of its leader. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key.
@@ -156,7 +156,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 `members(s, h)`:: The members as `patronictl list` gives them, run on `h`.
 `leader(s, h)`:: The leader's name. It fails when there is none.
 `ready(s, h, n)`:: The leader's name, once it runs and the n − 1 others stream as quorum standbys. It fails otherwise; `cluster()` retries it.
-`main(ctx)`:: The course of `main.star`: it reads the certificates from `tls` and calls `cluster()`.
+`main(ctx)`:: The course of `install.star`: it reads the certificates from `tls` and calls `cluster()`.
 
 `patroni/drill.star` is a drill on a running cluster, for a test cluster or a maintenance window. It takes `hosts` and `scope`.
 
@@ -172,10 +172,10 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
   -p postgres_password=env:PG_PASSWORD \
   -p replicator_password=env:REPL_PASSWORD \
-  patroni/main.star
+  patroni/install.star
 ----
 
-`sidera course preflight patroni/main.star` lists the parameters.
+`sidera course preflight patroni/install.star` lists the parameters.
 
 === From a project
 

@@ -73,7 +73,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 === The course's parameters
 
-`openbao/main.star` takes these parameters (`-p NAME=VALUE`):
+`openbao/install.star` takes these parameters (`-p NAME=VALUE`):
 
 [cols="3,2,5"]
 |===
@@ -107,7 +107,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 == Functions
 
-`openbao/cluster.star` holds the module; `openbao/main.star` is the course that applies it from a checkout.
+`openbao/cluster.star` holds the module; `openbao/install.star` is the course that applies it from a checkout.
 
 `settings(ca, certs, keys, ...)`:: What a cluster needs: see the table above.
 `cluster(hosts, s)`:: Installs and starts OpenBao on each host, each joining the others. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key. The members start sealed.
@@ -124,9 +124,9 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `auth_method(h, token, path, type, port = 8200)`:: Enables an auth method (`approle`, `jwt`, `ldap`, `userpass` and others) at `path`, once.
 `drill(hosts, keys)`:: In `drill.star`: the drill below. It returns the names of the active members.
 `back(h, hosts, keys)`:: In `drill.star`: unseals `h`, and waits until the whole cluster is ready.
-`members(ctx)`:: In `main.star`: the hosts of `hosts`, and their settings read from `tls`.
-`main(ctx)`:: The first entry of `main.star`: `cluster()`, then `init()` when `pgp_keys` is set, writing the result to `init`.
-`open(ctx)`:: The entry `open` of `main.star`: `unseal()` with `unseal_keys`, then `ready()`, retried for two minutes.
+`members(ctx)`:: In `install.star`: the hosts of `hosts`, and their settings read from `tls`.
+`main(ctx)`:: The first entry of `install.star`: `cluster()`, then `init()` when `pgp_keys` is set, writing the result to `init`.
+`open(ctx)`:: The entry `open` of `install.star`: `unseal()` with `unseal_keys`, then `ready()`, retried for two minutes.
 
 == The drill
 
@@ -150,10 +150,10 @@ Two steps, as the key shares go through people:
 ----
 # 1. install, start and initialize: the encrypted result goes to openbao-init.json
 sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
-  -p pgp_keys=pgp openbao/main.star
+  -p pgp_keys=pgp openbao/install.star
 # 2. each holder decrypts a share; then unseal and wait for the active member
 sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
-  -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/main.star:open
+  -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/install.star:open
 ----
 
 === From a project

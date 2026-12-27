@@ -49,6 +49,6 @@ All of it is git-ignored, readable by its owner only, and removed by `down`:
 - `fleet.star`: the machines, with the host keys read through LXD's agent.
 - `nodes/`: the project of `up.star` and `down.star`.
 - `pki/`: a CA, and a certificate and key for each machine, valid for 30 days.
-- `gnupg/` and `pgp/`: throwaway PGP keys, without passphrases, for the root token and the five key shares, and the public keys that `openbao/main.star` reads.
+- `gnupg/` and `pgp/`: throwaway PGP keys, without passphrases, for the root token and the five key shares, and the public keys that `openbao/install.star` reads.
 - `bao-init.json`, `el-init.json`: the encrypted results of init. `run.sh` decrypts three shares and the root token into environment variables, never into files.
 - `secrets.env`: the lab's passwords, random, made once so that a second apply sees the same ones. They reach sidera as `env:` references, so they never reach the logbook.

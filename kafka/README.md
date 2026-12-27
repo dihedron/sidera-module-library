@@ -16,7 +16,7 @@ Whoever holds a certificate of the CA can do everything in the cluster. Give Kaf
 head -c 16 /dev/urandom | base64 | tr +/ -_ | tr -d =
 sidera course apply -f fleet.star -p hosts=group:kafka -p tls=pki -p cluster_id=ID \
   -p version=4.4.0 -p sha256=5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d \
-  kafka/main.star
+  kafka/install.star
 ```
 
 `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, and is for a server and a client.

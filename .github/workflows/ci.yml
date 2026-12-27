@@ -39,12 +39,12 @@ jobs:
           go-version: stable
 
       - name: Install sidera
-        run: go install github.com/dihedron/sidera/cmd/sidera@v0.17.0
+        run: go install github.com/dihedron/sidera/cmd/sidera@v0.18.0
 
       - name: Install the LXD plugin, whose operations the tests of lxd-nodes mock
         env:
-          VERSION: 0.6.0
-          SHA256: aad34af3bc8edde6cf86c8849f88e6b3433cbc454979e0081d5e714ca7e0477b
+          VERSION: 0.7.0
+          SHA256: c0b90f832801497f7520c13c21b6dd4b7c3a0020bd589161272503128b309904
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSLo lxd.tar.gz "https://github.com/dihedron/sidera-lxd-plugin/releases/download/v${VERSION}/sidera-lxd-plugin_${VERSION}_Linux_x86_64.tar.gz"

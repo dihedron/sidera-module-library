@@ -2,7 +2,7 @@ r"""Makes a PostgreSQL cluster with Patroni on the hosts of the fleet.
 
   sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
       -p postgres_password=env:PG_PASSWORD -p replicator_password=env:REPL_PASSWORD \
-      patroni/main.star
+      patroni/install.star
 
 tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
 each host, those of etcd_hosts too. A second run changes nothing. cluster.star

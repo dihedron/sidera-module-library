@@ -48,7 +48,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 === The course's parameters
 
-`etcd/main.star` takes these parameters (`-p NAME=VALUE`):
+`etcd/install.star` takes these parameters (`-p NAME=VALUE`):
 
 [cols="3,2,5"]
 |===
@@ -77,7 +77,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 == Functions
 
-`etcd/cluster.star` holds the module; `etcd/main.star` is the course that applies it as it is.
+`etcd/cluster.star` holds the module; `etcd/install.star` is the course that applies it as it is.
 
 `settings(ca, certs, keys, ...)`:: What a cluster needs: see the table above.
 `cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns its endpoints.
@@ -89,7 +89,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `etcdctl(hosts, h, args)`:: What `etcdctl` prints on the member `h`, with `hosts` as its endpoints.
 `healthy(hosts)`:: Fails unless every member answers.
 `leader(hosts, h = None)`:: The name of the member that leads, as `h` sees it; the first of `hosts` without `h`.
-`main(ctx)`:: The course of `main.star`: it reads the certificates from `tls` and calls `cluster()`.
+`main(ctx)`:: The course of `install.star`: it reads the certificates from `tls` and calls `cluster()`.
 
 `etcd/drill.star` is a drill on a running cluster of three or five, for a test cluster or a maintenance window. It takes `hosts`.
 
@@ -102,10 +102,10 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 [source,bash]
 ----
-sidera course apply -f fleet.star -p hosts=group:etcd -p tls=pki etcd/main.star
+sidera course apply -f fleet.star -p hosts=group:etcd -p tls=pki etcd/install.star
 ----
 
-`sidera course preflight etcd/main.star` lists the parameters.
+`sidera course preflight etcd/install.star` lists the parameters.
 
 === From a project
 

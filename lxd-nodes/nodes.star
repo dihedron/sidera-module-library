@@ -2,6 +2,8 @@
 
 read() checks the text of the file, connect() opens the LXD project it names,
 and nodes() makes the machines, or completes them, and returns their hosts.
+setup() does all of this for a project that has nothing yet: it makes the SSH key
+too, and writes the fleet file; unset() empties that file after teardown().
 states() and power() look after the machines, remove() deletes some by name, and
 teardown() deletes everything that a file made but its pool.
 
@@ -10,11 +12,12 @@ inside a machine goes through LXD's agent. Whatever it makes carries a mark, and
 it never changes or deletes what has none.
 """
 
+load("@op//local", "local")
 load("@op//lxd", "lxd")
 load("@std//dicts.star", "merge")
 load("@std//net.star", "contains", "is_ipv4", "prefix", net_host = "host")
 
-REQUIRES = requires(sidera = "[0.14.0,)", plugins = {"lxd": "[0.6.0,)"})
+REQUIRES = requires(sidera = "[0.18.0,)", plugins = {"lxd": "[0.6.0,)"})
 
 # The mark of everything the module makes, a key of LXD's configuration: nothing
 # else is changed or deleted.
@@ -25,7 +28,7 @@ OWNER = "user.sidera-lxd-nodes"
 SEED = "user.sidera-lxd-nodes-seed"
 
 # The first line of a fleet file that the module writes. A file without it belongs
-# to somebody else, and main.star does not replace it.
+# to somebody else, and setup.star does not replace it.
 HEADER = "# Written by the module lxd-nodes of sidera-module-library: do not edit.\n"
 
 # The fields of a node in the file, with their defaults. None marks one that has
@@ -697,7 +700,107 @@ def _address(lx, name, instance):
                     return a["address"]
     fail("%s: DHCP gave no IPv4 address" % name)
 
-def fleet(made):
+def setup(there, nodes, key = "", secrets = "secrets", fleet_file = "fleet.star", restart = False, parallel = 2):
+    """Prepares a project: the SSH key, the machines and the fleet file.
+
+    It makes everything that is missing, and a second run changes nothing. So a
+    course that installs software begins with it, and goes on with the hosts.
+
+    A node with no keys of its own gets the public key of a pair that is made here,
+    SECRETS/ssh, and its host names the private one. With key, the machines get those
+    public keys instead, and the private one is where sidera looks for it, as with
+    any host.
+
+    Args:
+      there (fleet): ctx.fleet. A machine that is in it already is that host, as two
+        hosts of a run cannot have one name.
+      nodes (string): the YAML file that describes the machines, in the project.
+      key (string): a file of public keys, for the nodes with no keys of their own;
+        empty: a pair is made.
+      secrets (string): the directory of the pair. A .gitignore that keeps it out of
+        Git is written there, if there is none.
+      fleet_file (string): the fleet file to write; empty: none.
+      restart (bool): as for machines().
+      parallel (int): as for machines().
+
+    Returns:
+      hostset: the hosts, in the order of the file. In a simulation, those of
+        machines that are not there have no known address.
+
+    Fails:
+      Before anything is made: when the file is not right, and when the fleet file is
+      there and this module did not write it. As machines(). When a machine is in the
+      fleet with another address than it has now: the fleet file is right by then, so
+      run again.
+
+    Example:
+      hosts = setup(ctx.fleet, nodes = "nodes.yaml")
+      parallel(hosts.as_user("root"), lambda h: pkg.package(h, name = "nginx"))
+    """
+    spec = read(local.read(src = nodes).out.content)
+    if fleet_file:
+        # Looked at first: finding out after the machines are made would be late.
+        old = attempt(local.read, src = fleet_file)
+        if old.ok and not old.value.out.content.startswith(HEADER):
+            fail("fleet: %s is there, and this module did not write it" % fleet_file)
+    own = None
+    if key:
+        public = local.read(src = key).out.content
+    elif all([n["keys"] for n in spec.nodes]):
+        public = ""
+    else:
+        if not attempt(local.read, src = secrets + "/.gitignore").ok:
+            local.write(dest = secrets + "/.gitignore", content = "*\n")
+        own = secret("file:%s/ssh" % secrets)
+        public = local.ssh_key(dest = secrets + "/ssh", comment = spec.project).out.public_key
+        if not is_known(public):
+            # simulate: no machine that is there can have a key that is not made yet
+            public = "ssh-ed25519 AAAA made-by-the-run"
+    mine = [n["name"] for n in spec.nodes if own and not n["keys"]]
+    made = [
+        dict(m, ssh_key = own) if m["name"] in mine else m
+        for m in machines(connect(spec), spec, key = public, restart = restart, parallel = parallel)
+    ]
+    # simulate: a machine that is not there yet has no host key to write
+    if fleet_file and all(["host_key" in m for m in made]):
+        # Only its owner reads it: it has the variables of the hosts.
+        local.write(dest = fleet_file, content = fleet(made, project = spec.project), mode = "0600", overwrite = True)
+    known = {h.name: h for h in there.all()}
+    for m in made:
+        h = known.get(m["name"])
+        if h and is_known(m["address"]) and h.address != m["address"]:
+            fail("%s: the fleet has it at %s, and it is at %s: run again, with the fleet file as it is now" % (h.name, h.address, m["address"]))
+    return hostset([known.get(m["name"]) or host(**m) for m in made])
+
+def unset(spec, fleet_file = "fleet.star"):
+    """Empties the fleet file that setup() wrote for a project that is no more.
+
+    The hosts in it are deleted, and a later run must not look for them. The SSH key
+    stays: it opens nothing any more, and the next setup() uses it again.
+
+    Args:
+      spec (struct): what read() returned.
+      fleet_file (string): the fleet file.
+
+    Returns:
+      bool: False when the file is missing, or is not about this project; it is left
+        alone then.
+
+    Example:
+      teardown(connect(spec), spec)
+      unset(spec)
+    """
+    old = attempt(local.read, src = fleet_file)
+    if not old.ok or not old.value.out.content.startswith(HEADER + _about(spec.project)):
+        return False
+    local.write(dest = fleet_file, content = HEADER, mode = "0600", overwrite = True)
+    return True
+
+def _about(project):
+    """Gives the line of a fleet file that names its LXD project."""
+    return "# The machines of the LXD project %s.\n" % project
+
+def fleet(made, project = ""):
     """Writes the text of a fleet file for the machines.
 
     It has a line for each group and one for each host, with its key, so that the
@@ -705,7 +808,10 @@ def fleet(made):
     secrets out of them.
 
     Args:
-      made (list[dict]): what machines() returned.
+      made (list[dict]): what machines() returned. A host may have ssh_key too, a
+        secret(), of which the reference is written.
+      project (string): the LXD project, named in the second line for unset(); empty:
+        no such line.
 
     Returns:
       string: the text, for local.write.
@@ -713,11 +819,13 @@ def fleet(made):
     Example:
       local.write(dest = "fleet/shop.star", content = fleet(made), mode = "0600", overwrite = True)
     """
-    out = [HEADER]
+    out = [HEADER + (_about(project) if project else "")]
     for g in sorted({g: True for m in made for g in m["groups"]}):
         out.append("group(%r)" % g)
     for m in made:
         rest = ", ".join(["%s = %r" % (k, m[k]) for k in ["address", "user", "become", "groups", "vars", "host_key"]])
+        if "ssh_key" in m:
+            rest += ", ssh_key = secret(%r)" % m["ssh_key"].ref
         out.append("host(%r, %s)" % (m["name"], rest))
     return "\n".join(out) + "\n"
 

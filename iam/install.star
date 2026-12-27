@@ -1,7 +1,7 @@
 r"""Makes an identity service: OpenLDAP for the people, Keycloak for the logins.
 
   sidera course apply -f fleet.star -p tls=pki -p domain=example.org \
-      -p realm=acme iam/main.star
+      -p realm=acme iam/install.star
 
 The modules openldap and keycloak do the work, and with realm the people of the
 directory log in to a realm of Keycloak. Each takes one host, or several as a
