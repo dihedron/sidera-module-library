@@ -7,7 +7,7 @@ sidera-module-library
 :sectnums:
 :title-page:
 :title-logo-image: image:logo.png[width=150pt]
-:description: The patroni-lxd module of sidera-module-library: day-to-day work on a Patroni cluster on LXD
+:description: The patroni-lxd module of sidera-module-library: a Patroni cluster on LXD, from one YAML file
 
 [preface]
 == About this manual
@@ -18,7 +18,7 @@ sidera's own manual covers the engine: courses, the fleet, parameters, secrets a
 
 == What it does
 
-It makes a Patroni cluster on LXD from one YAML file, looks after it, and takes it away. The module `lxd-nodes` makes the virtual machines, and `patroni` the cluster on them; the courses here are a few lines that call the two, and an example to copy for a project of your own.
+It makes a Patroni cluster on LXD from one YAML file, upgrades it, and takes it away. The module `lxd-nodes` makes the virtual machines, and `patroni` the cluster on them; the courses here are a few lines that call the two, and an example to copy for a project of your own.
 
 From nothing to a cluster:
 
@@ -26,27 +26,20 @@ From nothing to a cluster:
 ----
 sidera plugin install lxd@VERSION ./sidera-lxd            # once, in the project
 sidera course apply -p nodes=nodes.yaml patroni-lxd/install.star
-sidera course apply -f fleet.star -p project=pg patroni-lxd/status.star
+sidera course apply -f fleet.star patroni/status.star
 ----
 
 `patroni-lxd/nodes.yaml` is the file to start from: three machines. After the run the project has `fleet.star`, for the other courses, and `secrets/`, which Git ignores: the SSH key, the CAs, and the passwords, that of the superuser in `secrets/patroni-pg/postgres.password`. Keep a copy of `secrets`.
 
-Then it
-
-* shows each machine, and the role and the state of its member;
-* cuts the power of the leader, and waits until another member leads;
-* restarts a member, or starts one that is down, and waits until the cluster is whole.
-
-To stop any machine, there is `lxd-nodes/power.star`; to take a member out without cutting its power, `patroni/stop.star`.
+To look after the cluster use the courses of the module `patroni`: `patroni/status.star` says who leads and how each member is, `patroni/stop.star` takes a member out, and `patroni/rejoin.star` brings it back. They reach the members over SSH and stop the service, not the machine. To see what a dead machine does to the cluster, cut its power with `lxd-nodes/power.star`.
 
 == What it needs
 
 LXD:: The plugin `lxd` of sidera, 0.6.0 or later, with sidera 0.18.0 or later, and the machines of `lxd-nodes`. A machine that it did not make is refused.
-A cluster:: For the courses that look after one: members that have the same names in the fleet and in LXD, with etcd on the members, as `patroni` installs it unless told otherwise.
 
 == The courses' parameters
 
-=== The life of the cluster
+Each course is the function `main` of its file. Parameters are given with `-p NAME=VALUE`.
 
 [cols="2,5"]
 |===
@@ -76,40 +69,6 @@ A cluster:: For the courses that look after one: members that have the same name
 |`teardown.star` |`project` |(required) |The LXD project of the file, to confirm.
 |===
 
-=== Day-to-day work
-
-`patroni-lxd/status.star` shows the cluster and changes nothing. `patroni-lxd/stop-leader.star` stops the leader. `patroni-lxd/restart.star` restarts one member. The three take these parameters (`-p NAME=VALUE`):
-
-[cols="2,2,5"]
-|===
-|Parameter |Default |What it is
-
-|`project` |(required) |The LXD project of the machines.
-|`hosts` |`group:db` |The members of the cluster, in the fleet.
-|`scope` |`pg` |The name of the cluster.
-|`node` |(required) |`restart.star` only: the member to restart.
-|===
-
-[source,bash]
-----
-sidera course apply -f fleet.star -p project=shop patroni-lxd/status.star
-sidera course apply -f fleet.star -p project=shop patroni-lxd/stop-leader.star
-sidera course apply -f fleet.star -p project=shop -p node=pg1 patroni-lxd/restart.star
-----
-
-== Functions
-
-`patroni-lxd/ops.star` holds the module. `lx` is what `connect()` of `lxd-nodes` returns, `hosts` the members, and `s` the settings of the cluster, of which only `scope` counts here.
-
-`status(lx, hosts, s)`:: For each member, a text such as `Running: Leader, running`. Without a majority of the members nobody can say who leads: it warns, and the roles are `role unknown`.
-`stop_leader(lx, hosts, s)`:: Cuts the power of the leader and waits up to two minutes for another one. It returns both, as `stopped` and `leader`.
-`restart(lx, hosts, s, name)`:: Stops the member if it runs, starts it, and waits until the cluster is whole. It returns the leader. While others are down it names them in a warning, does not wait for the cluster, and returns `None`.
-`main(ctx)`:: The courses.
-
-`stop_leader()` and `restart()` refuse to take down a member that runs when no majority would be left: with three members, when one is down already; with five, when two are.
-
-A stop is as if the power was cut: PostgreSQL does not shut down in order. Clients of the leader lose their connections, and what was committed stays.
-
 == A course
 
 To make the cluster, a project needs one file next to `nodes.yaml`:
@@ -134,63 +93,10 @@ def main(ctx):
     return cluster([h for h in hosts if "db" in h.groups], settings(scope = "shop"))
 ----
 
-To look after it, another, with a course for each task:
-
-[source,python]
-----
-# ops.star
-load("@git//github.com/dihedron/sidera-module-library:lxd-nodes/nodes.star@v0.12.0",
-     "connect")
-load("@git//github.com/dihedron/sidera-module-library:patroni-lxd/ops.star@v0.12.0",
-     cluster_restart = "restart", cluster_status = "status", cluster_stop = "stop_leader")
-
-REQUIRES = requires(
-    sidera = "[0.14.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
-)
-PARAMS = params(node = param.string(default = "", doc = "the member to restart"))
-
-LX = struct(project = "shop")
-S = struct(scope = "pg")
-
-def members(ctx):
-    return [h for h in ctx.fleet.select("group:db")]
-
-def status(ctx):
-    return cluster_status(connect(LX), members(ctx), S)
-
-def stop_leader(ctx):
-    return cluster_stop(connect(LX), members(ctx), S)
-
-def restart(ctx):
-    return cluster_restart(connect(LX), members(ctx), S, ctx.params.node)
-----
-
-[source,bash]
-----
-sidera course apply ops.star:status
-sidera course apply ops.star:stop_leader
-sidera course apply ops.star:restart -p node=pg1
-----
-
 == Tests
 
-`sidera course test patroni-lxd` runs `patroni-lxd/ops_test.star` and `patroni-lxd/lifecycle_test.star` against a mocked LXD and a mocked cluster: the status, also without a majority; the stop of the leader, and its refusal; clusters of three and of five; a restart, also with others down; machines that are not of `lxd-nodes`; and the confirmations that `teardown.star` and `uninstall.star` want.
+`sidera course test patroni-lxd` runs `patroni-lxd/lifecycle_test.star`: the confirmations that `teardown.star` and `uninstall.star` want.
 
 == On the lab
 
-Applied on 2026-12-27 to a cluster of three Ubuntu 24.04 machines, with etcd on them:
-
-* the leader was stopped and another member led 11 seconds after the course began; a second stop was refused, as two members were left;
-* the stopped member came back, and a running standby was restarted, each with the cluster whole at the end;
-* with two of three members stopped, the status said which machines ran and that the cluster did not answer. The restart of the last one was refused, and the two others brought the cluster back.
-
-The course of the section above was one of those applied.
-
-On the same day `install.star` made another cluster of three from `nodes.yaml` alone, in 4 min 34 s, machines included. A second run changed nothing. `uninstall.star` removed the software, `install.star` made the same cluster again on the data in 53 s, and `teardown.star` deleted everything.
-
-== Limits
-
-* The majority is counted on the members: with etcd on hosts of its own, look after its majority yourself.
-* It does not see a member that runs but does not follow: `patroni-lxd/status.star` shows it.
-* Two runs at the same time can each stop a member.
+On 2026-12-27 `install.star` made a cluster of three Ubuntu 24.04 machines from `nodes.yaml` alone, in 4 min 34 s, machines included. A second run changed nothing. `uninstall.star` removed the software, `install.star` made the same cluster again on the data in 53 s, and `teardown.star` deleted everything.

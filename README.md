@@ -15,7 +15,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`openbao`](openbao) | An OpenBao cluster on Raft, over TLS: init with PGP-encrypted shares, unseal, policies, secrets engines and auth methods |
 | [`openldap`](openldap) | OpenLDAP with a tree of people, groups and service accounts, over TLS, on one host or replicated |
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
-| [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, look after it, take it away |
+| [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, upgrade it, take it away |
 | [`platform`](platform) | What differs between the systems: loaded by the modules that install a service |
 
 ## Status
@@ -28,7 +28,7 @@ On `main`, for 0.12.0:
 - **`etcd` and `patroni` make their own certificates and passwords** with the new module `certs`, when none are given. The CAs and the passwords are in `secrets/`, which Git ignores; each host makes its own private keys, which never leave it.
 - **`patroni-lxd` goes from a YAML file to a PostgreSQL cluster in one command**, and has the five courses of its life.
 - A simulation of a new `etcd` or `patroni` cluster ends well, where it waited for minutes and failed.
-- `patroni` has courses to look after a cluster: **`status.star`** says which member leads and how each one is, **`stop.star`** takes out any member, handing the lead over first, and **`rejoin.star`** brings it back.
+- `patroni` has courses to look after a cluster: **`status.star`** says which member leads and how each one is, **`stop.star`** takes out any member or the leader (`node=leader`), handing the lead over first, and **`rejoin.star`** brings it back.
 - `etcd/install.star` refuses a version older than the installed one, or more than one minor version ahead.
 - `lxd-nodes/setup.star` prepares a project from nothing but a YAML file: it makes the SSH key, the machines and `fleet.star`, whose hosts name that key. `setup()` gives the hosts to a course that goes on with them in the same run.
 

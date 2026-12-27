@@ -108,7 +108,7 @@ The other courses take `hosts` and `scope`, as above, and:
 |===
 |Course |Parameter |Default |What it is
 
-|`stop.star`, `rejoin.star` |`node` |(required) |The member to stop, or to bring back.
+|`stop.star`, `rejoin.star` |`node` |(required) |The member to stop, or to bring back. For `stop.star`, `leader` is the one that leads now.
 |`rejoin.star` |`reinit` |`false` |Delete its copy of the database, and copy that of the leader again.
 |`upgrade.star`, `uninstall.star` |`pg_major` |`17` |PostgreSQL's major version, which stays.
 |`upgrade.star` |`pg_version` |(empty) |The version of PostgreSQL, such as `17.12`; empty: the newest of PGDG.
@@ -205,13 +205,13 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 [source,bash]
 ----
 sidera course apply -f fleet.star patroni/status.star
-sidera course apply -f fleet.star -p node=db2 patroni/stop.star
+sidera course apply -f fleet.star -p node=db2 patroni/stop.star       # or node=leader
 sidera course apply -f fleet.star -p node=db2 patroni/rejoin.star
 ----
 
 `status.star` changes nothing. It says which member leads, and the role and the state of each. One host that answers is enough.
 
-`stop.star` takes out any member, for work on its host for example. If it leads, it first hands the lead to a standby that has every write, so no write is lost; clients reconnect. Then Patroni and PostgreSQL stop on it, and stay so after a restart of the host. It refuses, with nothing changed, when less than a majority of the members would work without that one. The host's etcd goes on, and keeps its vote.
+`stop.star` takes out any member, for work on its host for example. If it leads, it first hands the lead to a standby that has every write, so no write is lost; clients reconnect. Then Patroni and PostgreSQL stop on it, and stay so after a restart of the host. It refuses, with nothing changed, when less than a majority of the members would work without that one. The host's etcd goes on, and keeps its vote. It stops the service only: the machine stays up.
 
 `rejoin.star` starts the member again, and waits until it streams from the leader and may take over. A member that was out for long may miss what the leader no longer keeps. It then does not catch up, and the course says so after four minutes. With `reinit=true` Patroni deletes the database of that member and copies the leader's again; the leader itself is refused.
 
