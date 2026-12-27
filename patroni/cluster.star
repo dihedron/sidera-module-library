@@ -412,11 +412,11 @@ def same_sorting(hosts, ps, s):
             fail("patroni: %s: the order of text of the databases %s comes from the system, and the hosts run different ones: indexes would break. Keep the cluster on one system and version, or make a new cluster and load a dump into it" % (h.name, ", ".join(unsafe)))
 
 def trusted_key(h, path, key, want):
-    """Installs the key that signs a repository, once its fingerprint is the right one.
+    """Installs the key that signs a repository, if its fingerprint is the right one.
 
-    The file is written first and checked on the host. On a new host the repository,
-    which names it, comes after, so nothing trusts a wrong key. On a host that has
-    the repository already, a wrong key stays in its place: remove it.
+    The key is judged before it is written: a wrong one is never trusted, and the
+    one in place stays. A file with a second key in it is refused too, as the
+    repository would trust both.
 
     Args:
       h (host): the host.
@@ -425,15 +425,15 @@ def trusted_key(h, path, key, want):
       want (string): its fingerprint, without spaces.
 
     Fails:
-      When the key has another fingerprint. The course must stop there.
+      When the key has another fingerprint.
 
     Example:
       trusted_key(h, "/etc/apt/keyrings/pgdg.asc", key, PGDG_FINGERPRINT)
     """
+    found = cmd.query(h, src = "patroni/scripts/fingerprints.sh", args = [key]).out.stdout.split()
+    if found != [want]:
+        fail("%s: the PGDG signing key is %s, not the pinned %s" % (h.name, " and ".join(found) or "not a key", want))
     file.content(h, path = path, data = key, mode = "0644", _become = True)
-    fpr = cmd.query(h, script = "gpg --show-keys --with-colons \"$1\" | awk -F: '$1 == \"fpr\" {print $10; exit}'", args = [path]).out.stdout.strip()
-    if fpr != want:
-        fail("%s: the PGDG signing key is %s, not the pinned %s" % (h.name, fpr, want))
 
 def debian(h, p, s, key):
     """Installs PostgreSQL and Patroni from PGDG's apt repository.

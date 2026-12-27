@@ -45,9 +45,9 @@ def query(fingerprint, patronictl, unsafe, paused):
             return {"returns": {"stdout": "", "exit_code": 0 if done else 1}}
         if "pg_is_in_recovery" in s:
             return {"returns": {"stdout": "f\n" if c.host == "db2" else "t\n"}}
-        if "gpg" in s:
+        if s == "patroni/scripts/fingerprints.sh":
             yum = PGDG_YUM_KEYS["arm64" if c.host in MIXED and MIXED[c.host]["returns"]["os"]["arch"] == "aarch64" else "amd64"][1]
-            return {"returns": {"stdout": (fingerprint or (yum if "rpm-gpg" in c.args["args"][0] else PGDG_FINGERPRINT)) + "\n"}}
+            return {"returns": {"stdout": (fingerprint or (yum if "RPM-GPG" in c.args["args"][0] else PGDG_FINGERPRINT)) + "\n"}}
         if "os-release" in s:
             return {"returns": {"stdout": "noble\n"}}
         if "patronictl" in s:
@@ -58,7 +58,7 @@ def query(fingerprint, patronictl, unsafe, paused):
 def installed(fingerprint = "", patronictl = READY, systems = {}, made = False, unsafe = "", plain = False, paused = False):
     mock.op("facts.gather", answer = lambda c: systems.get(c.host, UBUNTU))
     mock.op("file.stat", answer = lambda c: {"returns": {"exists": plain if c.args["path"].endswith("/patroni-etcd.service") else made}})
-    mock.op("http.get", answer = lambda c: {"returns": {"body": SUMS if c.args["url"].endswith("SHA256SUMS") else "KEY"}})
+    mock.op("http.get", answer = lambda c: {"returns": {"body": SUMS if c.args["url"].endswith("SHA256SUMS") else "KEY of " + c.args["url"]}})
     mock.op("cmd.query", answer = query(fingerprint, patronictl, unsafe, paused))
     for op in ["cmd.ensure", "cmd.sh", "file.absent", "file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.reload", "service.restart", "service.service", "user.group", "user.user"]:
         mock.op(op)
@@ -162,6 +162,14 @@ def test_pgdg_key_pinned(ctx):
     hosts = nodes()
     assert.fails(lambda: cluster(hosts, config(hosts)), "not the pinned")
     assert.eq([c for c in mock.calls("pkg.package")], [])
+
+    # the key in place, if there is one, is not replaced
+    assert.eq([c for c in mock.calls("file.content") if "keyrings" in c.args["path"]], [])
+
+def test_second_key_refused(ctx):
+    installed(fingerprint = PGDG_FINGERPRINT + "\n" + "0" * 40)
+    hosts = nodes()
+    assert.fails(lambda: cluster(hosts, config(hosts)), "not the pinned")
 
 def test_refuses_what_is_not_a_cluster(ctx):
     installed()

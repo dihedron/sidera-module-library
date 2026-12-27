@@ -149,7 +149,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 `take_new_etcd(s, hosts)`:: Restarts Patroni on the new etcd, resumes failover, and removes the old unit.
 `restart(h)`:: Restarts Patroni on `h`, with its unit as it is now.
 `patronictl(s, h, args)`:: Runs `patronictl` on `h`.
-`trusted_key(h, path, key, want)`:: Writes a signing key, and fails unless its fingerprint is `want`.
+`trusted_key(h, path, key, want)`:: Writes a signing key, once its fingerprint is known to be `want`; any other fails, and nothing is written.
 `sorting(pg_major)`:: The options of `initdb` for the order of text.
 `same_sorting(hosts, ps, s)`:: Fails when the hosts run different systems and an existing cluster has a database whose order of text depends on the system.
 `database(hosts, s, name, password)`:: Makes a database and the role of the same name, which owns it and logs in with `password`, a secret, in the running cluster of `hosts`. What is there stays; another password is set. The role connects from the members, and from the CIDRs of `clients`.
