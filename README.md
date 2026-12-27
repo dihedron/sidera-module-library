@@ -23,7 +23,9 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 On `main`, for 0.12.0:
 
-- **The courses have the same names in every module** ([design](https://github.com/dihedron/sidera/blob/main/.specs/sidera-lifecycle.md)): `setup.star` prepares machines, `install.star` installs the software, and `teardown.star` deletes the machines. `upgrade.star` and `uninstall.star` follow.
+- **The courses have the same names in every module** ([design](https://github.com/dihedron/sidera/blob/main/.specs/sidera-lifecycle.md)): `setup.star` prepares machines, `install.star` installs the software, and `teardown.star` deletes the machines. `upgrade.star` moves the software to a newer version, one host at a time, and `uninstall.star` removes it: `etcd` and `patroni` have them, the others follow.
+- `patroni` has courses to look after a cluster: **`status.star`** says which member leads and how each one is, **`stop.star`** takes out any member, handing the lead over first, and **`rejoin.star`** brings it back.
+- `etcd/install.star` refuses a version older than the installed one, or more than one minor version ahead.
 - `lxd-nodes/setup.star` prepares a project from nothing but a YAML file: it makes the SSH key, the machines and `fleet.star`, whose hosts name that key. `setup()` gives the hosts to a course that goes on with them in the same run.
 
 Before upgrading from 0.11.0:

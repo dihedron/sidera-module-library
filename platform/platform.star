@@ -18,8 +18,8 @@ load("@op//service", "service")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 
-# used on a BSD only, by bash_scripts()
-TOOLS = tools(optional = ["grep", "head", "mktemp"])
+# used on a BSD only, by bash_scripts(); systemctl by removed()
+TOOLS = tools(optional = ["grep", "head", "mktemp", "systemctl"])
 
 # The processors, from the name that uname -m gives to the one that releases use.
 ARCHS = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
@@ -220,3 +220,52 @@ def running(h, p, name, restart = False):
     if restart and not started:
         service.restart(h, name = name, _become = True)
     return started
+
+def removed(h, p, name):
+    """Stops a service that daemon() or a module defined, and removes its definition.
+
+    It touches neither the program nor its data. A host without the definition stays
+    as it is.
+
+    Args:
+      h (host): the host.
+      p (struct): its platform, from platforms().
+      name (string): the service.
+
+    Returns:
+      bool: whether the definition was there.
+
+    Example:
+      removed(h, p, "etcd")
+    """
+    path = DEFINITIONS[p.init][0] % name
+    if not file.stat(h, path = path, _become = True).out.exists:
+        return False
+    service.service(h, name = name, state = "stopped", enabled = False, _become = True)
+    file.absent(h, path = path, _become = True)
+    if p.init == "systemd":
+        # It remembers the unit until it is told to look again.
+        cmd.sh(h, script = "systemctl daemon-reload", _become = True)
+    if p.init == "openbsd":
+        file.absent(h, path = "/etc/login.conf.d/" + name, _become = True)
+    return True
+
+def numbers(version):
+    """Splits a version into its numbers, which compare as versions do.
+
+    Args:
+      version (string): numbers with dots between them, such as "3.6.18".
+
+    Returns:
+      list[int]: the numbers: [3, 6, 18], which is more than [3, 6, 5].
+
+    Fails:
+      When version has anything else in it.
+
+    Example:
+      numbers("3.6.18") > numbers("3.6.5")   # True
+    """
+    parts = version.split(".")
+    if [n for n in parts if not n.isdigit()]:
+        fail("%r is not a version: want numbers with dots between them" % version)
+    return [int(n) for n in parts]

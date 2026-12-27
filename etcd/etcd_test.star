@@ -21,6 +21,8 @@ def config(hosts, **kw):
 
 def query(leads):
     def answer(c):
+        if c.args["src"] == "etcd/scripts/installed.sh":
+            return {"returns": {"stdout": ""}}
         args = c.args["args"]
         if "status" in args:
             # e1 leads until it is stopped

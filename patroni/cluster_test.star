@@ -48,6 +48,8 @@ def query(fingerprint, patronictl, unsafe, paused):
         if s == "patroni/scripts/fingerprints.sh":
             yum = PGDG_YUM_KEYS["arm64" if c.host in MIXED and MIXED[c.host]["returns"]["os"]["arch"] == "aarch64" else "amd64"][1]
             return {"returns": {"stdout": (fingerprint or (yum if "RPM-GPG" in c.args["args"][0] else PGDG_FINGERPRINT)) + "\n"}}
+        if s == "etcd/scripts/installed.sh":
+            return {"returns": {"stdout": ""}}
         if "os-release" in s:
             return {"returns": {"stdout": "noble\n"}}
         if "patronictl" in s:
@@ -55,9 +57,9 @@ def query(fingerprint, patronictl, unsafe, paused):
         return {"returns": {"stdout": ""}}
     return answer
 
-def installed(fingerprint = "", patronictl = READY, systems = {}, made = False, unsafe = "", plain = False, paused = False):
+def installed(fingerprint = "", patronictl = READY, systems = {}, made = False, unsafe = "", plain = False, paused = False, removed = False):
     mock.op("facts.gather", answer = lambda c: systems.get(c.host, UBUNTU))
-    mock.op("file.stat", answer = lambda c: {"returns": {"exists": plain if c.args["path"].endswith("/patroni-etcd.service") else made}})
+    mock.op("file.stat", answer = lambda c: {"returns": {"exists": plain if c.args["path"].endswith("/patroni-etcd.service") else made and not (removed and c.args["path"].endswith("/patroni.service"))}})
     mock.op("http.get", answer = lambda c: {"returns": {"body": SUMS if c.args["url"].endswith("SHA256SUMS") else "KEY of " + c.args["url"]}})
     mock.op("cmd.query", answer = query(fingerprint, patronictl, unsafe, paused))
     for op in ["cmd.ensure", "cmd.sh", "file.absent", "file.content", "file.download", "file.unpack", "file.line", "file.link", "file.directory", "pkg.package", "service.reload", "service.restart", "service.service", "user.group", "user.user"]:
@@ -108,6 +110,15 @@ def test_existing_cluster_that_is_down(ctx):
     hosts = nodes()
     installed(systems = MIXED, made = True, unsafe = "down")
     assert.fails(lambda: cluster(hosts, config(hosts)), "PostgreSQL runs on none of its members")
+
+def test_made_again_of_the_data(ctx):
+    # after uninstall(): PostgreSQL is gone, and its data are there
+    hosts = nodes()
+    installed(systems = MIXED, made = True, removed = True)
+    assert.eq(cluster(hosts, config(hosts)), "db1")
+    # the members start together, as they choose their leader among them
+    first = [c.host for c in mock.calls("service.service") if c.args["name"] == "patroni" and c.args.get("state") == "started"][:3]
+    assert.eq(sorted(first), ["db1", "db2", "db3"])
 
 def test_one_system_keeps_its_sorting(ctx):
     hosts = nodes()

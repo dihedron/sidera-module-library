@@ -161,8 +161,9 @@ def cluster(hosts, s):
 
     It installs the packages, makes etcd, writes the configuration of each member,
     and starts Patroni on the first host, which makes the database, and then on the
-    others, which copy it. Replication is synchronous: a commit waits for one of the
-    others.
+    others, which copy it. Members that have the database already, as after
+    uninstall(), start together and go on with it. Replication is synchronous: a
+    commit waits for one of the others.
 
     On a cluster that is there, a change such as a new certificate or other clients
     is read by Patroni without a restart. A second run changes nothing. A cluster
@@ -192,7 +193,7 @@ def cluster(hosts, s):
         if h.name not in s.certs or h.name not in s.keys or h.name not in s.etcd_certs or h.name not in s.etcd_keys:
             fail("patroni: no certificate or key for %s" % h.name)
     ps = platforms(hosts, sorted(LAYOUTS), "patroni")
-    same_sorting(hosts, ps, s)
+    told = same_sorting(hosts, ps, s)
     keys = {}  # the keys of the packages, before any host changes
     for h in hosts:
         url = key_url(ps[h.name])
@@ -212,15 +213,18 @@ def cluster(hosts, s):
         take_new_etcd(s, hosts)
 
     # The first one alone, until it leads: another that started now could make a
-    # database of its own.
+    # database of its own. Members that have one have to choose their leader together.
     first = hosts[0]
-    started = running(first, ps[first.name], "patroni")
+    initial = [h for h in hosts if _made(h, ps[h.name], s)] or [first]
+    started = {h.name: True for h, new in zip(initial, join([spawn(running, h, ps[h.name], "patroni") for h in initial])) if new}
     retry(lambda: leader(s, first), attempts = 90, delay = "2s")
+    if not told:
+        retry(lambda: same_sorting(hosts, ps, s), attempts = 60, delay = "2s")
 
     def up(h, changed):
         # one that ran already reads its new configuration, such as clients
         now = running(h, ps[h.name], "patroni")
-        if changed and not now and not (h.name == first.name and started):
+        if changed and not now and h.name not in started:
             service.reload(h, name = "patroni", _become = True)
 
     # The others copy the database of the leader, or go on from what they have.
@@ -353,13 +357,16 @@ def patronictl(s, h, args):
       h (host): the member to run it on.
       args (list[string]): the command and its arguments.
 
+    Returns:
+      struct: the result of the operation; skipped is True in a simulation.
+
     Fails:
       When the command fails.
 
     Example:
       patronictl(s, hosts[0], ["pause", "--wait"])
     """
-    cmd.sh(h, script = 'c=$1; shift; patronictl -c "$c" "$@"', args = ["/etc/patroni/%s.yml" % s.scope] + args, _become = "postgres")
+    return cmd.sh(h, script = 'c=$1; shift; patronictl -c "$c" "$@"', args = ["/etc/patroni/%s.yml" % s.scope] + args, _become = "postgres")
 
 def sorting(pg_major):
     """Chooses the order of text of a new cluster, as options of initdb.
@@ -379,6 +386,10 @@ def sorting(pg_major):
     """
     return ["locale: C"] + (["locale-provider: builtin", "builtin-locale: C.UTF-8"] if int(pg_major) >= 17 else [])
 
+def _made(h, p, s):
+    """Whether a member has a database of the cluster, running or not."""
+    return file.stat(h, path = data_of(s, p) + "/PG_VERSION", _become = True).out.exists
+
 def same_sorting(hosts, ps, s):
     """Refuses hosts on which the indexes of the cluster would break.
 
@@ -391,8 +402,12 @@ def same_sorting(hosts, ps, s):
       ps (map[string, struct]): their platforms, from platforms().
       s (struct): what settings() returned.
 
+    Returns:
+      bool: False when it cannot be told yet: the database is there, and no host has
+        the service patroni, as after uninstall(). Ask again when PostgreSQL runs.
+
     Fails:
-      When there is such a database, or none of the members answers, so that it
+      When there is such a database, or the members are only stopped, so that it
       cannot be told.
 
     Example:
@@ -400,8 +415,10 @@ def same_sorting(hosts, ps, s):
     """
     # a minor release of a RHEL-like system keeps its C library
     if len({(p.os_id, p.version.split(".")[0] if p.family == "redhat" else p.version): True for p in ps.values()}) == 1:
-        return
-    made = [h for h in hosts if file.stat(h, path = data_of(s, ps[h.name]) + "/PG_VERSION", _become = True).out.exists]
+        return True
+    made = [h for h in hosts if _made(h, ps[h.name], s)]
+    if made and not any([file.stat(h, path = "/etc/systemd/system/patroni.service", _become = True).out.exists for h in made]):
+        return False
     # psql's code 2: the server of this member is down
     answers = [(h, cmd.query(h, src = "patroni/scripts/sorting.sh", ok_codes = [0, 2], _become = "postgres").out) for h in made]
     if made and all([a.exit_code == 2 for _, a in answers]):
@@ -410,6 +427,7 @@ def same_sorting(hosts, ps, s):
         unsafe = a.stdout.split()
         if unsafe:
             fail("patroni: %s: the order of text of the databases %s comes from the system, and the hosts run different ones: indexes would break. Keep the cluster on one system and version, or make a new cluster and load a dump into it" % (h.name, ", ".join(unsafe)))
+    return True
 
 def trusted_key(h, path, key, want):
     """Installs the key that signs a repository, if its fingerprint is the right one.

@@ -3,7 +3,7 @@
 sidera course test platform
 """
 
-load("//platform/platform.star", "bash_scripts", "daemon", "places", "platforms", "running")
+load("//platform/platform.star", "bash_scripts", "daemon", "numbers", "places", "platforms", "removed", "running")
 
 def system(family, id, arch = "x86_64", version = "1", kernel = "Linux"):
     return {"returns": {"os": {"family": family, "id": id, "version": version, "name": id + " " + version, "kernel": kernel, "release": "6", "arch": arch, "hostname": "h"}}}
@@ -124,3 +124,23 @@ def test_what_a_bsd_lacks(ctx):
         bash_scripts(h, ps[h.name], "/opt/x/bin")
     assert.eq([(c.host, c.args["group"]) for c in mock.calls("file.directory")], [("freebsd", "wheel"), ("netbsd", "wheel")])
     assert.eq([c.args["args"][1] for c in mock.calls("cmd.ensure")], ["/usr/local/bin/bash", "/usr/pkg/bin/bash"])
+
+def test_removed(ctx):
+    hosts, ps = of("ubuntu", "alpine", "openbsd")
+    for op in ["service.service", "file.absent", "cmd.sh"]:
+        mock.op(op)
+    mock.op("file.stat", returns = {"exists": True})
+    for h in hosts:
+        assert.eq(removed(h, ps[h.name], "demo"), True)
+    assert.eq([c.args["path"] for c in mock.calls("file.absent")], ["/etc/systemd/system/demo.service", "/etc/init.d/demo", "/etc/rc.d/demo", "/etc/login.conf.d/demo"])
+    # only systemd has to be told
+    assert.eq([c.host for c in mock.calls("cmd.sh")], ["ubuntu"])
+
+    # a second time there is no service to stop
+    mock.op("file.stat", returns = {"exists": False})
+    assert.eq(removed(hosts[0], ps["ubuntu"], "demo"), False)
+    assert.eq(len(mock.calls("service.service")), 3)
+
+def test_numbers(ctx):
+    assert.true(numbers("3.6.18") > numbers("3.6.5"))
+    assert.fails(lambda: numbers("3.6.x"), "is not a version")

@@ -17,7 +17,7 @@ load("@op//http", "http")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
-load("//platform/platform.star", "daemon", "places", "platforms", "running")
+load("//platform/platform.star", "daemon", "numbers", "places", "platforms", "running")
 
 REQUIRES = requires(sidera = "[0.13.0,)")
 
@@ -164,8 +164,8 @@ def cluster(hosts, s):
 
     Fails:
       Before any host changes: for another number of hosts, a host without a
-      certificate or a key, a system that is not supported, or a release that is not
-      there. Later: when the members do not form a cluster within two minutes; no
+      certificate or a key, a system that is not supported, a release that is not
+      there, or one that the etcd of a host cannot become (allowed()). Later: when the members do not form a cluster within two minutes; no
       other member is restarted then.
 
     Example:
@@ -177,6 +177,8 @@ def cluster(hosts, s):
         if h.name not in s.certs or h.name not in s.keys:
             fail("etcd: no certificate or key for %s" % h.name)
     ps = platforms(hosts, FAMILIES, "etcd")
+    for h in hosts:
+        allowed(h, ps[h.name], installed(h), s.version)
     archives = releases(hosts, ps, s.version)  # before any host changes
     # All the members at once: this installs and configures, and starts nothing.
     changed = join([spawn(member, s, hosts, h, ps[h.name], archives[h.name]) for h in hosts])
@@ -191,6 +193,71 @@ def cluster(hosts, s):
             service.restart(h, name = "etcd", _become = True)
             retry(lambda: healthy(hosts), attempts = 60, delay = "2s")
     return endpoints_of(hosts)
+
+def installed(h):
+    """Tells which version of etcd a host has, whether it runs or not.
+
+    Args:
+      h (host): the host.
+
+    Returns:
+      string: the version, such as "3.6.5"; empty without etcd.
+
+    Example:
+      log.info(installed(h) or "none")
+    """
+    return cmd.query(h, src = "etcd/scripts/installed.sh").out.stdout.strip()
+
+def allowed(h, p, have, want):
+    """Fails if etcd cannot go from one version to another.
+
+    etcd goes up by one minor version at a time, and its data may not open with an
+    older one.
+
+    Args:
+      h (host): the host, for the error.
+      p (struct): its platform. FreeBSD's package chooses the last number, which
+        therefore does not count there.
+      have (string): the version of the host; empty if it has none.
+      want (string): the one asked for.
+
+    Fails:
+      When want is older, or more than one minor version ahead.
+
+    Example:
+      allowed(h, ps[h.name], installed(h), "3.6.18")
+    """
+    if not have:
+        return
+    a, b = numbers(have), numbers(want)
+    if len(b) != 3:
+        fail("etcd: version %r: want three numbers, such as 3.6.18" % want)
+    if p.family == "freebsd":
+        a, b = a[:2], b[:2]
+    if b < a:
+        fail("etcd: %s has %s, newer than %s: a downgrade is refused" % (h.name, have, want))
+    if b[0] != a[0] or b[1] > a[1] + 1:
+        fail("etcd: %s has %s: it goes up by one minor version at a time, so not to %s" % (h.name, have, want))
+
+def software(h, version, archive):
+    """Installs the programs of etcd on a host, from the archive or the package.
+
+    Args:
+      h (host): the host.
+      version (string): the release.
+      archive (optional[struct]): its archive, from releases(); None for the package
+        of FreeBSD, which has the newest release of the same minor version.
+
+    Returns:
+      bool: whether the programs changed.
+
+    Example:
+      changed = software(h, "3.6.18", archives[h.name])
+    """
+    if archive == None:
+        # its programs are where the links of release() are on Linux
+        return pkg.package(h, name = "coreos-etcd" + "".join(version.split(".")[:2]), update_cache = True, _become = True).changed
+    return release(h, version, archive)
 
 def member(s, hosts, h, p, archive):
     """Installs etcd on one member, with its certificates and its service.
@@ -210,11 +277,7 @@ def member(s, hosts, h, p, archive):
     Example:
       changed = member(s, hosts, h, ps[h.name], archives[h.name])
     """
-    if archive == None:
-        # its programs are where the links below are on Linux
-        software = pkg.package(h, name = "coreos-etcd" + "".join(s.version.split(".")[:2]), update_cache = True, _become = True).changed
-    else:
-        software = release(h, s.version, archive)
+    programs = software(h, s.version, archive)
     # The user that etcd runs as, and its directories. The user reads its key and
     # cannot change it, and nobody else reads the data.
     places(h, p, ["/var/lib"])
@@ -227,7 +290,7 @@ def member(s, hosts, h, p, archive):
     cert = ["cert-file=%s/server.crt" % TLS, "key-file=%s/server.key" % TLS, "trusted-ca-file=%s/ca.crt" % TLS, "client-cert-auth"]
     # The certificates and the service. Any of them that changes asks for a restart.
     return any([
-        software,
+        programs,
         file.content(h, path = TLS + "/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
         file.content(h, path = TLS + "/server.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
         file.content(h, path = TLS + "/server.key", secret_data = s.keys[h.name], mode = "0640", group = "etcd", _become = True).changed,
