@@ -56,9 +56,15 @@ Hosts:: Three or five hosts, each on Debian, Ubuntu or a RHEL-like system (Rocky
 Not Alpine:: PGDG has no packages for Alpine, whose C library is musl.
 SELinux:: The module works with SELinux enforcing, whose mode it never changes.
 Network:: The members reach each other on 5432 (PostgreSQL) and 8008 (Patroni's REST API), and etcd on 2379; etcd's members reach each other on 2380. The members reach `apt.postgresql.org` or `download.postgresql.org`, and `github.com`, for the packages and etcd's release.
+Certificates and passwords:: Nothing: the cluster makes them with the module `certs`, whose manual says how. `secrets/patroni-SCOPE` of the project gets the CA of the databases, `postgres.password` for the superuser and `replicator.password`; `secrets/etcd-SCOPE` gets the CA of etcd. Keep a copy of both directories: without them, the next run is refused. The passwords go into `patroni.yml` on the hosts, and never into the logbook.
+
+To give your own instead:
+
 TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`, and serves both as a server and as a client.
 A CA for etcd:: Whoever has a certificate of etcd's CA can change who leads. If the CA of the databases signs for others too, give etcd one of its own, with `etcd_ca`, `etcd_certs` and `etcd_keys`.
-Secrets:: The passwords of the superuser `postgres` and of the replication user. They go into `patroni.yml` on the hosts and never into the logbook.
+Passwords:: Those of the superuser `postgres` and of the replication user, as secret references.
+
+A cluster keeps what it was made with: go on giving what you gave. The course refuses to put its own CA or passwords in the place of others.
 
 === What it runs and installs
 
@@ -82,9 +88,10 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |Parameter |Default |What it is
 
 |`hosts` |`group:db` |The members: 3 or 5 hosts. The first one bootstraps the cluster.
-|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member, and for each of `etcd_hosts`.
-|`postgres_password` |(required) |The password of the superuser `postgres`, a secret reference such as `env:PG_PASSWORD`.
-|`replicator_password` |(required) |The password of the replication user, a secret reference.
+|`tls` |(empty) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member, and for each of `etcd_hosts`. Empty: the course makes them.
+|`secrets` |`secrets` |The directory of the project for what the course makes.
+|`postgres_password` |(made) |The password of the superuser `postgres`, a secret reference such as `env:PG_PASSWORD`.
+|`replicator_password` |(made) |The password of the replication user, a secret reference.
 |`scope` |`pg` |The name of the cluster.
 |`pg_major` |`17` |PostgreSQL's major version.
 |`patroni_version` |(empty) |Patroni's version, as the package manager names it; empty takes PGDG's latest. Leave it empty on a mixed cluster: apt and yum name versions differently.
@@ -126,11 +133,11 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 |===
 |Field |Default |What it is
 
-|`ca` |(required) |The PEM of the CA that signed the members' certificates.
-|`certs` |(required) |By host name, the PEM of each member's certificate.
-|`keys` |(required) |By host name, each member's key, a secret.
-|`postgres_password` |(required) |A secret.
-|`replicator_password` |(required) |A secret.
+|`ca` |(empty) |The PEM of the CA that signed the members' certificates. Empty: the cluster makes it, the certificates and the keys.
+|`certs` |`{}` |With `ca`: by host name, the PEM of each member's certificate.
+|`keys` |`{}` |With `ca`: by host name, each member's key, a secret.
+|`postgres_password` |`None` |A secret. `None`: one is made.
+|`replicator_password` |`None` |A secret. `None`: one is made.
 |`scope` |`pg` |As the parameter.
 |`pg_major` |`17` |As the parameter.
 |`patroni_version` |`""` |As the parameter.
@@ -147,19 +154,21 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 |`etcd_election` |`1000` |etcd's election timeout, in milliseconds.
 |`etcd_hosts` |`[]` |Where to install etcd: 1, 3 or 5 hosts. Empty: the members.
 |`etcd_endpoints` |`[]` |`HOST:PORT` of the members of an etcd that is there already, with TLS: none is installed. Not with `etcd_hosts`.
-|`etcd_ca` |`ca` |The PEM of etcd's CA, if it has its own.
+|`etcd_ca` |`ca` |The PEM of etcd's CA, if it has its own. Without `ca` too, the cluster makes one for etcd; with `etcd_endpoints` it has to be given.
 |`etcd_certs` |`certs` |By the names of etcd's hosts and of the members, which are its clients, the PEM of their certificates of that CA.
 |`etcd_keys` |`keys` |By the same names, their keys, secrets.
+|`secrets` |`secrets` |As the parameter.
 |===
 
 == Functions
 
 `patroni/cluster.star` holds the module; `patroni/install.star` is the course that applies it from a checkout.
 
-`settings(ca, certs, keys, postgres_password, replicator_password, ...)`:: What a cluster needs: see the table above.
-`cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns the name of its leader. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key.
+`settings(...)`:: What a cluster needs: see the table above.
+`cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns the name of its leader. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key when a CA is given.
+`own_secrets(hosts, s)`:: The CAs and the passwords that the settings leave to the cluster. `cluster()` calls it.
 `packages(h, p, s, key)`:: PostgreSQL and Patroni on the platform `p`.
-`member(s, hosts, h, p, endpoints)`:: The certificates, the units and the configuration of one member, on the platform `p`. `cluster()` calls it for each host, and has Patroni read again what changed, such as a new certificate or CIDR, without a restart.
+`member(s, hosts, h, p, endpoints, own)`:: The certificates, the units and the configuration of one member, on the platform `p`. `cluster()` calls it for each host, and has Patroni read again what changed, such as a new certificate or CIDR, without a restart.
 `debian(h, p, s, key)`, `redhat(h, p, s, key)`:: The packages of each family, from PGDG. `packages()` calls them.
 `key_url(p)`:: Where the key is that signs PGDG's packages for the platform `p`.
 `data_of(s, p)`:: The data directory of a member on the platform `p`.
@@ -174,7 +183,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 `members(s, h)`:: The members as `patronictl list` gives them, run on `h`.
 `leader(s, h)`:: The leader's name. It fails when there is none.
 `ready(s, h, n)`:: The leader's name, once it runs and the n − 1 others stream as quorum standbys. It fails otherwise; `cluster()` retries it.
-`main(ctx)`:: The course of `install.star`: it reads the certificates from `tls` and calls `cluster()`.
+`main(ctx)`:: The course of `install.star`: it reads the certificates from `tls`, if it is given, and calls `cluster()`.
 
 `patroni/ops.star` looks after a cluster that is there. Its courses have the names of its functions. `hosts` are all the members, the stopped ones too, and of the settings `s` only `scope` counts, and `pg_major` for the last three.
 
@@ -226,7 +235,7 @@ sidera course apply -f fleet.star patroni/uninstall.star
 sidera course apply -f fleet.star -p data=true -p confirm=pg patroni/uninstall.star
 ----
 
-It removes the services, the packages of PostgreSQL's server and of Patroni, PGDG's repository, and etcd, unless `keep_etcd=true`. The database, the certificates, the settings and what etcd holds stay, and `install.star` makes the same cluster of them again. With `data=true` and the name of the cluster in `confirm`, they are deleted too: there is no way back.
+It removes the services, the packages of PostgreSQL's server and of Patroni, PGDG's repository, and etcd, unless `keep_etcd=true`. The database, the certificates, the settings and what etcd holds stay, and `install.star` makes the same cluster of them again. With `data=true` and the name of the cluster in `confirm`, they are deleted too: there is no way back. The CAs and the passwords that the course made stay in the project, in `secrets`.
 
 What other software may use stays: `postgresql-common`, `python3-psycopg2`, the libraries and clients of PostgreSQL, and the account `postgres`.
 
@@ -236,34 +245,48 @@ What other software may use stays: `postgresql-common`, `python3-psycopg2`, the 
 
 [source,bash]
 ----
+sidera course apply -f fleet.star -p hosts=group:db patroni/install.star
+----
+
+With certificates and passwords of your own:
+
+[source,bash]
+----
 sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
   -p postgres_password=env:PG_PASSWORD \
   -p replicator_password=env:REPL_PASSWORD \
   patroni/install.star
 ----
 
-`sidera course preflight patroni/install.star` lists the parameters.
+`sidera course preflight patroni/install.star` lists the parameters. `sidera course simulate` shows what a run would do; for a cluster that is not there yet, it ends where the programs would have to run.
 
 === From a project
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.11.0",
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.12.0",
      "cluster", "settings")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
 )
 
 def main(ctx):
     db = [h for h in ctx.fleet.select("group:db")]
+    return cluster(db, settings(scope = "shop", clients = ["203.0.113.0/24"]))
+----
+
+With certificates and passwords of your own:
+
+[source,python]
+----
     return cluster(db, settings(
         ca = ca_pem,
         certs = {h.name: cert_pem[h.name] for h in db},
-        keys = {h.name: secret("vault:pki/db/" + h.name) for h in db},
-        postgres_password = secret("vault:db/postgres"),
-        replicator_password = secret("vault:db/replicator"),
+        keys = {h.name: secret("vault:pki/db/%s#key" % h.name) for h in db},
+        postgres_password = secret("vault:kv/db#postgres"),
+        replicator_password = secret("vault:kv/db#replicator"),
         clients = ["203.0.113.0/24"],
     ))
 ----
@@ -277,6 +300,7 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 * the pinned PGDG keys, and the refusal of another one;
 * a mixed cluster, with the packages, the paths and the processor of each host;
 * the refusal of Alpine, and of a mixed cluster whose databases sort as their system does, with nothing changed;
+* certificates and passwords that the cluster makes, a member with others, and the simulation of a new cluster;
 * the drill;
 * the status, the stop of any member and of the leader, the majority that has to stay, and the return, with a new copy or without;
 * the upgrade: the order, a stop at the first member that fails, one that goes on, and the refusals;
@@ -320,6 +344,8 @@ On 2026-12-27, on a cluster of Ubuntu 24.04, Debian 12 and Rocky Linux 9, while 
 |===
 
 The same cluster was removed and made again on the data that stayed, with every row; then removed with the data, which left nothing of them on the hosts. Each course, applied twice, changed nothing the second time.
+
+The same three systems had a new cluster with certificates and passwords of its own, on 2026-12-27: a second run changed nothing, a run without the password files was refused with nothing changed, and a renewed CA of etcd restarted one member after another.
 
 On the mixed cluster, PostgreSQL reported the version of the collations `en_US.utf8` and `en-x-icu` as different on the standbys of the other systems. This is why the module does not use them.
 

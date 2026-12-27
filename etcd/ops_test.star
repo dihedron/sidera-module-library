@@ -84,7 +84,7 @@ def test_upgrade_freebsd(ctx):
 
 def test_install_is_no_downgrade(ctx):
     hosts = world(runs = "3.6.18")
-    s = settings(ca = "", certs = {h.name: "" for h in hosts}, keys = {h.name: secret("env:K") for h in hosts}, version = "3.6.5")
+    s = settings(ca = "CA", certs = {h.name: "" for h in hosts}, keys = {h.name: secret("env:K") for h in hosts}, version = "3.6.5")
     assert.fails(lambda: cluster(hosts, s), "e1 has 3.6.18, newer than 3.6.5")
     assert.eq(mock.calls("file.directory"), [])
 

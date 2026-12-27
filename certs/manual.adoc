@@ -1,0 +1,100 @@
+= The certs Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The certs module of sidera-module-library: the certificates and the passwords that a cluster makes for itself
+
+[preface]
+== About this manual
+
+It describes the `certs` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+A module that installs a cluster loads this one, and any project can. With it, the cluster makes its own certificates and passwords, and nobody has to prepare them:
+
+* the CA of a cluster is a file of the project, in a directory that Git ignores;
+* each host makes its own private key, which never leaves it. It gives the public one, and the CA signs a certificate for it;
+* passwords are files of the same directory, which courses read as secrets.
+
+A second run changes nothing. A certificate is made again when less than a third of its life is left: a year for a host, ten years for a CA. So apply the course at least every few months.
+
+== What it needs
+
+sidera 0.18.0, and `openssl` on the hosts, which it installs on a Linux host that has none. `certs.star` declares both the package and the tool `openssl` in `TOOLS`.
+
+== The files
+
+[cols="2,5"]
+|===
+|File |What it is
+
+|`secrets/.gitignore` |Keeps all of `secrets` out of Git. One that is there already stays as it is: check that it does so too.
+|`secrets/NAME/ca.crt` |The certificate of the CA. Clients of the cluster need it, and it is no secret.
+|`secrets/NAME/ca.key` |The key of the CA. Whoever reads it can pose as any member.
+|`secrets/NAME/HOST.crt` |A copy of the certificate of each host.
+|`secrets/NAME/*.password` |The passwords, if the cluster has any.
+|===
+
+`NAME` is the module and the cluster, such as `etcd-shop`.
+
+*Keep a copy of `secrets`* where you keep other secrets. Without it the cluster goes on, but the next run is refused: a new CA, given to one member after another, would part them.
+
+== Functions
+
+`certs/certs.star` holds the module.
+
+`authority(secrets, name)`:: The CA in `SECRETS/NAME`, made if it is missing. It returns `dir`, the directory, and `pem`, the certificate.
+`same_authority(hosts, path, ca)`:: Fails when a host has a CA with another key in the file `path`. Call it before anything changes.
+`certificate(h, ca, key, owner, group, mode, addresses, file = "")`:: Has the host make the private key `key`, if it is not there, and returns the PEM of the certificate that the CA signs for it: for a server and a client, for the name of the host and its `addresses`. The caller writes it to the host. `file` names the copy in the project, for a second key of the same host.
+`password(ca, name)`:: The password in the file `name` of the directory of `ca`, as a secret, made if it is missing. It is `None` in a simulation that would make it.
+
+`UNKNOWN` is the text that stands for a certificate in a simulation, which cannot make one.
+
+== A course
+
+[source,python]
+----
+load("@op//file", "file")
+load("@git//github.com/dihedron/sidera-module-library:certs/certs.star@v0.12.0",
+     "authority", "certificate", "same_authority")
+
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
+)
+
+def main(ctx):
+    hosts = [h.as_user("root") for h in ctx.fleet.select("group:web")]
+    ca = authority("secrets", "web")
+    same_authority(hosts, "/etc/web/ca.crt", ca)
+    for h in hosts:
+        file.directory(h, path = "/etc/web")
+        pem = certificate(h, ca, "/etc/web/server.key", "root", "root", "0600", [h.address])
+        file.content(h, path = "/etc/web/ca.crt", data = ca.pem)
+        file.content(h, path = "/etc/web/server.crt", data = pem)
+----
+
+== Security
+
+* The CA's key is on the controller. For more than a trial, consider certificates of your organisation's CA, or of Vault: the modules take them.
+* The names and the addresses of a certificate come from the course and the fleet, never from the host: a host that was taken over gets no certificate of another one.
+* Each cluster has a CA of its own, so a certificate of one opens no other.
+
+== Limits
+
+* `uninstall.star` of the other modules never deletes files of the project: delete `secrets/NAME` by hand when the cluster is gone for good.
+* A CA that you made with `openssl` and put in `secrets/NAME` is renewed rightly from the release of sidera after 0.18.0: earlier, clients that use OpenSSL reject the renewed one.
+* A CA is not replaced by another on a cluster that runs.
+* A certificate can name addresses and the host's name in the fleet, and no other name.
+
+== Tests
+
+`sidera course test certs` runs `certs/certs_test.star` against mocked operations: the CA and its `.gitignore`, a host with another CA, a certificate, a host without `openssl`, and what a simulation leaves out.

@@ -4,11 +4,11 @@ etcd comes from its release archive, or from the package on FreeBSD, which etcd
 releases nothing for. The hosts run Debian, a RHEL-like system, Alpine or
 FreeBSD, in any mix.
 
-  endpoints = cluster(hosts, settings(ca, certs, keys))
+  endpoints = cluster(hosts, settings())
 
-Certificates and keys are given as their contents (keys as secrets), not as
-paths: a module from Git reads the files of its own repository, not those of
-the project that loads it.
+The cluster makes its certificates, or takes those that settings() is given: as
+their contents (keys as secrets), not as paths, since a module from Git reads the
+files of its own repository, not those of the project that loads it.
 """
 
 load("@op//cmd", "cmd")
@@ -17,9 +17,10 @@ load("@op//http", "http")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
+load("//certs/certs.star", "authority", "certificate", "same_authority")
 load("//platform/platform.star", "daemon", "numbers", "places", "platforms", "running")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.18.0,)")
 
 TOOLS = tools(provides = provides(packages = ["coreos-etcd*", "tar"], tools = ["etcd", "etcdctl", "etcdutl", "tar"]))
 
@@ -36,15 +37,17 @@ CACHE = "/var/cache/etcd"
 # The characters that the name of a cluster may have.
 NAME = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
-def settings(ca, certs, keys, version = "3.6.5", name = "etcd", heartbeat = 100, election = 1000):
+def settings(ca = "", certs = {}, keys = {}, version = "3.6.5", name = "etcd", heartbeat = 100, election = 1000, secrets = "secrets"):
     """Collects what a cluster needs, for cluster().
 
-    Whoever has a certificate of the CA can read and change everything in etcd: give
-    it a CA of its own, for its members and its clients only.
+    Without a ca the cluster makes its own: the CA in the directory
+    SECRETS/etcd-NAME of the project, and on each member a key that never leaves it.
+    Whoever has a certificate of the CA can read and change everything in etcd: one
+    that you give should be for its members and its clients only.
 
     Args:
       ca (string): the PEM of the CA that signed the certificates of the members and
-        of the clients.
+        of the clients; empty: the cluster makes all three.
       certs (map[string, string]): by the name of the host, the PEM of each member's
         certificate: for its address and 127.0.0.1, as a server and as a client.
       keys (map[string, secret]): by the name of the host, the key of each.
@@ -56,12 +59,13 @@ def settings(ca, certs, keys, version = "3.6.5", name = "etcd", heartbeat = 100,
       heartbeat (int): how often the leader says that it is there, in milliseconds.
       election (int): how long the others wait for that before they choose another,
         in milliseconds. Raise both on a slow network.
+      secrets (string): the directory of the project for what the cluster makes.
 
     Returns:
       struct: the settings, with a field for each argument.
 
     Fails:
-      When name is not one that etcd takes.
+      When name is not one that etcd takes, or certificates come without their CA.
 
     Example:
       s = settings(
@@ -73,7 +77,26 @@ def settings(ca, certs, keys, version = "3.6.5", name = "etcd", heartbeat = 100,
     # member: where an etcd that keeps its data in DATA itself has them
     if not name or name == "member" or [c for c in name.elems() if c not in NAME]:
         fail("etcd: name %r: want letters, digits, - and _, and not member" % name)
-    return struct(ca = ca, certs = certs, keys = keys, version = version, name = name, heartbeat = heartbeat, election = election)
+    if not ca and (certs or keys):
+        fail("etcd: certificates or keys without the CA that signed them")
+    return struct(ca = ca, certs = certs, keys = keys, version = version, name = name, heartbeat = heartbeat, election = election, secrets = secrets)
+
+def own_authority(s):
+    """Keeps the CA that a cluster makes for itself, for its members and its clients.
+
+    A client, such as Patroni, gets its certificate of it with certificate() of the
+    module certs.
+
+    Args:
+      s (struct): the settings; only secrets and name count.
+
+    Returns:
+      struct: what authority() of the module certs returns.
+
+    Example:
+      ca = own_authority(settings(name = "shop"))
+    """
+    return authority(s.secrets, "etcd-" + s.name)
 
 def sha256_of(sums, name):
     """Finds the hash of a file in a listing of SHA256SUMS.
@@ -164,24 +187,33 @@ def cluster(hosts, s):
 
     Fails:
       Before any host changes: for another number of hosts, a host without a
-      certificate or a key, a system that is not supported, a release that is not
-      there, or one that the etcd of a host cannot become (allowed()). Later: when the members do not form a cluster within two minutes; no
-      other member is restarted then.
+      certificate or a key when a CA is given, a member that trusts another CA than
+      the one in the project, a system that is not supported, a release that is not
+      there, or one that the etcd of a host cannot become (allowed()). Later: when the
+      members do not form a cluster within two minutes; no other member is restarted
+      then.
 
     Example:
-      endpoints = cluster(hosts, settings(ca, certs, keys, version = "3.6.5"))
+      endpoints = cluster(hosts, settings(version = "3.6.5"))
     """
     if len(hosts) not in [1, 3, 5]:
         fail("etcd: %d hosts: a cluster has 1, 3 or 5" % len(hosts))
     for h in hosts:
-        if h.name not in s.certs or h.name not in s.keys:
+        if s.ca and (h.name not in s.certs or h.name not in s.keys):
             fail("etcd: no certificate or key for %s" % h.name)
     ps = platforms(hosts, FAMILIES, "etcd")
     for h in hosts:
         allowed(h, ps[h.name], installed(h), s.version)
     archives = releases(hosts, ps, s.version)  # before any host changes
+    own = None if s.ca else own_authority(s)
+    if own:
+        same_authority(hosts, TLS + "/ca.crt", own)
     # All the members at once: this installs and configures, and starts nothing.
-    changed = join([spawn(member, s, hosts, h, ps[h.name], archives[h.name]) for h in hosts])
+    changed = join([spawn(member, s, hosts, h, ps[h.name], archives[h.name], own) for h in hosts])
+    if not installed(hosts[0]):
+        # only in a simulation, which installs nothing: there is no cluster to wait for
+        log.info("etcd: a new cluster: the rest needs the programs, which a simulation does not install")
+        return endpoints_of(hosts)
 
     # the members start together: each waits for the quorum
     started = join([spawn(lambda h: running(h, ps[h.name], "etcd"), h) for h in hosts])
@@ -259,7 +291,7 @@ def software(h, version, archive):
         return pkg.package(h, name = "coreos-etcd" + "".join(version.split(".")[:2]), update_cache = True, _become = True).changed
     return release(h, version, archive)
 
-def member(s, hosts, h, p, archive):
+def member(s, hosts, h, p, archive, own = None):
     """Installs etcd on one member, with its certificates and its service.
 
     It starts nothing: cluster() does, when all the members are ready.
@@ -270,6 +302,8 @@ def member(s, hosts, h, p, archive):
       h (host): this one.
       p (struct): its platform, from platforms().
       archive (optional[struct]): its archive, from releases(); None for the package.
+      own (optional[struct]): the CA that the cluster made, from own_authority();
+        None when the certificates are given.
 
     Returns:
       bool: whether something changed that only a restart brings in.
@@ -289,11 +323,16 @@ def member(s, hosts, h, p, archive):
     peer, client = "https://%s:2380" % h.address, "https://%s:2379" % h.address
     cert = ["cert-file=%s/server.crt" % TLS, "key-file=%s/server.key" % TLS, "trusted-ca-file=%s/ca.crt" % TLS, "client-cert-auth"]
     # The certificates and the service. Any of them that changes asks for a restart.
+    # A key that the host makes comes with a new certificate.
+    if own:
+        pem = certificate(h, own, TLS + "/server.key", "root", "etcd", "0640", [h.address, "127.0.0.1"])
+    else:
+        pem = s.certs[h.name]
     return any([
         programs,
-        file.content(h, path = TLS + "/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
-        file.content(h, path = TLS + "/server.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
-        file.content(h, path = TLS + "/server.key", secret_data = s.keys[h.name], mode = "0640", group = "etcd", _become = True).changed,
+        file.content(h, path = TLS + "/ca.crt", data = own.pem if own else s.ca, mode = "0644", _become = True).changed,
+        file.content(h, path = TLS + "/server.crt", data = pem, mode = "0644", _become = True).changed,
+        not own and file.content(h, path = TLS + "/server.key", secret_data = s.keys[h.name], mode = "0640", group = "etcd", _become = True).changed,
         daemon(h, p, "etcd", description = "etcd", command = "/usr/local/bin/etcd", user = "etcd", notify = True, nofile = 65536, args = [
             "--name=" + h.name, "--data-dir=%s/%s" % (DATA, s.name),
             "--listen-peer-urls=" + peer, "--initial-advertise-peer-urls=" + peer,

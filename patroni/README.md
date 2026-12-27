@@ -11,12 +11,12 @@ PostgreSQL from [PGDG](https://www.postgresql.org/download/linux/), managed by [
 ## Running it
 
 ```bash
-sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
-  -p postgres_password=env:PG_PASSWORD -p replicator_password=env:REPL_PASSWORD \
-  patroni/install.star
+sidera course apply -f fleet.star -p hosts=group:db patroni/install.star
 ```
 
-`pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, for a server and a client. `sidera course preflight patroni/install.star` lists the other parameters, such as `pg_major`, `etcd_hosts` and `clients`.
+The course makes the certificates and the passwords. The CAs and the passwords are in `secrets/patroni-pg/` and `secrets/etcd-pg/`, which Git ignores, and each member keeps keys of its own.
+
+To give yours, add `-p tls=pki -p postgres_password=env:PG_PASSWORD -p replicator_password=env:REPL_PASSWORD`, or any of them. `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, for a server and a client. `sidera course preflight patroni/install.star` lists the other parameters, such as `pg_major`, `etcd_hosts` and `clients`.
 
 ## Looking after it
 
@@ -31,25 +31,23 @@ sidera course apply -f fleet.star patroni/uninstall.star             # the data 
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.11.0", "cluster", "settings")
+load("@git//github.com/dihedron/sidera-module-library:patroni/cluster.star@v0.12.0", "cluster", "settings")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
 )
 
 def main(ctx):
     db = [h for h in ctx.fleet.select("group:db")]
     leader = cluster(db, settings(
-        ca = ca_pem,
-        certs = {h.name: cert_pem[h.name] for h in db},
-        keys = {h.name: secret("vault:pki/db/" + h.name) for h in db},
-        postgres_password = secret("vault:db/postgres"),
-        replicator_password = secret("vault:db/replicator"),
+        scope = "shop",
+        postgres_password = secret("vault:kv/shop#postgres"),    # without them, two are made
+        replicator_password = secret("vault:kv/shop#replicator"),
     ))
 ```
 
-`cluster` returns the name of the leader once every member streams. Certificates are given as text and keys as secrets, not as paths: a module from Git reads files of its own repository only.
+`cluster` returns the name of the leader once every member streams. Certificates of your own are given as text (`ca`, `certs`) and keys as secrets (`keys`), not as paths: a module from Git reads files of its own repository only.
 
 ## Tests
 

@@ -25,11 +25,12 @@ def main(ctx):
       When project is not the one of the file, or something there is not of this
       module; nothing is deleted then.
     """
-    spec = read(local.read(src = ctx.params.nodes).out.content)
+    reader = lambda f: local.read(src = f).out.content
+    spec = read(reader(ctx.params.nodes))
     # The name is typed by hand: a wrong file must not delete the machines of another
     # project.
     if ctx.params.project != spec.project:
         fail("%s is about the project %s, not %s: nothing deleted" % (ctx.params.nodes, spec.project, ctx.params.project))
     teardown(connect(spec), spec)
     if ctx.params.fleet:
-        unset(spec, ctx.params.fleet)
+        unset(spec, reader, ctx.params.fleet)

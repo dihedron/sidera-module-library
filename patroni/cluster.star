@@ -6,12 +6,12 @@ others, or one that is there already. The hosts run Debian, Ubuntu or a
 RHEL-like system, in any mix; they are three or five. Not Alpine: PGDG has no
 packages for it.
 
-  leader = cluster(hosts, settings(ca, certs, keys, postgres_password, replicator_password))
+  leader = cluster(hosts, settings())
 
-The first host makes the first database, and the others copy it. Certificates and
-keys are given as their contents (keys as secrets), not as paths: a module from
-Git reads the files of its own repository, not those of the project that loads
-it.
+The first host makes the first database, and the others copy it. The cluster makes
+its certificates and passwords, or takes those that settings() is given: as their
+contents (keys as secrets), not as paths, since a module from Git reads the files
+of its own repository, not those of the project that loads it.
 """
 
 load("@op//cmd", "cmd")
@@ -20,10 +20,11 @@ load("@op//http", "http")
 load("@op//local", "local")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
-load("//etcd/cluster.star", etcd = "cluster", etcd_settings = "settings")
+load("//certs/certs.star", "authority", "certificate", "password", "same_authority")
+load("//etcd/cluster.star", etcd = "cluster", etcd_authority = "own_authority", etcd_settings = "settings")
 load("//platform/platform.star", "platforms", "running")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.18.0,)")
 
 TOOLS = tools(
     required = ["gpg", "grep"],
@@ -58,11 +59,11 @@ TLS = "/etc/patroni/tls"
 PLAIN = "patroni-etcd"
 
 def settings(
-        ca,
-        certs,
-        keys,
-        postgres_password,
-        replicator_password,
+        ca = "",
+        certs = {},
+        keys = {},
+        postgres_password = None,
+        replicator_password = None,
         scope = "pg",
         pg_major = "17",
         patroni_version = "",
@@ -81,20 +82,26 @@ def settings(
         etcd_endpoints = [],
         etcd_ca = "",
         etcd_certs = {},
-        etcd_keys = {}):
+        etcd_keys = {},
+        secrets = "secrets"):
     """Collects what a cluster needs, for cluster().
 
-    Only the first five must be given. Whoever has a certificate of the CA of etcd
-    can change who leads: if the CA of the databases signs for others too, give etcd
-    one of its own.
+    Without a ca the cluster makes its certificates and passwords: the CA and the
+    passwords in the directory SECRETS/patroni-SCOPE of the project, those of etcd in
+    SECRETS/etcd-SCOPE, and on each member keys that never leave it. Whoever has a
+    certificate of the CA of etcd can change who leads: if the CA that you give for
+    the databases signs for others too, give etcd one of its own.
 
     Args:
-      ca (string): the PEM of the CA that signed the certificates of the members.
+      ca (string): the PEM of the CA that signed the certificates of the members;
+        empty: the cluster makes all three.
       certs (map[string, string]): by the name of the host, the PEM of each member's
         certificate: for its address and 127.0.0.1, as a server and as a client.
       keys (map[string, secret]): by the name of the host, the key of each.
-      postgres_password (secret): the password of the superuser postgres.
-      replicator_password (secret): the password of the user that replicates.
+      postgres_password (optional[secret]): the password of the superuser postgres;
+        None: one is made, in postgres.password.
+      replicator_password (optional[secret]): the password of the user that
+        replicates; None: one is made, in replicator.password.
       scope (string): the name of the cluster, which its directories and files have
         too.
       pg_major (string): the major version of PostgreSQL. An existing cluster is not
@@ -122,16 +129,19 @@ def settings(
         members.
       etcd_endpoints (list[string]): "ADDRESS:2379" of the members of an etcd that is
         there already, with TLS; none is installed then.
-      etcd_ca (string): the PEM of the CA of etcd; empty for ca.
+      etcd_ca (string): the PEM of the CA of etcd; empty for ca, or for one that is
+        made if that is empty too.
       etcd_certs (map[string, string]): certificates of that CA, by the names of the
         hosts of etcd and of the members, which are its clients; empty for certs.
       etcd_keys (map[string, secret]): their keys; empty for keys.
+      secrets (string): the directory of the project for what the cluster makes.
 
     Returns:
       struct: the settings, with a field for each argument.
 
     Fails:
-      When both etcd_hosts and etcd_endpoints are given.
+      When both etcd_hosts and etcd_endpoints are given, certificates come without
+      their CA, or etcd_endpoints without the CA of that etcd.
 
     Example:
       s = settings(
@@ -145,6 +155,10 @@ def settings(
     """
     if etcd_hosts and etcd_endpoints:
         fail("patroni: etcd_hosts installs an etcd, and etcd_endpoints names one that is there: give one of them")
+    if (not ca and (certs or keys)) or (not etcd_ca and (etcd_certs or etcd_keys)):
+        fail("patroni: certificates or keys without the CA that signed them")
+    if etcd_endpoints and not (etcd_ca or ca):
+        fail("patroni: etcd_endpoints needs etcd_ca, etcd_certs and etcd_keys: the etcd that is there has a CA already")
     return struct(
         ca = ca, certs = certs, keys = keys,
         postgres_password = postgres_password, replicator_password = replicator_password,
@@ -154,6 +168,7 @@ def settings(
         ttl = ttl, loop_wait = loop_wait, retry_timeout = retry_timeout,
         etcd_heartbeat = etcd_heartbeat, etcd_election = etcd_election, etcd_hosts = etcd_hosts, etcd_endpoints = etcd_endpoints,
         etcd_ca = etcd_ca or ca, etcd_certs = etcd_certs or certs, etcd_keys = etcd_keys or keys,
+        secrets = secrets,
     )
 
 def cluster(hosts, s):
@@ -175,25 +190,28 @@ def cluster(hosts, s):
       s (struct): what settings() returned.
 
     Returns:
-      string: the name of the leader, once every other member streams from it.
+      string: the name of the leader, once every other member streams from it;
+      "simulated" in a simulation of a new cluster.
 
     Fails:
       Before anything changes: for another number of hosts, a host without a
-      certificate or a key, a system that is not supported, or databases whose order
+      certificate or a key when a CA is given, a member that trusts another CA or
+      has other passwords than those in the project, a system that is not supported, or databases whose order
       of text would differ between the hosts. Later: when a signing key has not its
       fingerprint, or the cluster is not whole within four minutes; run it again once
       the cause is gone.
 
     Example:
-      name = cluster(hosts, settings(ca, certs, keys, postgres_password, replicator_password))
+      name = cluster(hosts, settings(scope = "shop"))
     """
     if len(hosts) not in [3, 5]:
         fail("patroni: %d hosts: a cluster has 3 or 5" % len(hosts))
     for h in hosts:
-        if h.name not in s.certs or h.name not in s.keys or h.name not in s.etcd_certs or h.name not in s.etcd_keys:
+        if (s.ca and (h.name not in s.certs or h.name not in s.keys)) or (s.etcd_ca and (h.name not in s.etcd_certs or h.name not in s.etcd_keys)):
             fail("patroni: no certificate or key for %s" % h.name)
     ps = platforms(hosts, sorted(LAYOUTS), "patroni")
     told = same_sorting(hosts, ps, s)
+    own = own_secrets(hosts, s)
     keys = {}  # the keys of the packages, before any host changes
     for h in hosts:
         url = key_url(ps[h.name])
@@ -204,11 +222,13 @@ def cluster(hosts, s):
     join([spawn(packages, h, ps[h.name], s, keys[key_url(ps[h.name])]) for h in hosts])
     moving = leave_plain_etcd(s, hosts, ps)
     # etcd first: Patroni does not start without it. It has the name of the cluster.
-    endpoints = s.etcd_endpoints or etcd(s.etcd_hosts or hosts, etcd_settings(
-        ca = s.etcd_ca, certs = s.etcd_certs, keys = s.etcd_keys, version = s.etcd_version, name = s.scope,
-        heartbeat = s.etcd_heartbeat, election = s.etcd_election))
+    endpoints = s.etcd_endpoints or etcd(s.etcd_hosts or hosts, _etcd(s))
     # All the members at once: this configures, and starts nothing.
-    changed = join([spawn(member, s, hosts, h, ps[h.name], endpoints) for h in hosts])
+    changed = join([spawn(member, s, hosts, h, ps[h.name], endpoints, own) for h in hosts])
+    if not file.stat(hosts[0], path = "/etc/patroni/%s.yml" % s.scope, _become = True).out.exists:
+        # only in a simulation, which writes nothing: there is no cluster to wait for
+        log.info("patroni: a new cluster: the rest needs the programs, which a simulation does not install")
+        return "simulated"
     if moving:
         take_new_etcd(s, hosts)
 
@@ -230,6 +250,53 @@ def cluster(hosts, s):
     # The others copy the database of the leader, or go on from what they have.
     join([spawn(up, h, changed[i]) for i, h in enumerate(hosts)])
     return retry(lambda: ready(s, first, len(hosts)), attempts = 80, delay = "3s")
+
+def _etcd(s):
+    """The settings of the etcd of a cluster, which has its name."""
+    return etcd_settings(
+        ca = s.etcd_ca, certs = s.etcd_certs, keys = s.etcd_keys, version = s.etcd_version, name = s.scope,
+        heartbeat = s.etcd_heartbeat, election = s.etcd_election, secrets = s.secrets,
+    )
+
+def own_secrets(hosts, s):
+    """Keeps in the project what the settings leave to the cluster.
+
+    That is a CA for the databases, another for etcd, and the two passwords. It
+    changes no host.
+
+    Args:
+      hosts (list[host]): the members.
+      s (struct): what settings() returned.
+
+    Returns:
+      struct: ca and etcd, each what authority() of the module certs returns, or None
+        if the certificates are given; postgres and replicator, the passwords, given
+        or made, which are None in a simulation that would make them.
+
+    Fails:
+      When a member trusts another CA than the one in the project, or has another
+      password than the one that is made here.
+
+    Example:
+      own = own_secrets(hosts, settings(scope = "shop"))
+    """
+    ca = None if s.ca else authority(s.secrets, "patroni-" + s.scope)
+    if ca:
+        same_authority(hosts, TLS + "/ca.crt", ca)
+    etcd_ca = None if s.etcd_ca else etcd_authority(_etcd(s))
+    if etcd_ca:
+        same_authority(hosts, TLS + "/etcd-ca.crt", etcd_ca)
+    # the passwords have the directory of the cluster also when its CA is given
+    at = ca or struct(dir = "%s/patroni-%s" % (s.secrets, s.scope))
+    made = {}
+    for name, given in [("postgres", s.postgres_password), ("replicator", s.replicator_password)]:
+        made[name] = given or password(at, name + ".password")
+        if not given and made[name]:
+            # A cluster made with others would get this one in its settings only, and
+            # not in its database.
+            for h in hosts:
+                cmd.ensure(h, src = "patroni/scripts/password.sh", args = ["/etc/patroni/%s.yml" % s.scope], secret_env = {"PW": made[name]}, _become = True)
+    return struct(ca = ca, etcd = etcd_ca, **made)
 
 def key_url(p):
     """Tells where the key is that signs PGDG's packages.
@@ -532,7 +599,7 @@ def packages(h, p, s, key):
     """
     (debian if p.family == "debian" else redhat)(h, p, s, key)
 
-def member(s, hosts, h, p, endpoints):
+def member(s, hosts, h, p, endpoints, own):
     """Configures one member: its certificates, its service and its settings.
 
     It starts nothing: cluster() does.
@@ -543,19 +610,20 @@ def member(s, hosts, h, p, endpoints):
       h (host): this one.
       p (struct): its platform, from platforms().
       endpoints (list[string]): where etcd is, "ADDRESS:2379" for each member.
+      own (struct): what own_secrets() returned.
 
     Returns:
       bool: whether the certificates or the settings changed, so that a Patroni that
         runs has to read them again.
 
     Example:
-      changed = member(s, hosts, h, ps[h.name], endpoints)
+      changed = member(s, hosts, h, ps[h.name], endpoints, own_secrets(hosts, s))
     """
     name, f = h.name, LAYOUTS[p.family]
     # a cluster made before stays on disk, never started. The unit patroni is
     # the module's own, which takes the place of the package's (below)
-    own = f.service % s.pg_major if "%" in f.service else f.service
-    service.service(h, name = own, state = "stopped", enabled = False, _become = True)
+    packaged = f.service % s.pg_major if "%" in f.service else f.service
+    service.service(h, name = packaged, state = "stopped", enabled = False, _become = True)
 
     # The directories, and the service patroni. The data belongs to postgres, which
     # Patroni runs as.
@@ -568,12 +636,21 @@ def member(s, hosts, h, p, endpoints):
     # databases, those for etcd, and its own settings, which hold the passwords. Only
     # postgres reads the keys and the settings.
     files = []
-    files.append(file.content(h, path = TLS + "/ca.crt", data = s.ca, mode = "0644", _become = True))
-    files.append(file.content(h, path = TLS + "/server.crt", data = s.certs[name], mode = "0644", owner = "postgres", group = "postgres", _become = True))
-    files.append(file.content(h, path = TLS + "/server.key", secret_data = s.keys[name], mode = "0600", owner = "postgres", group = "postgres", _become = True))
-    files.append(file.content(h, path = TLS + "/etcd-ca.crt", data = s.etcd_ca, mode = "0644", _become = True))
-    files.append(file.content(h, path = TLS + "/etcd.crt", data = s.etcd_certs[name], mode = "0644", owner = "postgres", group = "postgres", _become = True))
-    files.append(file.content(h, path = TLS + "/etcd.key", secret_data = s.etcd_keys[name], mode = "0600", owner = "postgres", group = "postgres", _become = True))
+    for ca, pem, cert, key, own_ca, copy in [
+        ("ca", s.ca, s.certs.get(name), s.keys.get(name), own.ca, ""),
+        ("etcd-ca", s.etcd_ca, s.etcd_certs.get(name), s.etcd_keys.get(name), own.etcd, name + "-client"),
+    ]:
+        at = TLS + ("/etcd" if copy else "/server")
+        if own_ca:
+            # a client of etcd needs no address
+            pem, cert = own_ca.pem, certificate(h, own_ca, at + ".key", "postgres", "postgres", "0600", [] if copy else [h.address, "127.0.0.1"], file = copy)
+        else:
+            files.append(file.content(h, path = at + ".key", secret_data = key, mode = "0600", owner = "postgres", group = "postgres", _become = True))
+        files.append(file.content(h, path = "%s/%s.crt" % (TLS, ca), data = pem, mode = "0644", _become = True))
+        files.append(file.content(h, path = at + ".crt", data = cert, mode = "0644", owner = "postgres", group = "postgres", _become = True))
+    if not own.postgres or not own.replicator:
+        log.info("patroni: /etc/patroni/%s.yml on %s: with passwords that the run makes" % (s.scope, name))
+        return True
     files.append(file.content(h, path = "/etc/patroni/%s.yml" % s.scope, mode = "0600", owner = "postgres", group = "postgres", _become = True,
         secret_data = template.render(local.read(src = "patroni/templates/patroni.yml").out.content,
             scope = s.scope, name = name, ip = h.address, sorting = sorting(s.pg_major),
@@ -582,7 +659,7 @@ def member(s, hosts, h, p, endpoints):
             peers = [m.address for m in hosts], clients = s.clients, max_connections = s.max_connections,
             ttl = s.ttl, loop_wait = s.loop_wait, retry_timeout = s.retry_timeout,
             priority = s.priorities.get(name, 1),
-            postgres = s.postgres_password, replicator = s.replicator_password)))
+            postgres = own.postgres, replicator = own.replicator)))
     return any([f.changed for f in files])
 
 def database(hosts, s, name, password):

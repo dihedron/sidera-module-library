@@ -22,7 +22,8 @@ def config(hosts, **kw):
 def query(leads):
     def answer(c):
         if c.args["src"] == "etcd/scripts/installed.sh":
-            return {"returns": {"stdout": ""}}
+            # there once a run has installed it
+            return {"returns": {"stdout": "3.6.5" if mock.calls("pkg.package") else ""}}
         args = c.args["args"]
         if "status" in args:
             # e1 leads until it is stopped
@@ -72,12 +73,59 @@ def test_second_run(ctx):
     cluster(hosts, config(hosts))
     assert.eq(mock.calls("service.restart"), [])
 
+def own_ca(simulated = False, other = False):
+    """What makes the certificates: nothing in a simulation. The host has another CA
+    with other."""
+    old = query(1)
+
+    def answer(c):
+        src = c.args["src"]
+        if src == "certs/scripts/other.sh":
+            return {"returns": {"stdout": "other" if other else ""}}
+        if src == "certs/scripts/public.sh":
+            return {"returns": {"stdout": "" if simulated else "PUBLIC " + c.host}}
+        if src == None:
+            return {"returns": {"exit_code": 0}}
+        return {"returns": {"stdout": ""}} if simulated else old(c)
+
+    mock.op("cmd.query", answer = answer)
+    mock.op("cmd.ensure")
+    mock.op("local.write")
+    mock.op("local.ca", returns = {"certificate": "OWN CA"})
+    mock.op("local.certificate", answer = lambda c: {"returns": {"certificate": "FOR " + c.args["public_key"]}})
+
+def test_own_certificates(ctx):
+    installed()
+    own_ca()
+    cluster(nodes(), settings(name = "shop"))
+    assert.eq([c.args["dest"] for c in mock.calls("local.ca")], ["secrets/etcd-shop/ca"])
+    files = {(c.host, c.args["path"]): c.args for c in mock.calls("file.content")}
+    assert.eq(files[("e2", "/etc/etcd/tls/ca.crt")]["data"], "OWN CA")
+    assert.eq(files[("e2", "/etc/etcd/tls/server.crt")]["data"], "FOR PUBLIC e2")
+    # no private key is sent
+    assert.true(("e2", "/etc/etcd/tls/server.key") not in files)
+    assert.eq(sorted([c.args["addresses"] for c in mock.calls("local.certificate")]), [["10.0.0.%d" % i, "127.0.0.1"] for i in [1, 2, 3]])
+
+def test_another_ca(ctx):
+    installed()
+    own_ca(other = True)
+    assert.fails(lambda: cluster(nodes(), settings()), "another CA made the cluster")
+    assert.eq(mock.calls("file.content") + mock.calls("pkg.package"), [])
+
+def test_simulation_of_a_new_cluster(ctx):
+    # it does not wait for members that nobody started
+    installed()
+    own_ca(simulated = True)
+    assert.eq(len(cluster(nodes(), settings())), 3)
+    assert.eq(mock.calls("service.restart"), [])
+
 def test_refusals(ctx):
     installed(systems = dict(SYSTEMS, e2 = system("openbsd", "openbsd")))
     hosts = nodes()
     assert.fails(lambda: cluster(hosts, config(hosts)), "e2 runs openbsd 1")
     assert.fails(lambda: cluster(nodes(2), config(hosts)), "a cluster has 1, 3 or 5")
     assert.fails(lambda: cluster(hosts, config(nodes(1))), "no certificate or key for e2")
+    assert.fails(lambda: settings(certs = {"e1": "CERT"}), "without the CA")
     for name in ["", "member", "a b", "a/b"]:
         assert.fails(lambda: config(hosts, name = name), "want letters, digits")
     assert.fails(lambda: sha256_of(SUMS, "etcd-v9.tar.gz"), "no published SHA-256")
