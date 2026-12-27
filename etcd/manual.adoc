@@ -42,6 +42,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
 | `cluster.star` | - | - | `tar`; `coreos-etcd*` | `etcd`, `etcdctl`, `etcdutl`, `tar`
+| `ops.star` | - | - | `coreos-etcd*` | -
 |===
 
 == Settings
@@ -58,6 +59,26 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member.
 |`version` |`3.6.5` |etcd's release. A FreeBSD host has the package of the same minor version, such as `coreos-etcd36`, whose last number may differ: etcd allows that within a cluster.
 |`name` |`etcd` |The name of the cluster.
+|===
+
+`etcd/upgrade.star` takes `hosts`, as above, and:
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`version` |(required) |The release to have: newer, and at most one minor version ahead.
+|`backup_taken` |`false` |For a new minor version, such as from 3.6 to 3.7: say that there is a backup.
+|===
+
+`etcd/uninstall.star` takes `hosts` and `name`, as above, and:
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`data` |`false` |Delete the data, the certificates and the keys too, for good.
+|`confirm` |(empty) |With `data`: the name of the cluster.
 |===
 
 === The fields of `settings()`
@@ -89,12 +110,36 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `etcdctl(hosts, h, args)`:: What `etcdctl` prints on the member `h`, with `hosts` as its endpoints.
 `healthy(hosts)`:: Fails unless every member answers.
 `leader(hosts, h = None)`:: The name of the member that leads, as `h` sees it; the first of `hosts` without `h`.
+`installed(h)`:: The version of etcd that the host has; empty if it has none.
+`allowed(h, p, have, want)`:: Fails when etcd cannot go from the version `have` to `want`: an older one, or more than one minor version ahead.
+`software(h, version, archive)`:: Installs the programs, from the release or from FreeBSD's package.
 `main(ctx)`:: The course of `install.star`: it reads the certificates from `tls` and calls `cluster()`.
+
+`etcd/ops.star` holds what comes after the installation; `etcd/upgrade.star` and `etcd/uninstall.star` are its courses.
+
+`upgrade(hosts, version, backup_taken = False)`:: Moves the cluster to `version` and returns what each member runs. See below.
+`uninstall(hosts, name = "etcd", data = False, confirm = "")`:: Removes etcd and its service. See below.
+`running_version(h)`:: The version that a member runs, which it says itself.
 
 `etcd/drill.star` is a drill on a running cluster of three or five, for a test cluster or a maintenance window. It takes `hosts`.
 
 `drill(hosts)`:: Stops the leader, waits until the others have another one and answer, and takes the first back. It returns the two leaders.
 `another(others, first)`:: The leader's name, once it is not `first`.
+
+== Upgrading and removing
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p version=3.6.18 etcd/upgrade.star
+sidera course apply -f fleet.star etcd/uninstall.star
+sidera course apply -f fleet.star -p data=true -p confirm=etcd etcd/uninstall.star
+----
+
+The upgrade restarts one member after another, the leader last. The next one follows only when every member answers, and the restarted one runs the new version; so a release that does not start stops the upgrade at the first member, while the others go on. Run it again to go on from there. Afterwards give the same `version` to `install.star`, which refuses an older one.
+
+It refuses a cluster of which a member does not answer, an older version, and a jump of more than one minor version. It takes no backup: `etcdctl snapshot save` does. For a new minor version it wants `backup_taken=true`, as an older etcd may not open the data afterwards.
+
+`uninstall.star` removes the service, the programs of every release in `/opt`, and the archives. The data, the certificates, the account `etcd` and, on Alpine and the BSDs, the log stay, and `install.star` makes the same cluster of them again. With `data=true` and the name of the cluster in `confirm`, the data, the certificates and the keys on the hosts are deleted too: there is no way back.
 
 == A course
 
@@ -138,7 +183,9 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 * the service on systemd and OpenRC, with mutual TLS on both ports and nothing in the clear;
 * a change that restarts one member after another, and a second run that restarts none;
 * the refusals, with nothing changed;
-* the drill.
+* the drill;
+* an upgrade: the leader last, a stop at the first member that fails, one that goes on, and its refusals;
+* the removal, with the data and without.
 
 == On the lab
 
@@ -151,13 +198,14 @@ Applied on 2026-12-26 to the library's lab (`lab/README.md`), with etcd 3.6.5: a
 
 On 2026-12-27 the same on three FreeBSD 15.2 hosts, with etcd from FreeBSD's package, and on a cluster that mixes Rocky Linux 9, Alpine 3.23 and FreeBSD 15.2.
 
+The upgrade from 3.6 to 3.7, the removal, and the return on the data that stayed were tried on 2026-12-27 on three FreeBSD 15.2 hosts, on a cluster of Rocky Linux 9, AlmaLinux 9, Ubuntu 24.04, Debian 12 and Alpine 3.23, and under Patroni on Ubuntu 24.04, Debian 12 and Rocky Linux 9: see the manual of `patroni`.
+
 == Limits
 
 * The members of a cluster cannot be added, removed or replaced: use `etcdctl member`.
 * The members reach each other without NAT: etcd refuses one that comes from an address its certificate does not name.
 * There are no users and no rights: see "A CA of its own".
-* On FreeBSD, `pkg upgrade` changes etcd, not this module.
+* On FreeBSD, the package has one release for each minor version: `pkg upgrade` moves to a newer one, not this module.
 * OpenBSD and NetBSD are refused: they have no current etcd.
 * On Alpine and FreeBSD, nothing rotates the service's log, `/var/log/etcd.log`.
-* A new `version` must be one that etcd can upgrade to: one minor version at a time.
 * arm64 is supported, but the lab has only tested x86-64.

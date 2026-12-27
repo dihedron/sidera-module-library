@@ -18,6 +18,16 @@ sidera course apply -f fleet.star -p hosts=group:db -p tls=pki \
 
 `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, for a server and a client. `sidera course preflight patroni/install.star` lists the other parameters, such as `pg_major`, `etcd_hosts` and `clients`.
 
+## Looking after it
+
+```bash
+sidera course apply -f fleet.star patroni/status.star                # who leads, and how each member is
+sidera course apply -f fleet.star -p node=db2 patroni/stop.star      # any member, the leader too
+sidera course apply -f fleet.star -p node=db2 patroni/rejoin.star
+sidera course apply -f fleet.star -p pg_version=17.12 patroni/upgrade.star
+sidera course apply -f fleet.star patroni/uninstall.star             # the data stay
+```
+
 ## From a project
 
 ```python

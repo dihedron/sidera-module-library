@@ -48,6 +48,8 @@ Hosts of those families, on x86-64 or arm64. It installs nothing.
 `places(h, p, paths)`:: Makes the directories `paths`, such as `/opt` and `/var/lib`, which every Linux has and no BSD.
 `bash_scripts(h, p, dir)`:: On a BSD, has the scripts of `dir`, a copy of the module's own, run with the `bash` of the package instead of `/bin/bash`, which is not there. The course installs the package. `platform.star` uses `grep`, `head` and `mktemp` for it.
 `running(h, p, name, restart = False)`:: Starts the service `name`, now and at boot, and returns whether it had to. With `restart`, it restarts one that ran already.
+`removed(h, p, name)`:: Stops the service `name`, and removes its definition: the unit, or the script. The program and its data stay. It returns whether there was one, and uses `systemctl` where the host has it.
+`numbers(version)`:: The numbers of a version such as `3.6.18`, as a list, which compares as versions do.
 
 [cols="2,1,5"]
 |===

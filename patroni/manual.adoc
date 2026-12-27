@@ -48,7 +48,7 @@ A replica copies the files of the leader byte for byte, indexes included. With a
 * The module makes every cluster, mixed or not, with an order that no C library decides: PostgreSQL's builtin provider with `C.UTF-8` from version 17, and the locale `C` before.
 * This order is that of the code points: `Z` comes before `a`, and `é` after `z`. To sort for people, name a collation in the query, such as `ORDER BY name COLLATE "it-x-icu"`.
 * Do not make an index, a constraint or a database with a collation of ICU or of the C library, unless every host runs the same system and version.
-* A cluster made earlier keeps its order. When the hosts run different systems, the module asks each running member for the databases whose order comes from the system. If there is one, it stops before it changes anything.
+* A cluster made earlier keeps its order. When the hosts run different systems, the module asks each running member for the databases whose order comes from the system. If there is one, it stops before it changes anything. After `uninstall.star` no member runs: the module asks as soon as PostgreSQL runs again, and stops then.
 
 == What it needs
 
@@ -68,6 +68,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
 | `cluster.star` | `gpg`, `grep` | `psql` | `postgresql*`, `patroni`, `patroni-etcd`, `python3-psycopg2` | `patronictl`
+| `ops.star` | - | `grep`, `patronictl`, `postgres` | `postgresql*`, `patroni`, `patroni-etcd` | -
 |===
 
 == Settings
@@ -92,6 +93,23 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`pgdg_fingerprint` |(PGDG's) |The fingerprint of the key that signs PGDG's apt repository.
 |`pgdg_yum_fingerprint` |(empty) |The fingerprint of the key that signs PGDG's yum repositories; empty takes the pinned one of the host's processor.
 |`clients` |`[]` |CIDRs that may connect to the databases, besides the members, such as `203.0.113.0/24`.
+|===
+
+The other courses take `hosts` and `scope`, as above, and:
+
+[cols="3,3,2,5"]
+|===
+|Course |Parameter |Default |What it is
+
+|`stop.star`, `rejoin.star` |`node` |(required) |The member to stop, or to bring back.
+|`rejoin.star` |`reinit` |`false` |Delete its copy of the database, and copy that of the leader again.
+|`upgrade.star`, `uninstall.star` |`pg_major` |`17` |PostgreSQL's major version, which stays.
+|`upgrade.star` |`pg_version` |(empty) |The version of PostgreSQL, such as `17.12`; empty: the newest of PGDG.
+|`upgrade.star` |`patroni_version` |(empty) |The version of Patroni; empty: the newest of PGDG.
+|`uninstall.star` |`etcd_hosts` |(empty) |Where etcd is, if not on the members.
+|`uninstall.star` |`keep_etcd` |`false` |Leave etcd where it is.
+|`uninstall.star` |`data` |`false` |Delete the database, the certificates and the passwords too, for good.
+|`uninstall.star` |`confirm` |(empty) |With `data`: the name of the cluster, `scope`.
 |===
 
 The fingerprints pinned in the module are, without the spaces:
@@ -151,17 +169,66 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 `patronictl(s, h, args)`:: Runs `patronictl` on `h`.
 `trusted_key(h, path, key, want)`:: Writes a signing key, once its fingerprint is known to be `want`; any other fails, and nothing is written.
 `sorting(pg_major)`:: The options of `initdb` for the order of text.
-`same_sorting(hosts, ps, s)`:: Fails when the hosts run different systems and an existing cluster has a database whose order of text depends on the system.
+`same_sorting(hosts, ps, s)`:: Fails when the hosts run different systems and an existing cluster has a database whose order of text depends on the system. It returns `False` when PostgreSQL has to run again before that can be told.
 `database(hosts, s, name, password)`:: Makes a database and the role of the same name, which owns it and logs in with `password`, a secret, in the running cluster of `hosts`. What is there stays; another password is set. The role connects from the members, and from the CIDRs of `clients`.
 `members(s, h)`:: The members as `patronictl list` gives them, run on `h`.
 `leader(s, h)`:: The leader's name. It fails when there is none.
 `ready(s, h, n)`:: The leader's name, once it runs and the n − 1 others stream as quorum standbys. It fails otherwise; `cluster()` retries it.
 `main(ctx)`:: The course of `install.star`: it reads the certificates from `tls` and calls `cluster()`.
 
+`patroni/ops.star` looks after a cluster that is there. Its courses have the names of its functions. `hosts` are all the members, the stopped ones too, and of the settings `s` only `scope` counts, and `pg_major` for the last three.
+
+`status(hosts, s)`:: The `leader`, and `members`: for each a text such as `Quorum Standby, streaming`.
+`stop(hosts, s, name)`:: Takes a member out, until `rejoin()`.
+`rejoin(hosts, s, name, reinit = False)`:: Brings it back, and waits until it has caught up.
+`switchover(hosts, s, old)`:: Hands the lead from `old` to another member, and returns that one.
+`upgrade(hosts, s, pg_version = "", patroni_version = "")`:: Newer minor versions of PostgreSQL and Patroni.
+`uninstall(hosts, s, etcd_hosts = [], data = False, confirm = "")`:: Removes the software.
+`versions(s, h, p)`:: The versions of PostgreSQL and Patroni that a member runs, and those installed on it.
+
 `patroni/drill.star` is a drill on a running cluster, for a test cluster or a maintenance window. It takes `hosts` and `scope`.
 
 `drill(hosts, s)`:: Stops the leader, waits for another one and takes the first back, then restarts every host in turn. `s` holds the cluster's `scope`. It returns the leaders, before and after.
 `another(s, h, first)`:: The leader's name, once it is not `first`.
+
+== Looking after a cluster
+
+[source,bash]
+----
+sidera course apply -f fleet.star patroni/status.star
+sidera course apply -f fleet.star -p node=db2 patroni/stop.star
+sidera course apply -f fleet.star -p node=db2 patroni/rejoin.star
+----
+
+`status.star` changes nothing. It says which member leads, and the role and the state of each. One host that answers is enough.
+
+`stop.star` takes out any member, for work on its host for example. If it leads, it first hands the lead to a standby that has every write, so no write is lost; clients reconnect. Then Patroni and PostgreSQL stop on it, and stay so after a restart of the host. It refuses, with nothing changed, when less than a majority of the members would work without that one. The host's etcd goes on, and keeps its vote.
+
+`rejoin.star` starts the member again, and waits until it streams from the leader and may take over. A member that was out for long may miss what the leader no longer keeps. It then does not catch up, and the course says so after four minutes. With `reinit=true` Patroni deletes the database of that member and copies the leader's again; the leader itself is refused.
+
+=== Upgrading
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p pg_version=17.12 patroni/upgrade.star
+sidera course apply -f fleet.star -p hosts=group:db -p version=3.6.18 etcd/upgrade.star
+----
+
+The standbys come first, one after another. Then one of them takes the lead, and the old leader follows as a standby. Each has to run the new version, in a cluster that is whole, before the next begins; so a version that does not start stops the upgrade at the first standby. Run it again to go on from there. When there is nothing newer, nothing restarts.
+
+It refuses a cluster that is not whole, an older version, and another major version of PostgreSQL, which needs `pg_upgrade` and a stop. It takes no backup. etcd has a course of its own; afterwards give the same `etcd_version` to `install.star`.
+
+=== Removing
+
+[source,bash]
+----
+sidera course apply -f fleet.star patroni/uninstall.star
+sidera course apply -f fleet.star -p data=true -p confirm=pg patroni/uninstall.star
+----
+
+It removes the services, the packages of PostgreSQL's server and of Patroni, PGDG's repository, and etcd, unless `keep_etcd=true`. The database, the certificates, the settings and what etcd holds stay, and `install.star` makes the same cluster of them again. With `data=true` and the name of the cluster in `confirm`, they are deleted too: there is no way back.
+
+What other software may use stays: `postgresql-common`, `python3-psycopg2`, the libraries and clients of PostgreSQL, and the account `postgres`.
 
 == A course
 
@@ -211,6 +278,9 @@ Certificates are given as text and keys as secrets, not as paths: a module from 
 * a mixed cluster, with the packages, the paths and the processor of each host;
 * the refusal of Alpine, and of a mixed cluster whose databases sort as their system does, with nothing changed;
 * the drill;
+* the status, the stop of any member and of the leader, the majority that has to stay, and the return, with a new copy or without;
+* the upgrade: the order, a stop at the first member that fails, one that goes on, and the refusals;
+* the removal, with the data and without;
 * the move off an etcd in the clear, from the start and halfway, and its refusal when the cluster is not whole;
 * etcd on other hosts, and one that is there already;
 * the units, rendered from the real templates, and the order of the start;
@@ -238,6 +308,18 @@ On both:
 On the mixed cluster, etcd's leader was stopped too: PostgreSQL's leader stayed.
 
 A cluster made by version 0.6.0 was moved to the etcd over TLS while a client wrote ten rows a second: none of 519 writes failed or was lost, PostgreSQL did not restart, and the longest time between two writes was 2.8 s. In a second move, failover was paused and etcd stopped by hand, as a run that breaks off would leave them; 45 s later, PostgreSQL still answered on every member, and the course finished the move.
+
+On 2026-12-27, on a cluster of Ubuntu 24.04, Debian 12 and Rocky Linux 9, while a client wrote ten rows a second and reconnected by itself:
+
+[cols="4,2,2,2",options="header"]
+|===
+|What was done |Rows acknowledged |Of those, lost |Longest time between two
+|The leader stopped with `stop.star`, and brought back |196 |none |1.8 s
+|PostgreSQL 17.10 to 17.12 and Patroni 4.1.6 to 5.0.0 |1079 |none |3.9 s
+|etcd 3.6.5 to 3.6.18, then to 3.7.5 |310 |none |3.1 s
+|===
+
+The same cluster was removed and made again on the data that stayed, with every row; then removed with the data, which left nothing of them on the hosts. Each course, applied twice, changed nothing the second time.
 
 On the mixed cluster, PostgreSQL reported the version of the collations `en_US.utf8` and `en-x-icu` as different on the standbys of the other systems. This is why the module does not use them.
 
