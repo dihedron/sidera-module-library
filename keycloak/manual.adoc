@@ -20,7 +20,7 @@ sidera's own manual covers the engine: courses, the fleet, parameters, secrets a
 
 It installs Keycloak on one host, or as a cluster of several, from its release archive, checked against the SHA-256 it is given.
 
-* Keycloak runs as the `keycloak` user, over https only, with a certificate for each host.
+* Keycloak runs as the `keycloak` user, over https only, with a certificate for each host that it makes or is given.
 * The realms it is given are imported at the first start.
 * Readiness is checked on the management port, 9000.
 * The database is the embedded one, unless `db_url` names a PostgreSQL database, such as that of the `patroni` module of this library.
@@ -37,9 +37,15 @@ A cluster is two hosts or more on the same PostgreSQL database, `db_url`. Any me
 * Port 57800 only tells the members which of them are still there. It is in the clear and carries nothing else: a firewall should let in the members only.
 * The module checks that each member can connect to both ports of the others, and fails if one cannot; Keycloak logs each check on 7800 as a refused connection. Without the ports, each would go on alone, and answer from old data.
 * The module installs no load balancer. `hostname` is the URL of the one there is, which passes TLS through to the members on 8443, or connects to them over https.
-* A change restarts one member after another. A new version is not such a change: see the limits.
+* A change restarts one member after another. A new version is not such a change: `upgrade.star` installs it.
 
 One host opens neither port.
+
+=== Certificates and the password of the administrator
+
+Without certificates of yours, the module makes them, as the `certs` module does. Each host makes its own private key, which never leaves it. The CA is in the project, in `secrets/keycloak-NAME`, with the password of `admin` in `admin.password`. Git ignores that directory: *keep a copy of it*. Clients of Keycloak need its `ca.crt`. A certificate is for the host in the URL of Keycloak, and for the name and the address of its own host. It is renewed when less than a third of its year is left, so apply the course every few months.
+
+An installation that was given certificates must go on getting them, and one with another CA or another password than those in the project is refused, with nothing changed.
 
 === The people of a directory
 
@@ -56,8 +62,9 @@ Keycloak imports a realm when it starts, and only if the realm does not exist ye
 Host:: Debian from 13 on, Ubuntu, a RHEL-like system (Rocky Linux, AlmaLinux), Alpine, FreeBSD or OpenBSD, on x86-64 or arm64. The members of a cluster may run different ones. Keycloak needs Java 21, which Debian 12 does not have: it is refused there. The module installs the Java runtime, `curl` and `tar`.
 OpenBSD:: Its Java needs the X11 libraries of the system's file sets `xbase`, `xfont`, `xserv` and `xshare`. The installer adds them unless told not to; a host without them is refused.
 Network:: Clients reach Keycloak on its `port`, 8443 by default. The members of a cluster reach each other on 7800 and 57800, which nobody else needs, and every member the database. Health is on 9000: nobody but the host itself needs it. The host reaches `github.com`, for the release.
-TLS:: A CA, and a certificate and key for each host, for the name in `hostname`.
-Secrets:: The password of the bootstrap admin, `admin`, and that of the database if there is one. Neither reaches the logbook.
+TLS:: Nothing, or certificates of yours: a CA, and a certificate and key for each host, for the name in `hostname`.
+Secrets:: The password of the database if there is one, and that of the bootstrap admin, `admin`, unless the module makes it. Neither reaches the logbook.
+sidera:: 0.18.0 or later.
 
 Keycloak lives in `/opt/keycloak`, with its settings in `/etc/keycloak`.
 
@@ -69,7 +76,10 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
 | `keycloak.star` | `grep` | - | `openjdk-21-jre-headless`, `java-21-openjdk-headless`, `openjdk21-jre-headless`, `openjdk21-jre` or `jdk*`, `curl`, `tar`, `jq` (for `federation()`) | `curl`, `jq`, `tar`
+| `ops.star` | `grep`, `tar` | - | - | -
 |===
+
+The module `certs`, which it loads, installs `openssl` on a host that has none.
 
 == Settings
 
@@ -82,15 +92,33 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |Parameter |Default |What it is
 
 |`hosts` |`group:kc` |The hosts. Several are a cluster, which needs `db_url` and `url`.
-|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each host.
-|`admin_password` |(required) |The password of the admin, a secret reference such as `env:KC_ADMIN`.
-|`version` |`26.8.4` |Keycloak's release.
-|`sha256` |(26.8.4's) |The SHA-256 of `keycloak-VERSION.tar.gz`.
+|`tls` |(empty) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each host. Empty: the course makes them.
+|`trust` |(empty) |A file of the project with the CAs that Keycloak trusts when it connects to others, such as the database or an LDAP directory. Empty: `ca.crt` of `tls`, if that is given.
+|`secrets` |`secrets` |The directory of the project for what the course makes.
+|`name` |`keycloak` |The name of the installation: the course writes to `SECRETS/keycloak-NAME`.
+|`admin_password` |(made) |The password of the admin, a secret reference such as `env:KC_ADMIN`.
+|`version` |`26.8.4` |Keycloak's release. An installed one stays: see <<_upgrading>>.
+|`sha256` |(empty) |The SHA-256 of `keycloak-VERSION.tar.gz`. Empty for a release that the module knows: 26.7.5, 26.8.3 and 26.8.4.
 |`url` |(empty) |The URL clients reach it at; empty, with one host, is `+https://HOST:8443+`.
 |`realm` |(empty) |A realm export of the project, `NAME.json`, to import as the realm `NAME`.
 |`db_url` |(empty) |A PostgreSQL database, as a `+jdbc:postgresql://+` URL. Empty: the embedded one.
 |`db_username` |`keycloak` |The user of `db_url`.
 |`db_password` |`env:KC_DB_PASSWORD` |The password of `db_username`, a secret reference. Read only with `db_url`.
+|===
+
+The other courses take `hosts`, which must name all the members, and:
+
+[cols="3,2,2,5"]
+|===
+|Course |Parameter |Default |What it is
+
+|`stop.star`, `rejoin.star` |`node` |(required) |The member to stop, or to bring back.
+|`upgrade.star` |`version` |(required) |The release to have.
+|`upgrade.star` |`sha256` |(empty) |As that of `install.star`.
+|`upgrade.star` |`backup_taken` |`false` |There is a backup of the database. Needed for a new minor release.
+|`uninstall.star` |`name` |`keycloak` |The name of the installation.
+|`uninstall.star` |`data` |`false` |Delete the embedded database, the settings, the certificates and the keys on the hosts too, for good.
+|`uninstall.star` |`confirm` |(empty) |With `data`: the name of the installation.
 |===
 
 === The fields of `keycloak_settings()`
@@ -99,12 +127,12 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |===
 |Field |Default |What it is
 
-|`version` |(required) |Keycloak's release.
-|`sha256` |(required) |The SHA-256 of `keycloak-VERSION.tar.gz`.
-|`admin_password` |(required) |The password of the bootstrap admin, `admin`, a secret.
-|`certs` |(required) |By host name, the PEM of each host's certificate.
-|`keys` |(required) |By host name, each host's key, a secret.
 |`hostname` |(required) |The URL clients reach it at, such as `+https://id.example.org+`: with a cluster, that of the load balancer.
+|`version` |`VERSION` |Keycloak's release.
+|`sha256` |`""` |The SHA-256 of `keycloak-VERSION.tar.gz`; empty for a release of the table `SHA256`.
+|`admin_password` |`None` |The password of the bootstrap admin, `admin`, a secret. `None`: `keycloak()` makes it.
+|`certs` |`{}` |By host name, the PEM of each host's certificate. Empty: `keycloak()` makes a CA, the certificates and the keys.
+|`keys` |`{}` |With `certs`: by host name, each host's key, a secret.
 |`ca` |`""` |The PEM of CAs to trust for outgoing TLS, such as back-channel logout and LDAP.
 |`realms` |`{}` |Name to the realm's JSON export (a secret if it holds secrets), imported at the first start.
 |`port` |`8443` |The https port.
@@ -113,20 +141,71 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |`db_username` |`""` |The database's user.
 |`db_password` |`None` |The database's password, a secret; needed with `db_url`.
 |`reimport` |`False` |With the embedded database, wipe it when the realms or the settings change: see above.
+|`name` |`keycloak` |The name of the installation.
+|`secrets` |`secrets` |The directory of the project for what it makes.
 |===
 
 == Functions
 
-`keycloak/keycloak.star` holds the module; `keycloak/install.star` is the course that applies it as it is.
+`keycloak/keycloak.star` installs Keycloak, and `keycloak/ops.star` looks after it; the other files are the courses that apply them as they are.
 
-`keycloak_settings(version, sha256, admin_password, certs, keys, hostname, ...)`:: What Keycloak needs: see the table above. It refuses a `db_url` that is not PostgreSQL's, and `reimport` with one.
+`keycloak_settings(hostname, ...)`:: What Keycloak needs: see the table above. It refuses a release whose hash it does not know, a `db_url` that is not PostgreSQL's, and `reimport` with one.
 `environment(s)`:: The environment file of Keycloak's service, a secret: the bootstrap admin and the database (`KC_DB` is `dev-file` or `postgres`). It refuses `db_url` without `db_password`.
-`keycloak(hosts, s)`:: Installs and starts Keycloak on `hosts`, one or a cluster, and returns when it is ready on each.
-`federation(hosts, s, realm, urls, users, bind_dn, bind_password, name = "ldap")`:: Connects the realm `realm` to an LDAP directory, as above. `hosts` and `s` are those of `keycloak()`; `urls`, the `ldaps://` URLs of the directory's servers, of which the first that answers is used; `users`, the DN above the people; `bind_dn` and `bind_password`, a secret, the account that Keycloak reads with. A federation of the same `name`, such as one of a realm export, is taken over.
-`install(h, p, s)`, `server(h, p, s, clustered)`:: The software, and the files and the service, of one host. `keycloak()` calls them.
+`keycloak(hosts, s)`:: Installs and starts Keycloak on `hosts`, one or a cluster, and returns when it is ready on each: the settings with the password of the admin, for `federation()`, or `None` in a simulation of a new one.
+`federation(hosts, s, realm, urls, users, bind_dn, bind_password, name = "ldap")`:: Connects the realm `realm` to an LDAP directory, as above. `hosts` are those of `keycloak()`, and `s` is what it returned; with `None` it does nothing; `urls`, the `ldaps://` URLs of the directory's servers, of which the first that answers is used; `users`, the DN above the people; `bind_dn` and `bind_password`, a secret, the account that Keycloak reads with. A federation of the same `name`, such as one of a realm export, is taken over.
+`install(h, p, s)`, `server(h, p, s, clustered, own = None)`:: The software, and the files and the service, of one host. `keycloak()` calls them.
+`own_secrets(hosts, s)`:: The CA and the password that the settings leave to the module. It returns the settings with the password, and the CA.
+`agreed(hosts, version)`:: Refuses a release that the hosts could not have together: one older than what is installed, another one for a new member, or any after an upgrade that broke off.
+`installed(h)`:: The release that a host has, or an empty text.
+`known_hash(version)`:: The SHA-256 of the archive of a release that the module knows.
+`archive(h, version, sha256)`:: Downloads the archive of a release to a host, checks it and returns its path.
+`names_of(hostname)`:: The DNS name and the address, one of them, that a certificate for a URL must have.
 `reaches(h, other)`:: Fails unless `h` can connect to ports 7800 and 57800 of `other`.
 `ready(h)`:: Fails until the server answers ready on its management port, from `h`.
-`main(ctx)`:: The course of `install.star`: Keycloak with its embedded database, and the realm of `realm` if it is set.
+`status(hosts)`, `stop(hosts, name)`, `rejoin(hosts, name)`:: How each host is; a member taken out; a member brought back.
+`upgrade(hosts, version = VERSION, sha256 = "", backup_taken = False)`:: Moves Keycloak to a newer release, and returns the release of each host.
+`uninstall(hosts, name = "keycloak", data = False, confirm = "")`:: Removes Keycloak, and with `data` also its embedded database, settings and certificates.
+`main(ctx)`:: The course in each of the other files.
+
+== Looking after Keycloak
+
+[source,bash]
+----
+sidera course apply -f fleet.star keycloak/status.star
+sidera course apply -f fleet.star -p node=kc2 keycloak/stop.star
+sidera course apply -f fleet.star -p node=kc2 keycloak/rejoin.star
+----
+
+None of these courses needs a password. `status.star` changes nothing: each host is `serves` or `no answer`. There is no leader, as any member answers any client.
+
+`stop.star` takes out any member, for work on its system for example. It stops the service, not the machine, and Keycloak stays stopped after a restart. The load balancer must notice, and send clients to the others, which have the sessions in the database. The course refuses, with nothing changed, when no other member serves. `rejoin.star` starts Keycloak again, waits until it is ready, and checks that it and the others can connect to each other.
+
+=== Upgrading
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p version=26.8.4 keycloak/upgrade.star
+sidera course apply -f fleet.star -p version=26.8.4 -p backup_taken=true keycloak/upgrade.star
+----
+
+* Within a minor release, such as from 26.8.3 to 26.8.4, one member is replaced after another, and clients go on with the others.
+* For a new minor release, such as from 26.7.5 to 26.8.4, *all members stop*, as Keycloak asks. The first one changes the tables of the database, then the others follow. No older release can read the database afterwards: the course takes no backup, and wants to hear with `backup_taken=true` that there is one.
+
+The course begins only when every host serves. The embedded database, `providers` and `themes` stay; all else in `/opt/keycloak` is of the new release, so what you changed in `conf` by hand is lost. A host whose new release does not come up stops the course, and the next ones stay as they are. Run it again after the cause is gone: it goes on where it broke off. When every host has the release, nothing restarts.
+
+Give the same `version` to `install.star` afterwards, if you name one there. Read Keycloak's upgrading guide before a new minor release: the course changes none of your realms.
+
+=== Removing
+
+[source,bash]
+----
+sidera course apply -f fleet.star keycloak/uninstall.star
+sidera course apply -f fleet.star -p data=true -p confirm=keycloak keycloak/uninstall.star
+----
+
+It removes the service and the release. The embedded database, `providers`, `themes`, the settings and the certificates stay, and `install.star` makes the same Keycloak of them again: give it the release that was there, as a newer one would change the database with no word about a backup. With `data=true` and the name in `confirm`, they are deleted too: there is no way back.
+
+A PostgreSQL database is never touched. The CA and the password that the course made stay in the project, in `secrets/keycloak-NAME`. Java and the account `keycloak` stay on the hosts.
 
 == A course
 
@@ -134,9 +213,10 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 [source,bash]
 ----
-sidera course apply -f fleet.star -p hosts=host:kc1 -p tls=pki \
-  -p admin_password=env:KC_ADMIN keycloak/install.star
+sidera course apply -f fleet.star -p hosts=host:kc1 keycloak/install.star
 ----
+
+With certificates and a password of yours, add `-p tls=pki -p admin_password=env:KC_ADMIN`.
 
 `-p realm=realms/acme.json` imports a realm export of the project. `sidera course preflight keycloak/install.star` lists the parameters.
 
@@ -144,29 +224,30 @@ A cluster names its database and its address:
 
 [source,bash]
 ----
-sidera course apply -f fleet.star -p hosts=group:kc -p tls=pki \
-  -p admin_password=env:KC_ADMIN -p url=https://id.example.org \
-  -p db_url="$KC_DB_URL" \
+sidera course apply -f fleet.star -p hosts=group:kc \
+  -p url=https://id.example.org -p db_url="$KC_DB_URL" \
+  -p trust=secrets/patroni-pg/ca.crt \
   -p db_password=env:KC_DB_PASSWORD keycloak/install.star
 ----
+
+`trust` is the CA of the database here: the one that the `patroni` module made.
 
 === From a project
 
 [source,python]
 ----
 load("@op//local", "local")
-load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.11.0",
-     "SHA256", "VERSION", "federation", "keycloak", "keycloak_settings")
+load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.12.0",
+     "federation", "keycloak", "keycloak_settings")
 
 REQUIRES = requires(
-    sidera = "[0.13.2,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
 )
 
 def main(ctx):
     hosts = [h for h in ctx.fleet.select("group:kc")]
-    s = keycloak_settings(
-        version = VERSION, sha256 = SHA256,
+    s = keycloak(hosts, keycloak_settings(
         admin_password = secret("vault:kc/admin"),
         certs = {h.name: cert_pem[h.name] for h in hosts},
         keys = {h.name: secret("vault:pki/kc/" + h.name) for h in hosts}, ca = ca_pem,
@@ -174,26 +255,28 @@ def main(ctx):
         realms = {"acme": local.read(src = "realms/acme.json").out.content},
         db_url = kc_db_url,
         db_username = "keycloak", db_password = secret("vault:kc/db"),
-    )
-    keycloak(hosts, s)
+    ))
     federation(hosts, s, "acme", ["ldaps://ldap1.example.org", "ldaps://ldap2.example.org"],
                users = "ou=people,dc=example,dc=org",
                bind_dn = "cn=keycloak,ou=services,dc=example,dc=org",
                bind_password = secret("vault:ldap/keycloak"))
 ----
 
-Certificates are given as text and keys as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+Without `certs`, `keys` and `admin_password`, the module makes them. Certificates are given as text and keys as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
 
 == Tests
 
-`sidera course test keycloak` runs `keycloak/keycloak_test.star` against mocked operations, with no host. It covers:
+`sidera course test keycloak` runs `keycloak/keycloak_test.star` and `keycloak/ops_test.star` against mocked operations, with no host. It covers:
 
 * the download, the unit and the realms;
 * the packages of each family, and the refusal of Debian 12;
 * the reimport, which runs only when asked, and the restart for a new realm;
 * the database settings;
 * a cluster, and its refusals;
-* what the federation is told.
+* what the federation is told;
+* the certificates and the password it makes, and the hosts it refuses to change;
+* stopping, bringing back and removing a host;
+* an upgrade within a minor release and to a new one, one that broke off, and one that fails.
 
 == On the lab
 
@@ -206,12 +289,19 @@ Applied on 2026-12-27 to the library's lab (`lab/README.md`), through the `iam` 
 
 On 2026-12-27 also as a cluster on Rocky Linux 9, FreeBSD 15.2 and OpenBSD 8.0, with 2 GiB of memory each: the same logins, with the FreeBSD host down and with the OpenBSD one, and a second run that changed nothing.
 
+On 2026-12-27 also through the courses of this module, with sidera 0.18.0:
+
+* A cluster on Rocky Linux 9, Ubuntu 24.04 and Alpine 3.23, on a Patroni cluster, with the certificates and the password that the module makes. A second run changed nothing.
+* An upgrade from 26.8.3 to 26.8.4 in 89 s, while somebody logged in several times a second on the first member that answered: 315 logins, none failed. Two members were stopped and brought back in the same way, and stopping the last one was refused.
+* On AlmaLinux 9 with the embedded database, an upgrade from 26.7.5 to 26.8.4 in 34 s. It kept the realm, and files in `providers` and `themes`. Broken off by hand at its two critical points, it went on at the next run and lost nothing. The realm was there also after `uninstall.star` and `install.star`.
+
 == Limits
 
 * The course refuses `--limit`, which would set up a member of a cluster as if it were alone.
 * The federation reads `inetOrgPerson` entries right below `users`, by their `uid`. Groups of the directory are not mapped.
 * Behind a load balancer that ends TLS, Keycloak sees the balancer's address as the client's: the module does not set `proxy-headers`.
-* Keycloak is unpacked once: on a host that has it, a new `version` changes nothing.
+* `install.star` keeps the release that is installed, and says so: `upgrade.star` installs a newer one.
+* A cluster must have one release: a new member gets that of the others.
 * A realm is imported once: later changes of its export reach Keycloak only with `reimport`, which wipes the embedded database.
 * On Alpine and FreeBSD, nothing rotates the service's log, `/var/log/keycloak.log`.
 * On OpenBSD, nothing starts Keycloak again if it ends by itself.

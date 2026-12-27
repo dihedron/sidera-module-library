@@ -3,16 +3,37 @@
 sidera course test keycloak
 """
 
-load("//keycloak/keycloak.star", "environment", "federation", "keycloak", "keycloak_settings")
 load("//keycloak/install.star", "main")
+load("//keycloak/keycloak.star", "agreed", "environment", "federation", "keycloak", "keycloak_settings", "known_hash", "names_of")
 
 def system(family, id = "", version = "1"):
     return {"returns": {"os": {"family": family, "id": id or family, "version": version, "name": (id or family) + " " + version, "kernel": "Linux", "release": "6", "arch": "x86_64", "hostname": "h"}}}
 
-def installed(os = system("debian")):
+def installed(os = system("debian"), have = {}, there = [], simulated = False):
+    """Hosts with the releases in have, and the files in there. One without a release
+    has what is unpacked on it, but for a simulation."""
+    now = dict(have)
+
+    def query(c):
+        src = c.args.get("src")
+        if src == "keycloak/scripts/version.sh":
+            return {"returns": {"stdout": now.get(c.host, "")}}
+        return {"returns": {"stdout": "PUBLIC" if src == "certs/scripts/public.sh" else ""}}
+
+    def unpack(c):
+        if not simulated:
+            now[c.host] = now.get(c.host) or "26.8.4"
+        return {"changed": True}
+
     mock.op("facts.gather", answer = lambda c: os)
-    mock.op("file.stat", returns = {"exists": False, "type": "absent"})
-    for op in ["cmd.ensure", "cmd.query", "file.content", "file.directory", "file.download", "file.unpack", "file.absent", "pkg.package", "service.service", "service.restart", "user.group", "user.user"]:
+    mock.op("file.stat", answer = lambda c: {"returns": {"exists": c.args["path"] in there, "type": "file"}})
+    mock.op("cmd.query", answer = query)
+    mock.op("file.unpack", answer = unpack)
+    mock.op("local.write")
+    mock.op("local.ca", returns = {"certificate": "CA PEM"})
+    mock.op("local.certificate", returns = {"certificate": "MADE"})
+    mock.op("local.password", answer = lambda c: {"changed": simulated or len(mock.calls("local.password")) == 1})
+    for op in ["cmd.ensure", "file.content", "file.directory", "file.download", "file.absent", "pkg.package", "service.service", "service.restart", "user.group", "user.user"]:
         mock.op(op)
 
 DB = dict(db_url = "jdbc:postgresql://db/kc", db_username = "kc", db_password = secret("env:DB"))
@@ -59,6 +80,53 @@ def test_keycloak_restarts_for_a_new_realm(ctx):
     keycloak([host("kc1")], kc(realms = {"acme": "{}"}))
     assert.eq(len(mock.calls("service.restart")), 1)
 
+def test_its_own_certificates_and_password(ctx):
+    installed()
+    s = keycloak([host("kc1", address = "10.0.0.1")], keycloak_settings("https://id.example.org:8443", name = "shop"))
+    assert.eq(s.admin_password.ref, "file:secrets/keycloak-shop/admin.password")
+    asked = mock.calls("local.certificate")[0].args
+    assert.eq((asked["dest"], asked["names"], asked["addresses"]), ("secrets/keycloak-shop/kc1.crt", ["id.example.org"], ["10.0.0.1"]))
+    files = {c.args["path"]: c.args for c in mock.calls("file.content")}
+    assert.eq((files["/etc/keycloak/tls.crt"]["data"], files["/etc/keycloak/tls-ca.crt"]["data"]), ("MADE", "CA PEM"))
+    assert.true("/etc/keycloak/tls.key" not in files)
+    guards = [(c.args["src"], c.args["args"]) for c in mock.calls("cmd.ensure") if c.args.get("secret_env")]
+    assert.eq(guards, [("keycloak/scripts/password.sh", ["/etc/keycloak/keycloak.env"])])
+
+def test_certificates_that_were_given_are_not_replaced(ctx):
+    installed(have = {"kc1": "26.8.4"}, there = ["/etc/keycloak/tls.crt"])
+    assert.fails(lambda: keycloak([host("kc1")], keycloak_settings("https://id")), "kc1 has a certificate that was given")
+
+def test_names_of(ctx):
+    assert.eq(names_of("https://id.example.org"), (["id.example.org"], []))
+    assert.eq(names_of("https://id.example.org:8443/auth"), (["id.example.org"], []))
+    assert.eq(names_of("https://10.0.0.1:8443"), ([], ["10.0.0.1"]))
+    assert.eq(names_of("https://[2001:db8::1]:8443"), ([], ["2001:db8::1"]))
+
+def test_a_simulation_of_a_new_one(ctx):
+    installed(simulated = True)
+    s = keycloak([host("kc1")], keycloak_settings("https://id"))
+    assert.eq(s, None)
+    assert.eq(mock.calls("service.service"), [])
+    federation([host("kc1")], s, "acme", ["ldaps://a"], "ou=people,dc=x", "cn=kc,dc=x", secret("env:BIND"))
+
+def test_releases(ctx):
+    hosts = [host("kc1"), host("kc2")]
+    installed(have = {"kc1": "26.8.4", "kc2": "26.8.4"})
+    assert.fails(lambda: agreed(hosts, "26.8.3"), "26.8.3 is older than what is installed")
+    agreed(hosts, "26.8.4")
+    agreed(hosts, "26.9.0")  # they keep theirs
+    installed(have = {"kc1": "26.8.3"})
+    assert.fails(lambda: agreed(hosts, "26.8.4"), "a new member needs the release of the others")
+    agreed(hosts, "26.8.3")
+    installed(there = ["/opt/keycloak.old"])
+    assert.fails(lambda: agreed(hosts, "26.8.4"), "an upgrade broke off on kc1")
+    assert.fails(lambda: known_hash("1.0.0"), "give its sha256")
+
+def test_another_release_stays(ctx):
+    installed(have = {"kc1": "26.8.3"})
+    keycloak([host("kc1")], kc())
+    assert.eq(mock.calls("file.download") + mock.calls("file.unpack"), [])
+
 def test_keycloak_settings(ctx):
     assert.fails(lambda: kc(db_url = "postgres://x"), "want jdbc:postgresql://")
     assert.fails(lambda: kc(db_url = "jdbc:postgresql://db/kc", reimport = True), "embedded database only")
@@ -88,6 +156,7 @@ def test_federation(ctx):
     assert.eq((config["connectionUrl"], config["editMode"]), (["ldaps://a ldaps://b"], ["READ_ONLY"]))
     assert.eq(sorted(calls[0].args["secret_env"].keys()), ["ADMIN", "BIND"])
     assert.fails(lambda: f(["ldap://a"]), "want ldaps://")
+    assert.fails(lambda: federation([host("kc1")], keycloak_settings("https://id"), "acme", ["ldaps://a"], "u", "b", secret("env:BIND")), "give the settings that keycloak() returned")
 
 def test_refuses_a_limit(ctx):
     assert.fails(lambda: main(struct(fleet = struct(limit = "host:a"))), "--limit would set up a member")
@@ -101,7 +170,7 @@ def test_keycloak_on_the_bsds(ctx):
     assert.eq([c.args["name"] for c in mock.calls("pkg.package")], ["openjdk21-jre", "curl"])
     installed(bsd("openbsd", "OpenBSD"))
     assert.fails(lambda: keycloak([host("o")], kc("o")), "o has no X11 libraries")
-    mock.op("file.stat", returns = {"exists": True, "type": "directory"})
+    installed(bsd("openbsd", "OpenBSD"), there = ["/usr/X11R6/lib"])
     keycloak([host("o")], kc("o"))
     files = {c.args["path"]: c.args for c in mock.calls("file.content") if c.host == "o"}
     assert.contains(files["/etc/rc.d/keycloak"]["data"], "export JAVA=/usr/local/jdk-21/bin/java;")

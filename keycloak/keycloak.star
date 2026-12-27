@@ -1,12 +1,10 @@
 """Installs Keycloak on one host, or as a cluster on a PostgreSQL database.
 
-Keycloak comes from its release archive and serves https only, with the
-certificates given. The hosts run Ubuntu, Debian from 13 on, a RHEL-like system,
+Keycloak comes from its release archive and serves https only, with certificates
+that it makes or is given. The hosts run Ubuntu, Debian from 13 on, a RHEL-like system,
 Alpine, FreeBSD or OpenBSD: Keycloak needs Java 21, which Debian 12 lacks.
 
-  s = keycloak_settings(VERSION, SHA256, secret("env:KC_ADMIN"), certs, keys,
-                        hostname = "https://id.example.org:8443")
-  keycloak(hosts, s)
+  s = keycloak(hosts, keycloak_settings("https://id.example.org:8443"))
   federation(hosts, s, "acme", urls = ["ldaps://ldap1.example.org"], ...)
 
 The database is Keycloak's embedded one unless db_url names a PostgreSQL one, such
@@ -20,9 +18,10 @@ load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
 load("@op//user", "user")
-load("//platform/platform.star", "daemon", "places", "platforms", "running")
+load("//certs/certs.star", "authority", "certificate", "password", "same_authority")
+load("//platform/platform.star", "daemon", "numbers", "places", "platforms", "running")
 
-REQUIRES = requires(sidera = "[0.13.2,)")
+REQUIRES = requires(sidera = "[0.18.0,)")
 
 TOOLS = tools(
     required = ["grep"],
@@ -31,26 +30,54 @@ TOOLS = tools(
 
 # The release that the courses install, unless told otherwise.
 VERSION = "26.8.4"
-# The hash of the archive of that release.
-SHA256 = "2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd"
+# The SHA-256 of keycloak-VERSION.tar.gz, for the releases that the module knows.
+SHA256 = {
+    "26.7.5": "87d680d13cf4600d232ca0433a2553c57ebf03e56f7718fc0d03a1a8705497c8",
+    "26.8.3": "93c1f35fe34d210332c54f16ce7feb6e01b4da456baa5d6700d18125b98e2641",
+    "26.8.4": "2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd",
+}
 
 # Where Keycloak is, with its embedded database if it uses that.
 HOME = "/opt/keycloak"
 # Where a host keeps the certificates and the settings of Keycloak.
 ETC = "/etc/keycloak"
+# Where a host keeps the archives it downloaded.
+CACHE = "/var/cache/keycloak"
 # The package of Java 21 in each family.
 JAVA = {"debian": "openjdk-21-jre-headless", "redhat": "java-21-openjdk-headless", "alpine": "openjdk21-jre-headless", "freebsd": "openjdk21-jre", "openbsd": "jdk%21"}
 
 # Where Java is, when it is not on the PATH.
 JAVA_PATH = {"openbsd": "/usr/local/jdk-21/bin/java"}
 
+# Where an upgrade that runs, or broke off, has the release before.
+OLD = HOME + ".old"
+
+def known_hash(version):
+    """Gives the hash of the archive of a release that the module knows.
+
+    Args:
+      version (string): the release.
+
+    Returns:
+      string: the SHA-256 of keycloak-VERSION.tar.gz.
+
+    Fails:
+      When it is not in the table SHA256.
+
+    Example:
+      known_hash("26.8.4")
+    """
+    if version not in SHA256:
+        fail("keycloak: no hash is known for keycloak-%s.tar.gz: give its sha256" % version)
+    return SHA256[version]
+
 def keycloak_settings(
-        version,
-        sha256,
-        admin_password,
-        certs,
-        keys,
         hostname,
+        version = VERSION,
+        sha256 = "",
+        admin_password = None,
+        certs = {},
+        keys = {},
         ca = "",
         realms = {},
         port = 8443,
@@ -58,19 +85,26 @@ def keycloak_settings(
         db_url = "",
         db_username = "",
         db_password = None,
-        reimport = False):
+        reimport = False,
+        name = "keycloak",
+        secrets = "secrets"):
     """Collects what Keycloak needs, for keycloak().
 
     Args:
-      version (string): the release, such as VERSION.
-      sha256 (string): the hash of its archive, keycloak-VERSION.tar.gz.
-      admin_password (secret): the password of admin, the administrator that Keycloak
-        makes at the first start. A later change of it here does not change it there.
-      certs (map[string, string]): by the name of the host, the PEM of each one's
-        certificate, for the name in hostname.
-      keys (map[string, secret]): by the name of the host, the key of each.
       hostname (string): the URL that clients reach it at, such as
         "https://id.example.org"; of a cluster, that of the load balancer before it.
+      version (string): the release. All the members have the same, and one that is
+        installed stays: upgrade() of ops.star replaces it.
+      sha256 (string): the hash of its archive, keycloak-VERSION.tar.gz; empty for a
+        release of the table SHA256.
+      admin_password (optional[secret]): the password of admin, the administrator that
+        Keycloak makes at the first start. A later change of it here does not change it
+        there. None: keycloak() makes it, in secrets/keycloak-NAME/admin.password.
+      certs (map[string, string]): by the name of the host, the PEM of each one's
+        certificate, for the name in hostname. Empty: keycloak() makes a CA, the
+        certificates and the keys. A certificate is for the name in hostname, and for
+        the name and the address of its host.
+      keys (map[string, secret]): with certs: by the name of the host, the key of each.
       ca (string): the PEM of the CAs that Keycloak trusts when it connects to others,
         such as an LDAP directory.
       realms (map[string, any]): by name, the JSON export of each realm: a string, or a
@@ -85,31 +119,28 @@ def keycloak_settings(
       reimport (bool): with the embedded database, wipe it when the realms or the
         settings change, so that the realms are imported again. This deletes every
         change made in Keycloak since, users included.
+      name (string): the name of the installation, for the files that it makes.
+      secrets (string): the directory of the project for them.
 
     Returns:
       struct: the settings, with a field for each argument.
 
     Fails:
-      When db_url is not of PostgreSQL, or reimport comes with a db_url.
+      When db_url is not of PostgreSQL, reimport comes with a db_url, or the hash of
+      the release is not known.
 
     Example:
-      s = keycloak_settings(
-          version = VERSION,
-          sha256 = SHA256,
-          admin_password = secret("env:KC_ADMIN"),
-          certs = {"kc1": read("kc1.crt")},
-          keys = {"kc1": secret("file:pki/kc1.key")},
-          hostname = "https://id.example.org:8443",
-      )
+      s = keycloak_settings("https://id.example.org:8443", heap = "2g")
     """
     if db_url and not db_url.startswith("jdbc:postgresql://"):
         fail("keycloak: db_url %r: want jdbc:postgresql://" % db_url)
     if reimport and db_url:
         fail("keycloak: reimport wipes the embedded database only")
     return struct(
-        version = version, sha256 = sha256, admin_password = admin_password, certs = certs, keys = keys,
+        version = version, sha256 = sha256 or known_hash(version), admin_password = admin_password, certs = certs, keys = keys,
         hostname = hostname, ca = ca, realms = realms, port = port, heap = heap,
         db_url = db_url, db_username = db_username, db_password = db_password, reimport = reimport,
+        name = name, secrets = secrets,
     )
 
 def environment(s):
@@ -143,17 +174,23 @@ def keycloak(hosts, s):
 
     The first host makes the tables of the database and the realms. A change restarts
     one host after another, so the clients of a cluster go on with the others. A
-    second run changes nothing. The release in place stays: another version in the
-    settings does not replace it.
+    second run changes nothing. The release in place stays: upgrade() of ops.star
+    replaces it.
 
     Args:
       hosts (list[host]): one host, or the members of a cluster.
       s (struct): what keycloak_settings() returned.
 
+    Returns:
+      optional[struct]: the settings with the password of admin, for federation(). None
+        in a simulation of a new host, which ends before what needs the program.
+
     Fails:
       Before anything changes: without hosts, for several without a db_url, a host
-      without a certificate or a key, a system without Java 21, or an OpenBSD host
-      without the file sets of X11. Later: when a host is not ready within three
+      without a certificate or a key when some are given, a system without Java 21, an
+      OpenBSD host without the file sets of X11, a host with a newer release or members
+      with different ones, an upgrade that broke off, or a host with another CA or admin
+      password than those that the project keeps. Later: when a host is not ready within three
       minutes, or a member cannot reach the ports of another.
 
     Example:
@@ -163,7 +200,7 @@ def keycloak(hosts, s):
         fail("keycloak: no hosts")
     if len(hosts) > 1 and not s.db_url:
         fail("keycloak: a cluster needs a PostgreSQL database: db_url")
-    for h in hosts:
+    for h in hosts if s.certs or s.keys else []:
         if h.name not in s.certs or h.name not in s.keys:
             fail("keycloak: no certificate or key for %s" % h.name)
     ps = platforms(hosts, sorted(JAVA), "keycloak")
@@ -172,15 +209,105 @@ def keycloak(hosts, s):
             fail("keycloak: %s runs Debian 12, which has no Java 21" % h.name)
         if ps[h.name].family == "openbsd" and not file.stat(h, path = "/usr/X11R6/lib").out.exists:
             fail("keycloak: %s has no X11 libraries, which OpenBSD's Java needs: install its file sets xbase, xfont, xserv and xshare" % h.name)
+    agreed(hosts, s.version)
+    s, own = own_secrets(hosts, s)
     join([spawn(install, h, ps[h.name], s) for h in hosts])
+    new = [h.name for h in hosts if not installed(h)]
     # one after another: the first makes the database's tables and the realms,
     # and clients go on with the others
     for h in hosts:
-        server(h, ps[h.name], s, len(hosts) > 1)
+        if h.name not in new:
+            server(h, ps[h.name], s, len(hosts) > 1, own)
+    if new:
+        # only in a simulation, which installs nothing
+        log.info("keycloak: new on %s: the rest needs the program, which a simulation does not install" % ", ".join(new))
+        return None
     for h in hosts:
         for o in hosts:
             if o.name != h.name:
                 reaches(h, o)
+    return s
+
+def installed(h):
+    """Tells which release of Keycloak a host has.
+
+    Args:
+      h (host): the host.
+
+    Returns:
+      string: the release, such as "26.8.4"; empty if it has none.
+
+    Example:
+      have = installed(hosts[0])
+    """
+    return cmd.query(h, src = "keycloak/scripts/version.sh").out.stdout.strip()
+
+def agreed(hosts, version):
+    """Refuses a release that the hosts could not have together.
+
+    A newer one changes the tables of the database, and the others may not read them
+    any more. It changes nothing.
+
+    Args:
+      hosts (list[host]): one host, or the members of a cluster.
+      version (string): the release that the settings name.
+
+    Fails:
+      When an upgrade broke off on a host, a host has a newer release, or a member that
+      has none would get another one than the others.
+
+    Example:
+      agreed(hosts, "26.8.4")
+    """
+    for h in hosts:
+        if file.stat(h, path = OLD, _become = True).out.exists:
+            fail("keycloak: an upgrade broke off on %s: run upgrade.star again" % h.name)
+    have = {h.name: installed(h) for h in hosts}
+    found = sorted({v: True for v in have.values() if v}, key = numbers)
+    if found and numbers(found[-1]) > numbers(version):
+        fail("keycloak: %s is older than what is installed: %s" % (version, have))
+    if found and found != [version]:
+        if "" in have.values():
+            fail("keycloak: a new member needs the release of the others: %s: give it as the version, or upgrade first" % have)
+        log.warn("keycloak: the hosts keep the release they have, %s: upgrade.star installs %s" % (", ".join(found), version))
+
+def own_secrets(hosts, s):
+    """Keeps in the project what the settings leave to Keycloak.
+
+    That is a CA, and the password of the administrator. It changes no host.
+
+    Args:
+      hosts (list[host]): those of keycloak().
+      s (struct): what keycloak_settings() returned.
+
+    Returns:
+      tuple: the settings with the password, which is made if none is given; and the
+        CA, as authority() of the module certs gives it, or None if certificates are
+        given.
+
+    Fails:
+      When a host has a certificate of another CA than the one in the project, or
+      was made with another password than the one that is made here.
+
+    Example:
+      s, own = own_secrets(hosts, s)
+    """
+    own = None if s.certs else authority(s.secrets, "keycloak-" + s.name)
+    if own:
+        for h in hosts:
+            if file.stat(h, path = ETC + "/tls.crt", _become = True).out.exists and not file.stat(h, path = ETC + "/tls-ca.crt", _become = True).out.exists:
+                fail("keycloak: %s has a certificate that was given: go on giving them" % h.name)
+        same_authority(hosts, ETC + "/tls-ca.crt", own)
+    if s.admin_password:
+        return s, own
+    # the password has the directory also when the certificates are given; None in a
+    # simulation that would make it: any text will do there
+    made = password(own or struct(dir = "%s/keycloak-%s" % (s.secrets, s.name)), "admin.password")
+    for h in hosts if made else []:
+        cmd.ensure(h, src = "keycloak/scripts/password.sh", args = [ETC + "/keycloak.env"], secret_env = {"PW": made}, _become = True)
+    fields = {f: getattr(s, f) for f in dir(s)}
+    fields.update(admin_password = made or "not made yet")
+    return struct(**fields), own
 
 def install(h, p, s):
     """Installs Java and the release of Keycloak on one host.
@@ -203,15 +330,57 @@ def install(h, p, s):
     places(h, p, ["/opt"])
     user.group(h, name = "keycloak", system = True, _become = True)
     user.user(h, name = "keycloak", group = "keycloak", system = True, home = HOME, shell = p.nologin, create_home = False, _become = True)
+    if cmd.query(h, script = "id keycloak", ok_codes = [0, 1]).out.exit_code:
+        return  # simulate: nothing can be unpacked as an account that is not there
     file.directory(h, path = HOME, owner = "keycloak", group = "keycloak", mode = "0755", _become = True)
-    file.directory(h, path = "/var/cache/keycloak", mode = "0755", _become = True)
-    archive = "/var/cache/keycloak/keycloak-%s.tar.gz" % s.version
-    file.download(h, url = "https://github.com/keycloak/keycloak/releases/download/%s/keycloak-%s.tar.gz" % (s.version, s.version),
-                  sha256 = s.sha256, dest = archive, mode = "0644", _become = True)
-    # unpacked as keycloak: its build at start writes into its home
-    file.unpack(h, host_src = archive, dest = HOME, creates = HOME + "/bin/kc.sh", strip = 1, _become = "keycloak")
+    # another release stays, and needs no archive of this one
+    if installed(h) in ["", s.version]:
+        # unpacked as keycloak: its build at start writes into its home
+        file.unpack(h, host_src = archive(h, s.version, s.sha256), dest = HOME, creates = HOME + "/bin/kc.sh", strip = 1, _become = "keycloak")
 
-def server(h, p, s, clustered):
+def archive(h, version, sha256):
+    """Downloads the archive of a release to a host, and checks it.
+
+    Args:
+      h (host): the host.
+      version (string): the release.
+      sha256 (string): the hash of the archive.
+
+    Returns:
+      path: where it is on the host.
+
+    Fails:
+      When the archive has another hash, or cannot be downloaded.
+
+    Example:
+      path = archive(h, "26.8.4", known_hash("26.8.4"))
+    """
+    file.directory(h, path = CACHE, mode = "0755", _become = True)
+    dest = "%s/keycloak-%s.tar.gz" % (CACHE, version)
+    file.download(h, url = "https://github.com/keycloak/keycloak/releases/download/%s/keycloak-%s.tar.gz" % (version, version),
+                  sha256 = sha256, dest = dest, mode = "0644", _become = True)
+    return dest
+
+def names_of(hostname):
+    """Tells what a certificate must be for, so that clients accept a URL.
+
+    Args:
+      hostname (string): the URL, such as "https://id.example.org:8443".
+
+    Returns:
+      tuple: a list with its DNS name and an empty one, or an empty one and a list
+        with its address.
+
+    Example:
+      names, addresses = names_of("https://10.0.0.1:8443")   # [], ["10.0.0.1"]
+    """
+    at = hostname.split("//")[-1].split("/")[0]
+    if at.startswith("["):
+        return [], [at[1:].split("]")[0]]
+    at = at.split(":")[0]
+    return ([], [at]) if at.replace(".", "").isdigit() else ([at], [])
+
+def server(h, p, s, clustered, own = None):
     """Writes the files and the service of one host, and waits until it is ready.
 
     Args:
@@ -219,6 +388,8 @@ def server(h, p, s, clustered):
       p (struct): its platform, from platforms().
       s (struct): what keycloak_settings() returned.
       clustered (bool): whether it is a member of a cluster.
+      own (optional[struct]): the CA that makes the certificates, from own_secrets();
+        None when they are given.
 
     Fails:
       When it is not ready within three minutes.
@@ -231,10 +402,15 @@ def server(h, p, s, clustered):
         file.directory(h, path = d, mode = "0750", _become = "keycloak")
     # Each step below notes whether it changed something, as only a restart brings it
     # in.
-    tls = [
-        file.content(h, path = ETC + "/tls.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
-        file.content(h, path = ETC + "/tls.key", secret_data = s.keys[h.name], mode = "0600", owner = "keycloak", _become = True).changed,
-    ]
+    if own:
+        names, addresses = names_of(s.hostname)
+        cert = certificate(h, own, ETC + "/tls.key", "keycloak", "keycloak", "0600", [h.address] + [a for a in addresses if a != h.address], names = [n for n in names if n != h.name])
+        file.content(h, path = ETC + "/tls-ca.crt", data = own.pem, mode = "0644", _become = True)
+        tls = []
+    else:
+        cert = s.certs[h.name]
+        tls = [file.content(h, path = ETC + "/tls.key", secret_data = s.keys[h.name], mode = "0600", owner = "keycloak", _become = True).changed]
+    tls.append(file.content(h, path = ETC + "/tls.crt", data = cert, mode = "0644", _become = True).changed)
     if s.ca:
         tls.append(file.content(h, path = ETC + "/ca.crt", data = s.ca, mode = "0644", _become = True).changed)
     changed = False
@@ -317,10 +493,12 @@ def federation(hosts, s, realm, urls, users, bind_dn, bind_password, name = "lda
 
     Args:
       hosts (list[host]): those of keycloak(), which runs already.
-      s (struct): the settings that keycloak() had.
+      s (optional[struct]): what keycloak() returned. With None, in a simulation of a
+        new Keycloak, it does nothing.
       realm (string): the name of the realm.
       urls (list[string]): the ldaps:// URL of each server of the directory; Keycloak
-        uses the first that answers. The CA in s must have signed their certificates.
+        uses the first that answers. A CA in the ca of s must have signed their
+        certificates.
       users (string): the DN above the people, such as
         "ou=people,dc=example,dc=org".
       bind_dn (string): the account that Keycloak reads with.
@@ -345,6 +523,10 @@ def federation(hosts, s, realm, urls, users, bind_dn, bind_password, name = "lda
     for u in urls:
         if not u.startswith("ldaps://"):
             fail("keycloak: federation: %r: want ldaps://" % u)
+    if s == None:
+        return
+    if s.admin_password == None:
+        fail("keycloak: federation: no admin password: give the settings that keycloak() returned")
     config = {
         "enabled": "true", "vendor": "other", "editMode": "READ_ONLY", "importEnabled": "true",
         "connectionUrl": " ".join(urls), "useTruststoreSpi": "always", "connectionTimeout": "5000", "readTimeout": "10000",
