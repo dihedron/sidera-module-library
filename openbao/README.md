@@ -18,31 +18,43 @@ Nothing secret is written in the clear, neither on the hosts nor in the project:
 
 ```bash
 # 1. install, start and initialize: the encrypted result goes to openbao-init.json
-sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki -p pgp_keys=pgp openbao/install.star
+sidera course apply -f fleet.star -p hosts=group:bao -p pgp_keys=pgp openbao/install.star
 # 2. each holder decrypts a share; then unseal and wait for the active member
-sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
+sidera course apply -f fleet.star -p hosts=group:bao \
   -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/install.star:open
 ```
 
-- `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`.
+To look after it, one member at a time while clients go on:
+
+```bash
+sidera course apply -f fleet.star openbao/status.star                    # who is active, and how each member is
+sidera course apply -f fleet.star -p node=leader openbao/stop.star       # any member: its service stops
+sidera course apply -f fleet.star -p node=bao1 openbao/rejoin.star
+sidera course apply -f fleet.star -p version=2.7.4 -p backup_taken=true openbao/upgrade.star
+sidera course apply -f fleet.star openbao/uninstall.star                 # the data stay
+```
+
+A member that starts is sealed. Give `unseal_keys`, as above, or the course waits until people have unsealed it.
+
+- The CA is in `secrets/openbao-NAME`, which Git must ignore: keep a copy. For certificates of yours give `-p tls=pki`: `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`.
 - `pgp/` holds `root.b64` and `share-1.b64` to `share-5.b64`, each a public key made with `gpg --export KEYID | base64 -w0`.
 
 ## From a project
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.11.0",
+load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.12.0",
      "auth_method", "cluster", "policy", "ready", "secrets_engine", "settings", "unseal")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
 )
 
 def main(ctx):
     bao = [h for h in ctx.fleet.select("group:bao")]
-    cluster(bao, settings(ca = ca_pem, certs = {h.name: cert_pem[h.name] for h in bao},
-                          keys = {h.name: secret("file:pki/%s.key" % h.name) for h in bao}))
-    unseal(bao, [secret("env:K1"), secret("env:K2"), secret("env:K3")])
+    shares = [secret("env:K1"), secret("env:K2"), secret("env:K3")]
+    cluster(bao, settings(), shares)
+    unseal(bao, shares)
     active = retry(lambda: ready(bao), attempts = 60, delay = "2s")
     token = secret("env:BAO_TOKEN")
     leader = [h for h in bao if h.name == active][0]
@@ -51,7 +63,7 @@ def main(ctx):
     policy(leader, token, "app", local.read(src = "policies/app.hcl").out.content)
 ```
 
-Certificates and policies are given as their contents, and keys, shares and tokens as secrets, not as paths: a module from Git reads files of its own repository only.
+Policies, and certificates of yours, are given as their contents, and keys, shares and tokens as secrets, not as paths: a module from Git reads files of its own repository only.
 
 ## Tests
 
@@ -59,7 +71,8 @@ Certificates and policies are given as their contents, and keys, shares and toke
 
 - the package's hash;
 - the configuration of each member and its peers;
-- the restart when the configuration changes;
+- the restart when the configuration changes, and one member after another on a cluster that serves;
+- the status, the stop, the return, the upgrade and the removal;
 - init's arguments and its refusals;
 - the order of the unseal;
 - the active member, and a member still sealed;

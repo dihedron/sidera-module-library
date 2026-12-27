@@ -24,12 +24,13 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 On `main`, for 0.12.0:
 
-- **The courses have the same names in every module** ([design](https://github.com/dihedron/sidera/blob/main/.specs/sidera-lifecycle.md)): `setup.star` prepares machines, `install.star` installs the software, and `teardown.star` deletes the machines. `upgrade.star` moves the software to a newer version, one host at a time, and `uninstall.star` removes it: `etcd`, `kafka` and `patroni` have them, the others follow.
-- **`etcd`, `kafka` and `patroni` make their own certificates and passwords** with the new module `certs`, when none are given. The CAs and the passwords are in `secrets/`, which Git ignores; each host makes its own private keys, which never leave it.
+- **The courses have the same names in every module** ([design](https://github.com/dihedron/sidera/blob/main/.specs/sidera-lifecycle.md)): `setup.star` prepares machines, `install.star` installs the software, and `teardown.star` deletes the machines. `upgrade.star` moves the software to a newer version, one host at a time, and `uninstall.star` removes it: `etcd`, `kafka`, `openbao` and `patroni` have them, the others follow.
+- **`etcd`, `kafka`, `openbao` and `patroni` make their own certificates and passwords** with the new module `certs`, when none are given. The CAs and the passwords are in `secrets/`, which Git ignores; each host makes its own private keys, which never leave it.
 - **`patroni-lxd` goes from a YAML file to a PostgreSQL cluster in one command**, and has the five courses of its life.
-- A simulation of a new `etcd`, `kafka` or `patroni` cluster ends well, where it waited for minutes and failed.
+- A simulation of a new `etcd`, `kafka`, `openbao` or `patroni` cluster ends well, where it waited for minutes and failed.
 - `kafka/install.star` needs no parameters: it finds or makes the cluster's ID, and knows the hashes of 4.3.2 and 4.4.0. It refuses a release older than the installed one.
-- `patroni` and `kafka` have courses to look after a cluster: **`status.star`** says which member leads and how each one is, **`stop.star`** takes out any member or the leader (`node=leader`), handing the lead over first, and **`rejoin.star`** brings it back.
+- A change to an `openbao` cluster that serves restarts one member after another, each unsealed before the next, with the key shares or by people. It sealed the whole cluster.
+- `patroni`, `kafka` and `openbao` have courses to look after a cluster: **`status.star`** says which member leads and how each one is, **`stop.star`** takes out any member or the leader (`node=leader`), handing the lead over first, and **`rejoin.star`** brings it back.
 - `etcd/install.star` refuses a version older than the installed one, or more than one minor version ahead.
 - `lxd-nodes/setup.star` prepares a project from nothing but a YAML file: it makes the SSH key, the machines and `fleet.star`, whose hosts name that key. `setup()` gives the hosts to a course that goes on with them in the same run.
 
@@ -40,7 +41,7 @@ Before upgrading from 0.11.0:
 | `lxd-nodes/main.star` | `lxd-nodes/setup.star`; without `key` it makes a key pair, `fleet` is `fleet.star` by default, and it returns the names of the machines |
 | `MODULE/main.star`, every other module | `MODULE/install.star` |
 
-`lxd-nodes`, `patroni-lxd`, `etcd`, `kafka`, `patroni` and `iam` need sidera 0.18.0. Go on giving `tls` and the passwords to clusters that were made with them: the courses refuse to put others in their place. `teardown.star` also empties `fleet.star`, if `setup.star` wrote it for the same project.
+`lxd-nodes`, `patroni-lxd`, `etcd`, `kafka`, `openbao`, `patroni` and `iam` need sidera 0.18.0. Go on giving `tls` and the passwords to clusters that were made with them: the courses refuse to put others in their place. `teardown.star` also empties `fleet.star`, if `setup.star` wrote it for the same project.
 
 New in 0.11.0:
 
