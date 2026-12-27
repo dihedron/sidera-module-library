@@ -1,10 +1,12 @@
-"""OpenLDAP: slapd from the distribution's archive, serving ldaps:// with the
-certificate given, and a tree of people, groups and service accounts.
-Debian, RHEL-like, Alpine, FreeBSD and OpenBSD hosts, with the same
-configuration. One host, or two or three that replicate to each other and all
-accept writes.
+"""Makes an OpenLDAP directory on one host, or on two or three that replicate.
 
-    directory(hosts, ldap_settings(...))
+slapd comes from the distribution's packages and serves ldaps:// with the
+certificates given. Every host accepts writes. The hosts run Debian, a RHEL-like
+system, Alpine, FreeBSD or OpenBSD, in any mix, all with the same configuration.
+
+  s = ldap_settings("example.org", secret("env:LDAP_ADMIN"), ca, certs, keys)
+  directory(hosts, s)
+  account(hosts, "cn=app,ou=services," + s.base, secret("env:APP_LDAP"))
 
 Certificates and keys are given as their contents (keys as secrets), not as
 paths: a module from Git reads the files of its own repository, not those of
@@ -29,17 +31,28 @@ TOOLS = tools(
     ),
 )
 
-# the module's own service: the packages' differ, and stay off. The rc.d of a
-# BSD takes no - in a name
+# The name of the module's own service on Linux; service_of() gives it on any system.
+# The packages' services differ from it, and stay off.
 SERVICE = "iam-openldap"
 
 def service_of(p):
-    """The name of the module's service on the platform p."""
+    """Gives the name of the module's service on a platform.
+
+    Args:
+      p (struct): the platform, from platforms().
+
+    Returns:
+      string: iam-openldap on Linux, iam_openldap on a BSD.
+
+    Example:
+      service.service(h, name = service_of(ps[h.name]), state = "restarted", _become = True)
+    """
     return SERVICE if p.kernel == "linux" else SERVICE.replace("-", "_")
 
-# others: the data of a directory made by the package, or by hand. run_dir and
-# socket_dir: where ldapi:/// is, on each system. overlays: the replication is
-# a module to load; the BSDs have it built in.
+# What the packages of each family call things, and where they put them. others: the
+# data of a directory made by the package, or by hand. run_dir and socket_dir: where
+# ldapi:/// is. overlays: the replication is a module to load; the BSDs have it built
+# in.
 LAYOUTS = {
     "debian": struct(
         slapd = "/usr/sbin/slapd", overlays = True,
@@ -69,28 +82,59 @@ LAYOUTS = {
 }
 
 def base_of(domain):
-    """The base DN of a DNS domain: example.org is dc=example,dc=org."""
+    """Gives the base DN of a DNS domain.
+
+    Args:
+      domain (string): the domain, such as "example.org".
+
+    Returns:
+      string: the DN, such as "dc=example,dc=org".
+
+    Fails:
+      When the domain is empty, or a part of it is.
+
+    Example:
+      people = "ou=people," + base_of("example.org")
+    """
     parts = domain.split(".")
     if not domain or "" in parts:
         fail("openldap: invalid domain %r" % domain)
     return ",".join(["dc=" + p for p in parts])
 
 def ldap_settings(domain, admin_password, ca, certs, keys, replicator_password = None, organization = "", tree = None, epel = False):
-    """What a directory needs.
+    """Collects what a directory needs, for directory().
 
-    domain: its DNS domain, which gives the base DN (base_of).
-    admin_password: the password of cn=admin,BASE, a secret.
-    ca: the PEM of the CA that signed the hosts' certificates.
-    certs, keys: by host name, the PEM of each host's certificate (for the
-      names clients use, and its address if there are several hosts) and its
-      key, a secret.
-    replicator_password: the password of cn=replicator,BASE, a secret: the
-      hosts read each other with it. Needed with several hosts.
-    organization: the o of the base entry (default: the domain).
-    tree: the entries to add once, as LDIF (a secret if it holds passwords),
-      such as tree(...) makes; None adds nothing.
-    epel: on RHEL-like hosts, enable the EPEL repository, which has the
-      server; without it, a repository of the host must have it.
+    Args:
+      domain (string): its DNS domain, which gives the base DN.
+      admin_password (secret): the password of cn=admin,BASE, who may do everything.
+      ca (string): the PEM of the CA that signed the certificates of the hosts.
+      certs (map[string, string]): by the name of the host, the PEM of each one's
+        certificate: for the names that clients use and, with several hosts, for its
+        address in the fleet too.
+      keys (map[string, secret]): by the name of the host, the key of each.
+      replicator_password (secret): the password of cn=replicator,BASE, with which the
+        hosts read each other. Needed with several hosts.
+      organization (string): the o of the base entry; empty means the domain.
+      tree (any): the entries to add once, as LDIF, such as tree() makes: a string, or a
+        secret if it holds passwords. None adds nothing.
+      epel (bool): on RHEL-like hosts, enable the EPEL repository, which has the
+        server. Without it, a repository of the host must have it.
+
+    Returns:
+      struct: the settings, with a field for each argument, and base, the base DN.
+
+    Fails:
+      When the domain is not valid.
+
+    Example:
+      s = ldap_settings(
+          domain = "example.org",
+          admin_password = secret("env:LDAP_ADMIN"),
+          ca = read("ca.crt"),
+          certs = {h.name: read(h.name + ".crt") for h in hosts},
+          keys = {h.name: secret("file:pki/%s.key" % h.name) for h in hosts},
+          tree = tree("dc=example,dc=org"),
+      )
     """
     return struct(
         domain = domain, base = base_of(domain), admin_password = admin_password,
@@ -98,14 +142,32 @@ def ldap_settings(domain, admin_password, ca, certs, keys, replicator_password =
     )
 
 def tree(base, people = {}, groups = {}, services = {}, mail_domain = ""):
-    """The LDIF of ou=people, ou=groups and ou=services under base, as a
-    secret.
+    """Makes the LDIF of a tree: ou=people, ou=groups and ou=services under a base.
 
-    people: uid -> password (a secret); each one an inetOrgPerson, with mail
-      uid@mail_domain when mail_domain is set.
-    groups: cn -> the uids of its members; each one a groupOfNames.
-    services: cn -> password (a secret); each one a simpleSecurityObject, the
-      accounts that applications bind as.
+    Args:
+      base (string): the base DN, as base_of() gives it.
+      people (map[string, secret]): by uid, the password of each person, an
+        inetOrgPerson whose names are the uid too.
+      groups (map[string, list[string]]): by cn, the uids of the members of each group, a
+        groupOfNames.
+      services (map[string, secret]): by cn, the password of each account that an
+        application binds as, a simpleSecurityObject.
+      mail_domain (string): gives each person the mail uid@mail_domain; empty gives
+        none.
+
+    Returns:
+      any: the LDIF, for ldap_settings(): a string, or a secret when it has passwords.
+
+    Fails:
+      When a group has no members, or one that is not in people.
+
+    Example:
+      tree(
+          base_of("example.org"),
+          people = {"ada": secret("env:ADA")},
+          groups = {"admins": ["ada"]},
+          mail_domain = "example.org",
+      )
     """
     lines = []
     data = {}
@@ -126,11 +188,27 @@ def tree(base, people = {}, groups = {}, services = {}, mail_domain = ""):
             if m not in people:
                 fail("openldap: group %s: no person %s" % (cn, m))
         lines.append("dn: cn=%s,ou=groups,%s\nobjectClass: groupOfNames\ncn: %s\n%s" % (cn, base, cn, "".join(["member: uid=%s,ou=people,%s\n" % (m, base) for m in members])))
+    # With a password in it, what this gives is a secret, and no log shows it.
     return template.render("\n".join(lines), **data)
 
 def system(h, p, s):
-    """The packages of p's family, and what they call things: etc, user, data
-    (the module's own, apart from the package's) and modules."""
+    """Installs the packages of OpenLDAP on one host.
+
+    Args:
+      h (host): the host.
+      p (struct): its platform, from platforms().
+      s (struct): what ldap_settings() returned.
+
+    Returns:
+      struct: what the family calls things, from LAYOUTS.
+
+    Fails:
+      When no repository of the host has the server.
+
+    Example:
+      layout = system(h, ps[h.name], s)
+    """
+    # Debian's package makes a directory of its own unless it is told not to.
     if p.family == "debian":
         cmd.ensure(h, src = "openldap/scripts/preseed.sh", _become = True)
     elif p.family == "redhat" and s.epel:
@@ -141,9 +219,29 @@ def system(h, p, s):
     return f
 
 def directory(hosts, s):
-    """Installs slapd on hosts, with TLS and the tree of s; returns when every
-    host holds the same entries. The order of hosts gives each its server ID:
-    add a new host at the end."""
+    """Makes the directory, or brings it to its settings.
+
+    It adds the base entry, the accounts cn=admin and cn=replicator, and the tree if
+    its first entry is missing. A change of the settings restarts one host after
+    another, so clients go on with the others. Naming more hosts than before copies
+    the directory to the new ones. A second run changes nothing. A person or an
+    account that somebody changed or added in the directory stays as it is.
+
+    Args:
+      hosts (list[host]): 1, 2 or 3, always in the same order, which gives each its
+        server ID: add a new one at the end.
+      s (struct): what ldap_settings() returned.
+
+    Fails:
+      Before anything changes: for another number of hosts, a host without a
+      certificate or a key, several hosts without replicator_password, a system that
+      is not supported, a host with a directory that this module did not make, or
+      hosts with directories made apart. Later: when slapd does not answer within 30
+      seconds, or the hosts do not hold the same within two minutes.
+
+    Example:
+      directory(hosts, ldap_settings("example.org", secret("env:LDAP_ADMIN"), ca, certs, keys))
+    """
     if len(hosts) not in [1, 2, 3]:
         fail("openldap: %d hosts: a directory has 1, 2 or 3" % len(hosts))
     for h in hosts:
@@ -156,6 +254,8 @@ def directory(hosts, s):
         for path in LAYOUTS[ps[h.name].family].others:
             if file.stat(h, path = path, _become = True).out.exists:
                 fail("openldap: %s has a directory that this module did not make, in %s: export it with slapcat, move it away, and give its entries as the tree" % (h.name, path.rpartition("/")[0]))
+    # Two copies of one directory have the same ID in the base entry; two directories
+    # made apart do not, and would never agree.
     ids = {h.name: base_id(h, ps[h.name], s) for h in hosts}
     made = [h for h in hosts if ids[h.name]]
     if len({ids[h.name]: True for h in made}) > 1:
@@ -175,20 +275,52 @@ def directory(hosts, s):
         account([first], "cn=replicator," + s.base, s.replicator_password)
     if s.tree != None:
         add(first, s.tree)
+    # Only then is the directory the same wherever a client asks.
     retry(lambda: in_sync(hosts, s.base), attempts = 60, delay = "2s")
 
 def base_id(h, p, s):
-    """The entryUUID of the base entry in the module's own database on h, or
-    "" if there is none yet."""
+    """Finds the ID of the base entry in the module's own database on a host.
+
+    It reads the database itself, so slapd may be stopped.
+
+    Args:
+      h (host): the host.
+      p (struct): its platform, from platforms().
+      s (struct): what ldap_settings() returned.
+
+    Returns:
+      string: the entryUUID; empty when there is no database, or no such entry.
+
+    Fails:
+      When the host does not answer.
+
+    Example:
+      has_data = base_id(h, ps[h.name], s) != ""
+    """
     f = LAYOUTS[p.family]
     if not file.stat(h, path = f.data + "/data.mdb", _become = True).out.exists:
         return ""
     return cmd.query(h, src = "openldap/scripts/base-id.sh", args = [f.etc + "/iam.conf", s.base], _become = True).out.stdout.strip()
 
 def server(h, p, s, id, others):
-    """The files and the service of one host, which replicates from others."""
+    """Writes the files and the service of one host, and starts it.
+
+    Args:
+      h (host): the host.
+      p (struct): its platform, from platforms().
+      s (struct): what ldap_settings() returned.
+      id (int): its server ID, from 1.
+      others (list[host]): the hosts that it replicates from.
+
+    Fails:
+      When slapd does not answer within 30 seconds.
+
+    Example:
+      server(hosts[0], ps[hosts[0].name], s, 1, hosts[1:])
+    """
     f = LAYOUTS[p.family]
     tls = f.etc + "/tls"
+    # The user of slapd reads the key, and only root changes it.
     file.directory(h, path = tls, owner = "root", group = f.user, mode = "0750", _become = True)
     # as the user the package gives the parent to
     file.directory(h, path = f.data, mode = "0700", _become = f.user)
@@ -198,6 +330,8 @@ def server(h, p, s, id, others):
         local.read(src = "openldap/templates/slapd.conf").out.content,
         schemas = ["core", "cosine", "inetorgperson", "nis"], etc = f.etc, modules = f.modules, tls = tls, base = s.base, data = f.data,
         overlays = f.overlays, id = id, others = [o.address for o in others], replicator = s.replicator_password if others else "")
+    # What slapd reads when it starts: the certificates, the configuration and the
+    # service. Any of them that changes asks for a restart.
     changed = [
         file.content(h, path = tls + "/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
         file.content(h, path = tls + "/server.crt", data = s.certs[h.name], mode = "0644", _become = True).changed,
@@ -214,8 +348,23 @@ def server(h, p, s, id, others):
     retry(lambda: answers(h), attempts = 30, delay = "1s")
 
 def add(h, ldif):
-    """Adds the entries of ldif to the directory of h, if the first of them is
-    not there."""
+    """Adds entries to the directory, once.
+
+    It looks for the first entry only: when that one is there, nothing is added or
+    changed.
+
+    Args:
+      h (host): a host of the directory; the others get the entries from it.
+      ldif (any): the entries, as LDIF, each after the one above it: a string, or a
+        secret if it holds passwords.
+
+    Fails:
+      When slapd refuses an entry. Those before it stay, and as the first is there
+      then, a second run does not add the rest.
+
+    Example:
+      add(hosts[0], local.read(src = "printers.ldif").out.content)
+    """
     env, secret_env = {}, {}
     if type(ldif) == "secret":
         secret_env["LDIF"] = ldif
@@ -224,19 +373,56 @@ def add(h, ldif):
     cmd.ensure(h, src = "openldap/scripts/ldap-add.sh", env = env, secret_env = secret_env, _become = True)
 
 def account(hosts, dn, password):
-    """An account that applications bind as, such as
-    cn=app,ou=services,dc=example,dc=org, with its password, a secret: added if
-    it is missing, and its password set if it is another. The entry above it
-    must be there. hosts: those of the directory; the first one is written to."""
+    """Makes an account that an application binds as, or sets its password.
+
+    It tries the password first, so a second run changes nothing.
+
+    Args:
+      hosts (list[host]): those of the directory; the first is written to, and the
+        others get the change from it.
+      dn (string): the DN of the account, which begins with cn=. The entry above it
+        must be there.
+      password (secret): its password. The directory keeps a hash.
+
+    Fails:
+      When the entry above it is missing.
+
+    Example:
+      account(hosts, "cn=app,ou=services,dc=example,dc=org", secret("env:APP_LDAP"))
+    """
     cmd.ensure(hosts[0], src = "openldap/scripts/account.sh", args = [dn], secret_env = {"PW": password}, _become = True)
 
 def in_sync(hosts, base):
-    """Fails until every host holds the last change of each of the others."""
+    """Fails unless every host holds the last change of each of the others.
+
+    With one host there is nothing to compare.
+
+    Args:
+      hosts (list[host]): those of the directory.
+      base (string): its base DN.
+
+    Fails:
+      When they differ, or one does not answer: use it with retry().
+
+    Example:
+      retry(lambda: in_sync(hosts, "dc=example,dc=org"), attempts = 60, delay = "2s")
+    """
     states = {h.name: cmd.query(h, src = "openldap/scripts/state.sh", args = [base], _become = True).out.stdout for h in hosts}
     if len(hosts) > 1 and ("" in states.values() or len({v: True for v in states.values()}) > 1):
         fail("openldap: the hosts differ: %s" % states)
 
 def answers(h):
-    """Fails until slapd answers on its local socket, which only root and slapd
-    reach on Alpine."""
+    """Fails unless slapd answers on a host.
+
+    It asks on the local socket, as root: on Alpine only root and slapd reach it.
+
+    Args:
+      h (host): the host.
+
+    Fails:
+      When slapd does not answer: use it with retry().
+
+    Example:
+      retry(lambda: answers(h), attempts = 30, delay = "1s")
+    """
     cmd.query(h, script = "ldapsearch -x -H ldapi:/// -b '' -s base >/dev/null", _become = True)

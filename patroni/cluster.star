@@ -1,12 +1,17 @@
-"""A Patroni cluster: PostgreSQL from PGDG, Patroni, and an etcd cluster
-(etcd/cluster.star), on the same hosts or on others, over TLS. Debian, Ubuntu and RHEL-like hosts, in any mix; three or
-five members. Not Alpine: PGDG has no packages for it.
+"""Makes a PostgreSQL cluster that survives the loss of a host, with Patroni.
 
-    cluster(hosts, settings(...))
+PostgreSQL and Patroni come from PGDG, the archive of the PostgreSQL project.
+etcd, which holds who leads, comes from the module etcd: on the same hosts, on
+others, or one that is there already. The hosts run Debian, Ubuntu or a
+RHEL-like system, in any mix; they are three or five. Not Alpine: PGDG has no
+packages for it.
 
-The first host bootstraps the cluster. Certificates and keys are given as
-their contents (keys as secrets), not as paths: a module from Git reads the
-files of its own repository, not those of the project that loads it.
+  leader = cluster(hosts, settings(ca, certs, keys, postgres_password, replicator_password))
+
+The first host makes the first database, and the others copy it. Certificates and
+keys are given as their contents (keys as secrets), not as paths: a module from
+Git reads the files of its own repository, not those of the project that loads
+it.
 """
 
 load("@op//cmd", "cmd")
@@ -26,27 +31,30 @@ TOOLS = tools(
     provides = provides(packages = ["postgresql*", "patroni", "patroni-etcd", "python3-psycopg2"], tools = ["patronictl"]),
 )
 
-# the key that signs PGDG's packages, by its fingerprint
+# The key that signs the packages of PGDG's apt repository.
 PGDG_KEY = "https://www.postgresql.org/media/keys/ACCC4CF8.asc"
+# Its fingerprint, which the module trusts and not the server that has the key.
 PGDG_FINGERPRINT = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
 
-# the yum repositories' keys, one for each processor: file, fingerprint
+# Where PGDG has the keys of its yum repositories.
 PGDG_YUM = "https://download.postgresql.org/pub/repos/yum/keys/"
+# Those keys, one for each processor: the file and its fingerprint.
 PGDG_YUM_KEYS = {
     "amd64": ("PGDG-RPM-GPG-KEY-RHEL", "D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"),
     "arm64": ("PGDG-RPM-GPG-KEY-AARCH64-RHEL", "B031F89FC983E98262906B6E177B343BB9738825"),
 }
 
-# where each family keeps PostgreSQL: %s is the major version. service is the
-# package's own, which stays off
+# Where each family keeps PostgreSQL: %s is the major version. service is the one
+# of the package, which stays off, as Patroni starts PostgreSQL.
 LAYOUTS = {
     "debian": struct(bin = "/usr/lib/postgresql/%s/bin", data = "/var/lib/postgresql/%s", service = "postgresql"),
     "redhat": struct(bin = "/usr/pgsql-%s/bin", data = "/var/lib/pgsql/%s", service = "postgresql-%s"),
 }
 
+# Where a member keeps the CA, its certificates and its keys.
 TLS = "/etc/patroni/tls"
 
-# the etcd of clusters made before 0.7.0, in the clear
+# The service of etcd in clusters made before version 0.7.0, without TLS.
 PLAIN = "patroni-etcd"
 
 def settings(
@@ -74,24 +82,66 @@ def settings(
         etcd_ca = "",
         etcd_certs = {},
         etcd_keys = {}):
-    """What a cluster needs.
+    """Collects what a cluster needs, for cluster().
 
-    ca: the PEM of the CA that signed the members' certificates.
-    certs, keys: by host name, the PEM of each member's certificate (for its
-      address and 127.0.0.1) and its key, a secret.
-    postgres_password, replicator_password: secrets.
-    pgdg_fingerprint, pgdg_yum_fingerprint: of the keys that sign PGDG's apt
-      and yum repositories (empty: the pinned ones of PGDG_YUM_KEYS).
-    clients: CIDRs that may connect to the databases, besides the members.
-    priorities: by host name, Patroni's failover_priority (default 1; 0 never
-      becomes the leader).
-    etcd_hosts: where to install etcd: 1, 3 or 5 hosts (default: the
-      members).
-    etcd_endpoints: HOST:PORT of the members of an etcd that is there already,
-      with TLS; none is installed.
-    etcd_ca, etcd_certs, etcd_keys: as ca, certs and keys, for etcd, by the
-      names of its hosts and of the members, its clients (default: ca, certs
-      and keys). Whoever has a certificate of etcd_ca can change who leads.
+    Only the first five must be given. Whoever has a certificate of the CA of etcd
+    can change who leads: if the CA of the databases signs for others too, give etcd
+    one of its own.
+
+    Args:
+      ca (string): the PEM of the CA that signed the certificates of the members.
+      certs (map[string, string]): by the name of the host, the PEM of each member's
+        certificate: for its address and 127.0.0.1, as a server and as a client.
+      keys (map[string, secret]): by the name of the host, the key of each.
+      postgres_password (secret): the password of the superuser postgres.
+      replicator_password (secret): the password of the user that replicates.
+      scope (string): the name of the cluster, which its directories and files have
+        too.
+      pg_major (string): the major version of PostgreSQL. An existing cluster is not
+        upgraded by another one.
+      patroni_version (string): the version of Patroni, as the package manager names
+        it; empty for the latest. Leave it empty on hosts of different families.
+      etcd_version (string): the release of etcd.
+      pgdg_fingerprint (string): the fingerprint of the key of PGDG's apt repository.
+      pgdg_yum_fingerprint (string): that of the key of its yum repositories; empty
+        for the one in PGDG_YUM_KEYS.
+      clients (list[string]): the networks that may connect to the databases, besides
+        the members, such as "192.0.2.0/24".
+      priorities (map[string, int]): by the name of the host, which member is
+        preferred as leader: the highest. A member not named has 1, and one with 0
+        never leads.
+      max_connections (int): how many connections PostgreSQL takes.
+      ttl (int): for how many seconds a leader stays one without saying so: the
+        longest time until another takes over begins with it.
+      loop_wait (int): the seconds between two checks of Patroni.
+      retry_timeout (int): for how many seconds Patroni tries etcd and PostgreSQL
+        again before it gives up being the leader.
+      etcd_heartbeat (int): the heartbeat of etcd, in milliseconds.
+      etcd_election (int): the election timeout of etcd, in milliseconds.
+      etcd_hosts (list[host]): where to install etcd: 1, 3 or 5 hosts. Empty: on the
+        members.
+      etcd_endpoints (list[string]): "ADDRESS:2379" of the members of an etcd that is
+        there already, with TLS; none is installed then.
+      etcd_ca (string): the PEM of the CA of etcd; empty for ca.
+      etcd_certs (map[string, string]): certificates of that CA, by the names of the
+        hosts of etcd and of the members, which are its clients; empty for certs.
+      etcd_keys (map[string, secret]): their keys; empty for keys.
+
+    Returns:
+      struct: the settings, with a field for each argument.
+
+    Fails:
+      When both etcd_hosts and etcd_endpoints are given.
+
+    Example:
+      s = settings(
+          ca = read("ca.crt"),
+          certs = {h.name: read(h.name + ".crt") for h in hosts},
+          keys = {h.name: secret("file:pki/%s.key" % h.name) for h in hosts},
+          postgres_password = secret("env:PG_PASSWORD"),
+          replicator_password = secret("env:REPL_PASSWORD"),
+          clients = ["192.0.2.0/24"],
+      )
     """
     if etcd_hosts and etcd_endpoints:
         fail("patroni: etcd_hosts installs an etcd, and etcd_endpoints names one that is there: give one of them")
@@ -107,7 +157,35 @@ def settings(
     )
 
 def cluster(hosts, s):
-    """Installs and starts the cluster; returns the name of its leader."""
+    """Makes the cluster, or brings it to its settings.
+
+    It installs the packages, makes etcd, writes the configuration of each member,
+    and starts Patroni on the first host, which makes the database, and then on the
+    others, which copy it. Replication is synchronous: a commit waits for one of the
+    others.
+
+    On a cluster that is there, a change such as a new certificate or other clients
+    is read by Patroni without a restart. A second run changes nothing. A cluster
+    made before version 0.7.0 moves to an etcd with TLS, and goes on serving.
+
+    Args:
+      hosts (list[host]): the members: 3 or 5. The first one matters only for a new
+        cluster.
+      s (struct): what settings() returned.
+
+    Returns:
+      string: the name of the leader, once every other member streams from it.
+
+    Fails:
+      Before anything changes: for another number of hosts, a host without a
+      certificate or a key, a system that is not supported, or databases whose order
+      of text would differ between the hosts. Later: when a signing key has not its
+      fingerprint, or the cluster is not whole within four minutes; run it again once
+      the cause is gone.
+
+    Example:
+      name = cluster(hosts, settings(ca, certs, keys, postgres_password, replicator_password))
+    """
     if len(hosts) not in [3, 5]:
         fail("patroni: %d hosts: a cluster has 3 or 5" % len(hosts))
     for h in hosts:
@@ -124,13 +202,17 @@ def cluster(hosts, s):
     # the pinned keys are checked here, before an etcd is touched
     join([spawn(packages, h, ps[h.name], s, keys[key_url(ps[h.name])]) for h in hosts])
     moving = leave_plain_etcd(s, hosts, ps)
+    # etcd first: Patroni does not start without it. It has the name of the cluster.
     endpoints = s.etcd_endpoints or etcd(s.etcd_hosts or hosts, etcd_settings(
         ca = s.etcd_ca, certs = s.etcd_certs, keys = s.etcd_keys, version = s.etcd_version, name = s.scope,
         heartbeat = s.etcd_heartbeat, election = s.etcd_election))
+    # All the members at once: this configures, and starts nothing.
     changed = join([spawn(member, s, hosts, h, ps[h.name], endpoints) for h in hosts])
     if moving:
         take_new_etcd(s, hosts)
 
+    # The first one alone, until it leads: another that started now could make a
+    # database of its own.
     first = hosts[0]
     started = running(first, ps[first.name], "patroni")
     retry(lambda: leader(s, first), attempts = 90, delay = "2s")
@@ -141,22 +223,62 @@ def cluster(hosts, s):
         if changed and not now and not (h.name == first.name and started):
             service.reload(h, name = "patroni", _become = True)
 
+    # The others copy the database of the leader, or go on from what they have.
     join([spawn(up, h, changed[i]) for i, h in enumerate(hosts)])
     return retry(lambda: ready(s, first, len(hosts)), attempts = 80, delay = "3s")
 
 def key_url(p):
-    """Where the key is that signs PGDG's packages for the platform p."""
+    """Tells where the key is that signs PGDG's packages.
+
+    Args:
+      p (struct): the platform of a host, from platforms().
+
+    Returns:
+      string: the address of the key.
+
+    Example:
+      key = http.get(url = key_url(ps[h.name])).out.body
+    """
     return PGDG_KEY if p.family == "debian" else PGDG_YUM + PGDG_YUM_KEYS[p.arch][0]
 
 def data_of(s, p):
-    """The data directory of a member on the platform p."""
+    """Tells where a member keeps its database.
+
+    Args:
+      s (struct): the settings; pg_major and scope count.
+      p (struct): the platform of the member, from platforms().
+
+    Returns:
+      path: the data directory, such as "/var/lib/postgresql/17/pg".
+
+    Example:
+      file.stat(h, path = data_of(s, ps[h.name]) + "/PG_VERSION", _become = True)
+    """
     return LAYOUTS[p.family].data % s.pg_major + "/" + s.scope
 
 def leave_plain_etcd(s, hosts, ps):
-    """Stops the etcd in the clear of a cluster made before 0.7.0, if there is
-    one, and returns whether there was. PostgreSQL goes on: automatic failover
-    is paused first, on a cluster that is whole, and Patroni leaves the servers
-    alone without its etcd then. What etcd held, Patroni writes again."""
+    """Stops the etcd without TLS of a cluster made before version 0.7.0.
+
+    PostgreSQL goes on. Automatic failover is paused first, on a cluster that is
+    whole, as Patroni leaves the servers alone then when etcd is gone. What etcd
+    held, Patroni writes again into the new one. take_new_etcd() ends the pause; in
+    between nothing takes the place of a leader that fails.
+
+    Args:
+      s (struct): what settings() returned.
+      hosts (list[host]): the members.
+      ps (map[string, struct]): their platforms, from platforms().
+
+    Returns:
+      bool: whether there was such an etcd, and so whether take_new_etcd() has to
+        follow.
+
+    Fails:
+      When the cluster is not whole; nothing is changed then.
+
+    Example:
+      moving = leave_plain_etcd(s, hosts, ps)
+    """
     unit = "/etc/systemd/system/%s.service" % PLAIN
     old = [h for h in hosts if file.stat(h, path = unit, _become = True).out.exists]
     if not old:
@@ -165,15 +287,35 @@ def leave_plain_etcd(s, hosts, ps):
     # a run that stopped halfway has paused it already
     if not paused():
         ready(s, hosts[0], len(hosts))
+        # With --wait it returns when the leader knows; the others are asked below, since
+        # one that does not know would stop its server without etcd.
         patronictl(s, hosts[0], ["pause", "--wait"])
         retry(lambda: paused() or fail("patroni: a member has not read the pause yet"), attempts = 30, delay = "2s")
+    # From here on Patroni has no etcd, and does nothing.
     for h in old:
         service.service(h, name = PLAIN, state = "stopped", enabled = False, _become = True)
     return True
 
 def take_new_etcd(s, hosts):
-    """Restarts Patroni, and not PostgreSQL, on the new etcd: first where the
-    primary is, which takes the lead again. Then automatic failover goes on."""
+    """Has Patroni use the new etcd, and ends the pause of leave_plain_etcd().
+
+    Patroni restarts, and PostgreSQL does not: first where the primary is, which
+    takes the lead again, then on the others. When the cluster is whole, automatic
+    failover goes on, and the old service is removed.
+
+    Args:
+      s (struct): what settings() returned.
+      hosts (list[host]): the members.
+
+    Fails:
+      When there is not exactly one primary, or the cluster is not whole after two
+      minutes. Failover is still paused then: run the course again.
+
+    Example:
+      if moving:
+          take_new_etcd(s, hosts)
+    """
+    # Asked of PostgreSQL itself: Patroni cannot say who leads without etcd.
     primary = [h for h in hosts if cmd.query(h, script = 'psql -XAtc "select pg_is_in_recovery()"', _become = "postgres").out.stdout.strip() == "f"]
     if len(primary) != 1:
         fail("patroni: %d primaries: %s" % (len(primary), ", ".join([h.name for h in primary])))
@@ -188,23 +330,74 @@ def take_new_etcd(s, hosts):
         file.absent(h, path = "/etc/systemd/system/%s.service" % PLAIN, _become = True)
 
 def restart(h):
-    """Restarts Patroni on h, with its unit as it is now."""
+    """Restarts Patroni on a host, with its service as it is written now.
+
+    On a cluster that is not paused, PostgreSQL restarts with it.
+
+    Args:
+      h (host): the member.
+
+    Example:
+      restart(h)
+    """
     service.service(h, name = "patroni", enabled = True, daemon_reload = True, _become = True)
     service.restart(h, name = "patroni", _become = True)
 
 def patronictl(s, h, args):
-    """Runs patronictl on h, for the cluster of s."""
+    """Runs a command of patronictl, one that changes the cluster.
+
+    To read, use members().
+
+    Args:
+      s (struct): the settings; only scope counts.
+      h (host): the member to run it on.
+      args (list[string]): the command and its arguments.
+
+    Fails:
+      When the command fails.
+
+    Example:
+      patronictl(s, hosts[0], ["pause", "--wait"])
+    """
     cmd.sh(h, script = 'c=$1; shift; patronictl -c "$c" "$@"', args = ["/etc/patroni/%s.yml" % s.scope] + args, _become = "postgres")
 
 def sorting(pg_major):
-    """initdb's options for the order of text. Replicas copy indexes byte for
-    byte, so every member must sort alike, and C libraries do not: the order
-    is PostgreSQL's own, or that of the bytes before version 17."""
+    """Chooses the order of text of a new cluster, as options of initdb.
+
+    The others copy the indexes of the leader byte for byte, so every member must
+    sort alike, and the C libraries of different systems do not. The order is
+    PostgreSQL's own, C.UTF-8, or that of the bytes before version 17.
+
+    Args:
+      pg_major (string): the major version of PostgreSQL.
+
+    Returns:
+      list[string]: the options, as Patroni writes them: "NAME: VALUE".
+
+    Example:
+      sorting("17")   # ["locale: C", "locale-provider: builtin", "builtin-locale: C.UTF-8"]
+    """
     return ["locale: C"] + (["locale-provider: builtin", "builtin-locale: C.UTF-8"] if int(pg_major) >= 17 else [])
 
 def same_sorting(hosts, ps, s):
-    """Fails if the hosts run different systems and a cluster made before has
-    a database whose order of text depends on the system."""
+    """Refuses hosts on which the indexes of the cluster would break.
+
+    That is when the hosts run different systems and a database of a cluster made
+    before takes the order of its text from the system. A search in an index would
+    then miss rows on some of the hosts, without an error. It changes nothing.
+
+    Args:
+      hosts (list[host]): the members.
+      ps (map[string, struct]): their platforms, from platforms().
+      s (struct): what settings() returned.
+
+    Fails:
+      When there is such a database, or none of the members answers, so that it
+      cannot be told.
+
+    Example:
+      same_sorting(hosts, platforms(hosts, ["debian", "redhat"], "patroni"), s)
+    """
     # a minor release of a RHEL-like system keeps its C library
     if len({(p.os_id, p.version.split(".")[0] if p.family == "redhat" else p.version): True for p in ps.values()}) == 1:
         return
@@ -219,17 +412,49 @@ def same_sorting(hosts, ps, s):
             fail("patroni: %s: the order of text of the databases %s comes from the system, and the hosts run different ones: indexes would break. Keep the cluster on one system and version, or make a new cluster and load a dump into it" % (h.name, ", ".join(unsafe)))
 
 def trusted_key(h, path, key, want):
-    """Writes a repository's signing key, checked against its pinned
-    fingerprint before the package manager trusts it."""
+    """Installs the key that signs a repository, once its fingerprint is the right one.
+
+    The file is written first and checked on the host. On a new host the repository,
+    which names it, comes after, so nothing trusts a wrong key. On a host that has
+    the repository already, a wrong key stays in its place: remove it.
+
+    Args:
+      h (host): the host.
+      path (path): where the key goes.
+      key (string): the key, as the repository gives it.
+      want (string): its fingerprint, without spaces.
+
+    Fails:
+      When the key has another fingerprint. The course must stop there.
+
+    Example:
+      trusted_key(h, "/etc/apt/keyrings/pgdg.asc", key, PGDG_FINGERPRINT)
+    """
     file.content(h, path = path, data = key, mode = "0644", _become = True)
     fpr = cmd.query(h, script = "gpg --show-keys --with-colons \"$1\" | awk -F: '$1 == \"fpr\" {print $10; exit}'", args = [path]).out.stdout.strip()
     if fpr != want:
         fail("%s: the PGDG signing key is %s, not the pinned %s" % (h.name, fpr, want))
 
 def debian(h, p, s, key):
-    """PostgreSQL and Patroni from PGDG's apt repository."""
+    """Installs PostgreSQL and Patroni from PGDG's apt repository.
+
+    packages() calls it, and gives it what redhat() takes too.
+
+    Args:
+      h (host): the host.
+      p (struct): its platform; not used here.
+      s (struct): the settings: the versions and the fingerprint.
+      key (string): the key that signs the repository.
+
+    Fails:
+      When the key has another fingerprint, or a package is not there.
+
+    Example:
+      debian(h, ps[h.name], s, key)
+    """
     trusted_key(h, "/etc/apt/keyrings/pgdg.asc", key, s.pgdg_fingerprint)
     codename = cmd.query(h, script = """awk -F= '$1 == "VERSION_CODENAME" { gsub(/"/, "", $2); print $2 }' /etc/os-release""").out.stdout.strip()
+    # The repository, for the release of this system, with this key only.
     file.content(h, path = "/etc/apt/sources.list.d/pgdg.sources", mode = "0644", _become = True,
         data = template.render(local.read(src = "patroni/templates/pgdg.sources").out.content, codename = codename))
     # the server package makes a cluster, main, and starts it on 5432, unless
@@ -237,14 +462,31 @@ def debian(h, p, s, key):
     pkg.package(h, name = "postgresql-common", update_cache = True, _become = True)
     file.line(h, path = "/etc/postgresql-common/createcluster.conf", line = "create_main_cluster = false",
               match = "^#?\\s*create_main_cluster", _become = True)
+    # The server, Patroni, and what lets Patroni talk to the server.
     pkg.package(h, name = "postgresql-" + s.pg_major, _become = True)
     pkg.package(h, name = "patroni", version = s.patroni_version, _become = True)
     pkg.package(h, name = "python3-psycopg2", _become = True)
 
 def redhat(h, p, s, key):
-    """PostgreSQL and Patroni from PGDG's yum repositories."""
+    """Installs PostgreSQL and Patroni from PGDG's yum repositories.
+
+    packages() calls it.
+
+    Args:
+      h (host): the host.
+      p (struct): its platform: the release and the processor count.
+      s (struct): the settings: the versions and the fingerprint.
+      key (string): the key that signs the repositories.
+
+    Fails:
+      When the key has another fingerprint, or a package is not there.
+
+    Example:
+      redhat(h, ps[h.name], s, key)
+    """
     path = "/etc/pki/rpm-gpg/PGDG-RPM-GPG-KEY"
     trusted_key(h, path, key, s.pgdg_yum_fingerprint or PGDG_YUM_KEYS[p.arch][1])
+    # The repositories, for this release and this version of PostgreSQL.
     file.content(h, path = "/etc/yum.repos.d/pgdg.repo", mode = "0644", _become = True,
         data = template.render(local.read(src = "patroni/templates/pgdg.repo").out.content,
             release = p.version.split(".")[0], pg_major = s.pg_major, key = path))
@@ -256,23 +498,57 @@ def redhat(h, p, s, key):
     pkg.package(h, name = "patroni-etcd", version = s.patroni_version, _become = True)
 
 def packages(h, p, s, key):
-    """PostgreSQL and Patroni on the platform p, from PGDG."""
+    """Installs PostgreSQL and Patroni on a host, and starts neither.
+
+    Args:
+      h (host): the host.
+      p (struct): its platform, from platforms().
+      s (struct): what settings() returned.
+      key (string): the key that signs the packages, from key_url().
+
+    Fails:
+      When the key has another fingerprint, or a package is not there.
+
+    Example:
+      packages(h, ps[h.name], s, key)
+    """
     (debian if p.family == "debian" else redhat)(h, p, s, key)
 
 def member(s, hosts, h, p, endpoints):
-    """The certificates, the units and the configuration of one member.
-    Returns whether the certificates or the configuration changed."""
+    """Configures one member: its certificates, its service and its settings.
+
+    It starts nothing: cluster() does.
+
+    Args:
+      s (struct): what settings() returned.
+      hosts (list[host]): all the members, which may connect to each other.
+      h (host): this one.
+      p (struct): its platform, from platforms().
+      endpoints (list[string]): where etcd is, "ADDRESS:2379" for each member.
+
+    Returns:
+      bool: whether the certificates or the settings changed, so that a Patroni that
+        runs has to read them again.
+
+    Example:
+      changed = member(s, hosts, h, ps[h.name], endpoints)
+    """
     name, f = h.name, LAYOUTS[p.family]
     # a cluster made before stays on disk, never started. The unit patroni is
     # the module's own, which takes the place of the package's (below)
     own = f.service % s.pg_major if "%" in f.service else f.service
     service.service(h, name = own, state = "stopped", enabled = False, _become = True)
 
+    # The directories, and the service patroni. The data belongs to postgres, which
+    # Patroni runs as.
     for d in ["/etc/patroni", TLS]:
         file.directory(h, path = d, _become = True)
     file.directory(h, path = f.data % s.pg_major, _become = "postgres")
     file.content(h, path = "/etc/systemd/system/patroni.service", mode = "0644", _become = True,
         data = template.render(local.read(src = "patroni/templates/patroni.service").out.content, scope = s.scope))
+    # What Patroni has to read again when it changes: the certificates for the
+    # databases, those for etcd, and its own settings, which hold the passwords. Only
+    # postgres reads the keys and the settings.
     files = []
     files.append(file.content(h, path = TLS + "/ca.crt", data = s.ca, mode = "0644", _become = True))
     files.append(file.content(h, path = TLS + "/server.crt", data = s.certs[name], mode = "0644", owner = "postgres", group = "postgres", _become = True))
@@ -292,29 +568,91 @@ def member(s, hosts, h, p, endpoints):
     return any([f.changed for f in files])
 
 def database(hosts, s, name, password):
-    """A database, and the role of the same name that owns it and logs in with
-    password, a secret; both are made if they are missing, and the password is
-    set if it is another. hosts: the members of a running cluster."""
+    """Makes a database, and the role of the same name that owns it.
+
+    The role logs in with the password, from the members and from the networks of
+    clients. What is there stays; only the password is set, if it is another. A
+    second run changes nothing.
+
+    Args:
+      hosts (list[host]): the members of a cluster that runs.
+      s (struct): the settings; only scope counts.
+      name (string): the database and the role: letters, digits and _.
+      password (secret): the password of the role.
+
+    Fails:
+      When name has other characters, or there is no leader.
+
+    Example:
+      database(hosts, s, "shop", secret("env:SHOP_PASSWORD"))
+    """
     if not name.replace("_", "").isalnum():
         fail("patroni: database %r: want letters, digits and _" % name)
+    # Only the leader takes changes.
     at = [h for h in hosts if h.name == leader(s, hosts[0])][0]
     cmd.ensure(at, src = "patroni/scripts/database.sh", args = [name, at.address], secret_env = {"PW": password}, _become = "postgres")
 
 def members(s, h):
-    """The members as patronictl lists them."""
+    """Lists the members, as Patroni sees them.
+
+    Args:
+      s (struct): the settings; only scope counts.
+      h (host): the member to ask.
+
+    Returns:
+      list[dict]: for each member what patronictl gives: Member, Host, Role, State,
+        TL and more.
+
+    Fails:
+      When h does not answer, or etcd has no majority.
+
+    Example:
+      down = [m["Member"] for m in members(s, hosts[0]) if m["State"] == "stopped"]
+    """
     out = cmd.query(h, script = 'patronictl -c "$1" list -f json', args = ["/etc/patroni/%s.yml" % s.scope], _become = "postgres").out.stdout
     return json.decode(out or "[]")
 
 def leader(s, h):
-    """The leader's name; fails when there is none."""
+    """Finds the member that leads.
+
+    Args:
+      s (struct): the settings; only scope counts.
+      h (host): the member to ask.
+
+    Returns:
+      string: the name of the leader. It may still be starting: ready() tells.
+
+    Fails:
+      When there is none.
+
+    Example:
+      log.info("the leader is " + leader(s, hosts[0]))
+    """
     for m in members(s, h):
         if m["Role"] == "Leader":
             return m["Member"]
     fail("patroni: no leader yet")
 
 def ready(s, h, n):
-    """The leader's name, once it runs and the n - 1 others stream as quorum
-    standbys; fails otherwise."""
+    """Fails unless the cluster is whole: a leader that runs, and all the others with it.
+
+    The others have to stream, and to be ones that may take over without a loss. Use
+    it with retry(), to wait for the cluster.
+
+    Args:
+      s (struct): the settings; only scope counts.
+      h (host): the member to ask.
+      n (int): how many members the cluster has.
+
+    Returns:
+      string: the name of the leader.
+
+    Fails:
+      When a member is missing or late; the error has the state of each.
+
+    Example:
+      name = retry(lambda: ready(s, hosts[0], len(hosts)), attempts = 80, delay = "3s")
+    """
     ms = members(s, h)
     leaders = [m for m in ms if m["Role"] == "Leader" and m["State"] == "running"]
     standbys = [m for m in ms if m["Role"] == "Quorum Standby" and m["State"] == "streaming"]

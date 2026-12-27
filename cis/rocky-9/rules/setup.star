@@ -1,4 +1,8 @@
-"""Section 1, initial setup: file systems, SELinux, boot loader, cryptography, kernel, banners."""
+"""Section 1, initial setup: file systems, SELinux, boot loader, cryptography, banners.
+
+setup() runs them all; harden() of main.star calls it. The file systems of 1.1.2, on a
+disk of their own, are in storage.star.
+"""
 
 load("@op//cmd", "cmd")
 load("@op//file", "file")
@@ -11,12 +15,15 @@ TOOLS = tools(
     provides = provides(packages = ["libselinux", "selinux-policy-targeted"]),
 )
 
-# 1.1.1
+# 1.1.1: kernel modules of file systems and devices that a server does not need.
 MODULES = ["cramfs", "freevxfs", "hfs", "hfsplus", "jffs2", "usb-storage"]
+# What level 2 adds.
 MODULES_L2 = ["squashfs", "udf", "firewire-core"]
 
+# What a person sees before the login: nothing about the system.
 BANNER = "Authorized users only. All activity may be monitored and reported.\n"
 
+# The unit that mounts /tmp in memory, where no program can be started.
 TMP_MOUNT = """# CIS Rocky Linux 9: /tmp on its own file system. Managed by sidera.
 [Unit]
 Description=Temporary Directory /tmp
@@ -37,7 +44,18 @@ WantedBy=local-fs.target
 """
 
 def block_modules(h, title, names):
-    """Keeps kernel modules out, and unloads those that nothing uses."""
+    """Keeps kernel modules out, and unloads those that nothing uses.
+
+    One in use stays until the host restarts.
+
+    Args:
+      h (host): the host, as root.
+      title (string): what they are, in one word: it names the file of the settings.
+      names (list[string]): the modules.
+
+    Example:
+      block_modules(h, "protocols", ["dccp", "sctp"])
+    """
     lines = []
     for m in names:
         lines += ["install %s /bin/false" % m, "blacklist %s" % m]
@@ -50,7 +68,19 @@ def block_modules(h, title, names):
     )
 
 def filesystems(h, p, mounted):
-    """1.1; returns the reasons to restart."""
+    """Restricts /tmp and /dev/shm, and blocks modules (1.1).
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: level.
+      mounted (list[string]): the mount points of the host.
+
+    Returns:
+      list[string]: the reasons to restart the host; empty when there are none.
+
+    Example:
+      reasons = filesystems(h, p, mounted)
+    """
     modules = MODULES + (MODULES_L2 if p.level > 1 else [])
     block_modules(h, "filesystems", modules)
 
@@ -75,7 +105,15 @@ def filesystems(h, p, mounted):
     return ["/tmp on tmpfs"]
 
 def selinux(h, level):
-    """1.3"""
+    """Keeps SELinux on, with the targeted policy; level 2 has it enforce (1.3).
+
+    Args:
+      h (host): the host, as root, where SELinux is not disabled.
+      level (int): the CIS level, 1 or 2.
+
+    Example:
+      selinux(h, 2)
+    """
     pkg.package(h, names = ["libselinux", "selinux-policy-targeted"])
     pkg.package(h, names = ["mcstrans", "setroubleshoot"], state = "absent")
     if level == 1:
@@ -89,7 +127,22 @@ def selinux(h, level):
     )
 
 def bootloader(h, p):
-    """1.4 and 6.3.1: the password of GRUB and the command line of the kernel."""
+    """Protects the settings of GRUB, and has the kernel audit from its start (1.4, 6.3.1).
+
+    The password protects the editing of boot entries and the console of GRUB, not a plain
+    start.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: level and grub_password_hash; an empty hash
+        sets no password.
+
+    Returns:
+      list[string]: the reasons to restart the host; empty when there are none.
+
+    Example:
+      reasons = bootloader(h, p)
+    """
     if p.grub_password_hash:
         # it protects editing and the console, not a plain start
         put(h, "/boot/grub2/user.cfg", "GRUB2_PASSWORD=%s\n" % p.grub_password_hash, mode = "0600")
@@ -106,7 +159,7 @@ def bootloader(h, p):
     ).changed
     return ["kernel command line"] if changed else []
 
-# 1.6: modules of the system-wide policy of cryptography, which sshd follows
+# 1.6: modules of the system-wide policy of cryptography, which sshd follows.
 CRYPTO = {
     "NO-SSHCBC": "cipher@SSH = -*-CBC",
     "NO-SSHWEAKCIPHERS": "cipher@SSH = -3DES-CBC -AES-128-CBC -AES-192-CBC -AES-256-CBC -CHACHA20-POLY1305",
@@ -116,6 +169,17 @@ CRYPTO = {
 }
 
 def crypto(h):
+    """Takes weak algorithms out of the system-wide policy of cryptography (1.6).
+
+    A client that knows only those cannot connect any more. sshd restarts, and connections
+    that are open go on.
+
+    Args:
+      h (host): the host, as root.
+
+    Example:
+      crypto(h)
+    """
     changed = False
     for name, rule in CRYPTO.items():
         changed = put(h, "/etc/crypto-policies/policies/modules/%s.pmod" % name, conf("cryptography", [rule])) or changed
@@ -133,7 +197,14 @@ def crypto(h):
         service.restart(h, name = "sshd")
 
 def target(h):
-    """2.1: no graphical login."""
+    """Starts the host without a graphical login (2.1).
+
+    Args:
+      h (host): the host, as root.
+
+    Example:
+      target(h)
+    """
     cmd.ensure(
         h,
         check = '[ "$(systemctl get-default)" = multi-user.target ]',
@@ -142,17 +213,46 @@ def target(h):
     )
 
 def processes(h):
-    """1.5: address randomisation, ptrace, core dumps."""
+    """Keeps the memory of processes to themselves: no core dumps (1.5).
+
+    The kernel parameters of 1.5 are in network.star.
+
+    Args:
+      h (host): the host, as root.
+
+    Example:
+      processes(h)
+    """
     put(h, "/etc/security/limits.d/cis.conf", conf("no core dumps", ["* hard core 0"]))
     directory(h, "/etc/systemd/coredump.conf.d")
     put(h, "/etc/systemd/coredump.conf.d/cis.conf", conf("no core dumps", ["[Coredump]", "Storage=none", "ProcessSizeMax=0"]))
 
 def banners(h):
-    """1.7: no name or version of the system before login."""
+    """Shows no name or version of the system before the login (1.7).
+
+    Args:
+      h (host): the host, as root.
+
+    Example:
+      banners(h)
+    """
     for path in ["/etc/issue", "/etc/issue.net"]:
         put(h, path, BANNER)
 
 def setup(h, p, mounted):
+    """Applies the section, except for the file systems of storage.star.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: level and grub_password_hash.
+      mounted (list[string]): the mount points of the host.
+
+    Returns:
+      list[string]: the reasons to restart the host; empty when there are none.
+
+    Example:
+      reasons = setup(h.as_user("root"), ctx.params, mounted)
+    """
     reasons = filesystems(h, p, mounted)
     selinux(h, p.level)
     reasons += bootloader(h, p)

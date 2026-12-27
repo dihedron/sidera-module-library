@@ -1,12 +1,12 @@
-"""An OpenLDAP directory on one host, or on two or three that replicate to each
-other (openldap/openldap.star).
+r"""Makes an OpenLDAP directory on the hosts of the fleet.
 
-    sidera course apply -f fleet.star -p hosts=group:ldap -p tls=pki \\
-        -p domain=example.org -p admin_password=env:LDAP_ADMIN openldap/main.star
+  sidera course apply -f fleet.star -p hosts=group:ldap -p tls=pki \
+      -p domain=example.org -p admin_password=env:LDAP_ADMIN openldap/main.star
 
 tls is a directory of the project with ca.crt, and NAME.crt and NAME.key for
 each host. The administrator is cn=admin of the domain's base. The directory
-starts empty but for ou=people, ou=groups and ou=services.
+starts empty but for ou=people, ou=groups and ou=services. A second run changes
+nothing. openldap.star does the work.
 """
 
 load("@op//local", "local")
@@ -24,10 +24,17 @@ PARAMS = params(
 )
 
 def main(ctx):
+    """Makes the directory, or brings it to the parameters.
+
+    Fails:
+      As directory() of openldap.star.
+    """
     if ctx.fleet.limit:
         fail("openldap: --limit would set up a member of a cluster as if it were alone: name the hosts in the parameters")
     p = ctx.params
     hosts = [h for h in ctx.fleet.select(p.hosts)]
+    # Certificates go as their text; a key as a reference, which only the operation
+    # that writes it reads.
     read = lambda f: local.read(src = p.tls + "/" + f).out.content
     directory(hosts, ldap_settings(
         domain = p.domain, admin_password = p.admin_password, replicator_password = p.replicator_password, ca = read("ca.crt"),

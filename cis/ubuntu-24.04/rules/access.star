@@ -1,4 +1,7 @@
-"""Section 5, access: SSH, sudo, PAM, accounts."""
+"""Section 5, access: SSH, sudo, PAM, and the accounts.
+
+access() runs them all; harden() of main.star calls it.
+"""
 
 load("@op//cmd", "cmd")
 load("@op//file", "file")
@@ -12,6 +15,7 @@ TOOLS = tools(
     provides = provides(packages = ["libpam-runtime", "libpam-modules", "libpam-pwquality"], tools = ["pam-auth-update"]),
 )
 
+# What sshd is told at both levels, its algorithms included.
 SSHD = {
     "Banner": "/etc/issue.net",
     "Ciphers": "aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr",
@@ -42,9 +46,10 @@ SSHD = {
     "PermitUserEnvironment": "no",
     "UsePAM": "yes",
 }
+# What level 2 adds.
 SSHD_L2 = {"DisableForwarding": "yes", "GSSAPIAuthentication": "no"}
 
-# 5.3.2: profiles of pam-auth-update, which keeps them when packages change
+# 5.3.2: profiles of pam-auth-update, which keeps them when packages change.
 PAM = {
     "cis-faillock": """Name: CIS: lock an account after failed logins
 Default: yes
@@ -72,10 +77,24 @@ Password:
 """,
 }
 
+# The group whose members may use su. Nobody is in it.
 SU_GROUP = "sugroup"
 
 def sshd(h, p):
-    """5.1"""
+    """Restricts the server of SSH, and who may log in (5.1).
+
+    The settings are checked before sshd reads them, and connections that are open go on.
+
+    Args:
+      h (host): the host, as root; h.user is let in, whoever else is not.
+      p (struct): the parameters of the course: level and ssh_users.
+
+    Fails:
+      When sshd refuses the settings. It goes on with the old ones then, until it restarts.
+
+    Example:
+      sshd(h, p)
+    """
     values = dict(SSHD)
     if p.level > 1:
         values.update(SSHD_L2)
@@ -90,7 +109,17 @@ def sshd(h, p):
         service.reload(h, name = "ssh")
 
 def sudo(h):
-    """5.2; logged, on a terminal of its own, asking again after 15 minutes."""
+    """Has sudo log, use a terminal of its own and ask again after 15 minutes; closes su (5.2).
+
+    Args:
+      h (host): the host, as root.
+
+    Fails:
+      When visudo refuses the rules, which are not written then.
+
+    Example:
+      sudo(h)
+    """
     put(h, "/etc/sudoers.d/cis", conf("sudo", [
         "Defaults use_pty",
         'Defaults logfile="/var/log/sudo.log"',
@@ -108,8 +137,23 @@ def sudo(h):
     )
 
 def sudo_password(h, ref):
-    """5.2.4: sudo asks for a password. If the one of the fleet is wrong, the
-    old rules come back by themselves, or nobody could undo this."""
+    """Has sudo ask for a password: takes NOPASSWD out of its rules (5.2.4).
+
+    If the password that the fleet gives to sudo is wrong, nobody could undo this. So the
+    old rules come back by themselves after two minutes, unless an operation that needs
+    sudo succeeds first.
+
+    Args:
+      h (host): the host, as root; h.user gets the password.
+      ref (string): the reference to the hash of the password, such as "env:HASH". The
+        fleet must have the password itself as become_password.
+
+    Fails:
+      When sudo does not accept the password.
+
+    Example:
+      sudo_password(h, "env:SUDO_HASH")
+    """
     user.user(h, name = h.user, password_hash = secret(ref))
     if cmd.ensure(
         h,
@@ -120,7 +164,18 @@ def sudo_password(h, ref):
         cmd.sh(h, script = "systemctl stop cis-sudo-undo.timer; rm -f /root/cis-sudoers.tar", _name = "keep the new rules")
 
 def pam(h, level):
-    """5.3"""
+    """Asks for good passwords, and locks an account after four failed logins (5.3).
+
+    A password has 14 characters or more, of four classes, and is none of the last 24. A
+    locked account opens again after 15 minutes; at level 2 root is locked too, for one.
+
+    Args:
+      h (host): the host, as root.
+      level (int): the CIS level, 1 or 2.
+
+    Example:
+      pam(h, 1)
+    """
     pkg.package(h, names = ["libpam-runtime", "libpam-modules", "libpam-pwquality"])
     put(h, "/etc/security/pwquality.conf", conf("quality of passwords", [
         "minlen = 14",
@@ -150,7 +205,18 @@ def pam(h, level):
     )
 
 def accounts(h, level):
-    """5.4: ages of passwords, idle shells, masks."""
+    """Limits the age of passwords, idle shells and the mode of new files (5.4).
+
+    A password lasts a year, and an account is off 45 days after it expired. A shell ends
+    after 15 minutes without input. This changes the accounts that there are, too.
+
+    Args:
+      h (host): the host, as root.
+      level (int): the CIS level, 1 or 2; 2 wants a password to last a day at least.
+
+    Example:
+      accounts(h, 1)
+    """
     ages = {"PASS_MAX_DAYS": 365, "PASS_WARN_AGE": 7, "ENCRYPT_METHOD": "YESCRYPT", "UMASK": "027"}
     if level > 1:
         ages["PASS_MIN_DAYS"] = 1
@@ -169,6 +235,18 @@ def accounts(h, level):
     file.line(h, path = "/etc/bash.bashrc", line = "umask 027", match = "^umask\\s")
 
 def access(h, p):
+    """Applies the whole section.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: level, ssh_users and sudo_password_hash.
+
+    Fails:
+      As sshd(), sudo() and sudo_password().
+
+    Example:
+      access(h.as_user("root"), ctx.params)
+    """
     sshd(h, p)
     sudo(h)
     pam(h, p.level)

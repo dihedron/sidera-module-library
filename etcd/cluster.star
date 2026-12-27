@@ -1,8 +1,10 @@
-"""An etcd cluster over mutual TLS, from etcd's release archive, or from the
-package on FreeBSD, which etcd releases nothing for. Debian, RHEL-like, Alpine
-and FreeBSD hosts, in any mix; one, three or five members.
+"""Makes an etcd cluster of one, three or five members, over mutual TLS.
 
-    endpoints = cluster(hosts, settings(...))
+etcd comes from its release archive, or from the package on FreeBSD, which etcd
+releases nothing for. The hosts run Debian, a RHEL-like system, Alpine or
+FreeBSD, in any mix.
+
+  endpoints = cluster(hosts, settings(ca, certs, keys))
 
 Certificates and keys are given as their contents (keys as secrets), not as
 paths: a module from Git reads the files of its own repository, not those of
@@ -21,26 +23,52 @@ REQUIRES = requires(sidera = "[0.13.0,)")
 
 TOOLS = tools(provides = provides(packages = ["coreos-etcd*", "tar"], tools = ["etcd", "etcdctl", "etcdutl", "tar"]))
 
+# The families of systems that the module supports.
 FAMILIES = ["alpine", "debian", "freebsd", "redhat"]
+# Where etcd publishes a release; %s is its version.
 RELEASES = "https://github.com/etcd-io/etcd/releases/download/v%s/"
+# Where a member keeps the CA, its certificate and its key.
 TLS = "/etc/etcd/tls"
+# Where a member keeps its data, in a directory with the name of the cluster.
 DATA = "/var/lib/etcd"
+# Where a host keeps the archives it downloaded, so that it does so once.
 CACHE = "/var/cache/etcd"
+# The characters that the name of a cluster may have.
 NAME = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
 def settings(ca, certs, keys, version = "3.6.5", name = "etcd", heartbeat = 100, election = 1000):
-    """What a cluster needs.
+    """Collects what a cluster needs, for cluster().
 
-    ca: the PEM of the CA that signed the certificates of the members and of
-      the clients. Whoever has a certificate of it can read and change
-      everything: give etcd a CA of its own.
-    certs, keys: by host name, the PEM of each member's certificate (for its
-      address and 127.0.0.1, as a server and as a client) and its key, a
-      secret.
-    version: etcd's release, checked against its published SHA256SUMS. FreeBSD
-      hosts have the package of the same minor version, such as 3.6.
-    name: the cluster's, which keeps it apart from others on the network.
-    heartbeat, election: etcd's intervals, in milliseconds.
+    Whoever has a certificate of the CA can read and change everything in etcd: give
+    it a CA of its own, for its members and its clients only.
+
+    Args:
+      ca (string): the PEM of the CA that signed the certificates of the members and
+        of the clients.
+      certs (map[string, string]): by the name of the host, the PEM of each member's
+        certificate: for its address and 127.0.0.1, as a server and as a client.
+      keys (map[string, secret]): by the name of the host, the key of each.
+      version (string): the release, checked against its published SHA256SUMS.
+        FreeBSD hosts have the package of the same minor version, such as 3.6.
+      name (string): the name of the cluster, of letters, digits, - and _. It keeps
+        the cluster apart from others on the network, and names the directory of its
+        data: with another name the cluster starts empty.
+      heartbeat (int): how often the leader says that it is there, in milliseconds.
+      election (int): how long the others wait for that before they choose another,
+        in milliseconds. Raise both on a slow network.
+
+    Returns:
+      struct: the settings, with a field for each argument.
+
+    Fails:
+      When name is not one that etcd takes.
+
+    Example:
+      s = settings(
+          ca = read("ca.crt"),
+          certs = {h.name: read(h.name + ".crt") for h in hosts},
+          keys = {h.name: secret("file:pki/%s.key" % h.name) for h in hosts},
+      )
     """
     # member: where an etcd that keeps its data in DATA itself has them
     if not name or name == "member" or [c for c in name.elems() if c not in NAME]:
@@ -48,7 +76,21 @@ def settings(ca, certs, keys, version = "3.6.5", name = "etcd", heartbeat = 100,
     return struct(ca = ca, certs = certs, keys = keys, version = version, name = name, heartbeat = heartbeat, election = election)
 
 def sha256_of(sums, name):
-    """The hash of the file name in a SHA256SUMS listing; fails without one."""
+    """Finds the hash of a file in a listing of SHA256SUMS.
+
+    Args:
+      sums (string): the listing.
+      name (string): the file.
+
+    Returns:
+      string: the hash.
+
+    Fails:
+      When the listing does not have the file.
+
+    Example:
+      sha256_of(sums, "etcd-v3.6.5-linux-amd64.tar.gz")
+    """
     for line in sums.splitlines():
         f = line.split()
         if len(f) == 2 and f[1] == name:
@@ -56,12 +98,40 @@ def sha256_of(sums, name):
     fail("no published SHA-256 for %s" % name)
 
 def endpoints_of(hosts):
-    """Where clients reach the members: HOST:PORT for each."""
+    """Tells where clients reach the members.
+
+    Args:
+      hosts (list[host]): the members.
+
+    Returns:
+      list[string]: "ADDRESS:2379" for each.
+
+    Example:
+      etcd_endpoints = endpoints_of(hosts)
+    """
     return [h.address + ":2379" for h in hosts]
 
 def releases(hosts, ps, version):
-    """By host name, the release archive for its processor: url, file, sha256;
-    None for a FreeBSD host, which has a package."""
+    """Finds the release archive for the processor of each host.
+
+    It asks GitHub, from the controller, for the list of hashes, and changes
+    nothing.
+
+    Args:
+      hosts (list[host]): the hosts.
+      ps (map[string, struct]): their platforms, from platforms().
+      version (string): the release, such as "3.6.5".
+
+    Returns:
+      map[string, struct]: by the name of the host, the url, the file and the sha256
+        of its archive; None for a FreeBSD host, which has a package.
+
+    Fails:
+      When there is no such release, or it has nothing for a processor.
+
+    Example:
+      archives = releases(hosts, platforms(hosts, FAMILIES, "etcd"), "3.6.5")
+    """
     out = {h.name: None for h in hosts}
     hosts = [h for h in hosts if ps[h.name].family != "freebsd"]
     if not hosts:
@@ -74,10 +144,33 @@ def releases(hosts, ps, version):
     return out
 
 def cluster(hosts, s):
-    """Installs and starts the cluster; returns its endpoints, HOST:PORT.
+    """Makes the cluster, or brings it to its settings.
 
-    A change restarts one member after another, each once the cluster is whole
-    again. The members of a cluster cannot be added or removed."""
+    On a new cluster the members start together, as each waits for the majority. A
+    later change, such as a new certificate or release, restarts one member after
+    another, each once the cluster is whole again, so clients go on. A second run
+    changes nothing.
+
+    Members cannot be added or taken away: a cluster keeps the hosts it was made
+    with.
+
+    Args:
+      hosts (list[host]): the members: 1, 3 or 5. A cluster of one stops with its
+        host.
+      s (struct): what settings() returned.
+
+    Returns:
+      list[string]: where clients reach the members, "ADDRESS:2379" for each.
+
+    Fails:
+      Before any host changes: for another number of hosts, a host without a
+      certificate or a key, a system that is not supported, or a release that is not
+      there. Later: when the members do not form a cluster within two minutes; no
+      other member is restarted then.
+
+    Example:
+      endpoints = cluster(hosts, settings(ca, certs, keys, version = "3.6.5"))
+    """
     if len(hosts) not in [1, 3, 5]:
         fail("etcd: %d hosts: a cluster has 1, 3 or 5" % len(hosts))
     for h in hosts:
@@ -85,11 +178,14 @@ def cluster(hosts, s):
             fail("etcd: no certificate or key for %s" % h.name)
     ps = platforms(hosts, FAMILIES, "etcd")
     archives = releases(hosts, ps, s.version)  # before any host changes
+    # All the members at once: this installs and configures, and starts nothing.
     changed = join([spawn(member, s, hosts, h, ps[h.name], archives[h.name]) for h in hosts])
 
     # the members start together: each waits for the quorum
     started = join([spawn(lambda h: running(h, ps[h.name], "etcd"), h) for h in hosts])
     retry(lambda: healthy(hosts), attempts = 60, delay = "2s")
+    # One that ran before still has the old settings. One member at a time: the others
+    # keep the majority.
     for h, c, new in zip(hosts, changed, started):
         if c and not new:
             service.restart(h, name = "etcd", _become = True)
@@ -97,13 +193,30 @@ def cluster(hosts, s):
     return endpoints_of(hosts)
 
 def member(s, hosts, h, p, archive):
-    """etcd, the certificates and the service of one member; returns whether
-    something changed that a restart must bring in."""
+    """Installs etcd on one member, with its certificates and its service.
+
+    It starts nothing: cluster() does, when all the members are ready.
+
+    Args:
+      s (struct): what settings() returned.
+      hosts (list[host]): all the members, which each one has to know.
+      h (host): this one.
+      p (struct): its platform, from platforms().
+      archive (optional[struct]): its archive, from releases(); None for the package.
+
+    Returns:
+      bool: whether something changed that only a restart brings in.
+
+    Example:
+      changed = member(s, hosts, h, ps[h.name], archives[h.name])
+    """
     if archive == None:
         # its programs are where the links below are on Linux
         software = pkg.package(h, name = "coreos-etcd" + "".join(s.version.split(".")[:2]), update_cache = True, _become = True).changed
     else:
         software = release(h, s.version, archive)
+    # The user that etcd runs as, and its directories. The user reads its key and
+    # cannot change it, and nobody else reads the data.
     places(h, p, ["/var/lib"])
     user.group(h, name = "etcd", system = True, _become = True)
     user.user(h, name = "etcd", group = "etcd", system = True, home = DATA, shell = p.nologin, create_home = False, _become = True)
@@ -112,6 +225,7 @@ def member(s, hosts, h, p, archive):
     file.directory(h, path = DATA, owner = "etcd", group = "etcd", mode = "0700", _become = True)
     peer, client = "https://%s:2380" % h.address, "https://%s:2379" % h.address
     cert = ["cert-file=%s/server.crt" % TLS, "key-file=%s/server.key" % TLS, "trusted-ca-file=%s/ca.crt" % TLS, "client-cert-auth"]
+    # The certificates and the service. Any of them that changes asks for a restart.
     return any([
         software,
         file.content(h, path = TLS + "/ca.crt", data = s.ca, mode = "0644", _become = True).changed,
@@ -128,8 +242,27 @@ def member(s, hosts, h, p, archive):
     ])
 
 def release(h, version, archive):
-    """The programs of etcd's release on a Linux host; returns whether they
-    changed."""
+    """Installs the programs of a release on a Linux host.
+
+    Each release has a directory of its own in /opt, and links in /usr/local/bin
+    point to the one in use, so another release changes the links only. Those that
+    were there before stay in /opt.
+
+    Args:
+      h (host): the host.
+      version (string): the release.
+      archive (struct): its archive for this host, from releases().
+
+    Returns:
+      bool: whether the programs in use changed.
+
+    Fails:
+      When the archive does not have the hash that etcd published.
+
+    Example:
+      changed = release(h, "3.6.5", archives[h.name])
+    """
+    # Some small images have no tar.
     pkg.package(h, name = "tar", update_cache = True, _become = True)
     opt = "/opt/etcd-v" + version
     file.directory(h, path = CACHE, mode = "0755", _become = True)
@@ -138,16 +271,60 @@ def release(h, version, archive):
     return any([file.link(h, path = "/usr/local/bin/" + t, target = opt + "/" + t, force = True, _become = True).changed for t in ["etcd", "etcdctl", "etcdutl"]])
 
 def etcdctl(hosts, h, args):
-    """What etcdctl prints on the member h, with the hosts as its endpoints
-    and h's own certificate."""
+    """Runs etcdctl on a member, to look at the cluster.
+
+    It runs as the user etcd, with the certificate of the member. The arguments must
+    be ones that only read: sidera runs it in a simulation too.
+
+    Args:
+      hosts (list[host]): the members to ask.
+      h (host): the member to run it on.
+      args (list[string]): its arguments, such as ["member", "list"].
+
+    Returns:
+      string: what it prints.
+
+    Fails:
+      When one of the members does not answer.
+
+    Example:
+      log.info(etcdctl(hosts, hosts[0], ["endpoint", "status", "-w", "table"]))
+    """
     return cmd.query(h, src = "etcd/scripts/etcdctl.sh", args = [",".join(endpoints_of(hosts)), TLS] + args, _become = "etcd").out.stdout
 
 def healthy(hosts):
-    """Fails unless every member answers, and the quorum with it."""
+    """Fails unless every member answers, and the cluster has its majority.
+
+    Use it with retry(), to wait for the cluster.
+
+    Args:
+      hosts (list[host]): the members. The first one runs the check.
+
+    Fails:
+      When a member does not answer.
+
+    Example:
+      retry(lambda: healthy(hosts), attempts = 60, delay = "2s")
+    """
     etcdctl(hosts, hosts[0], ["endpoint", "health"])
 
 def leader(hosts, h = None):
-    """The name of the member that leads, as h (the first host) sees it."""
+    """Finds the member that leads.
+
+    Args:
+      hosts (list[host]): the members.
+      h (optional[host]): the member to ask; the first one if it is left out. Give
+        one that runs.
+
+    Returns:
+      string: the name of the member.
+
+    Fails:
+      When h does not answer, or there is no leader.
+
+    Example:
+      log.info("the leader is " + leader(hosts))
+    """
     # a member that is down makes etcdctl fail: ask h alone
     h = h or hosts[0]
     st = json.decode(etcdctl([h], h, ["endpoint", "status", "-w", "json"]))[0]["Status"]

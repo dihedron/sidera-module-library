@@ -1,6 +1,15 @@
 """Hardens Ubuntu 24.04 after the CIS Benchmark v1.0.0, server profile, level 1 or 2.
 
-Read README.md first: it says what the course refuses to guess.
+  sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/main.star
+  sidera course apply -f fleet.star -p level=2 -p reboot=true cis/ubuntu-24.04/main.star
+
+Try it on a copy of the host first. It closes every port but that of SSH and
+tcp_ports, removes the packages of servers that are not in keep, and lets in by SSH
+only the user that connects and ssh_users. At level 2 a host stops when the disk of
+its audit logs is full, as CIS asks, and SSH forwards nothing.
+
+What the course does not guess, it returns for a person to judge. README.md says
+why each choice was made. A second run changes nothing.
 """
 
 load("@op//facts", "facts")
@@ -30,11 +39,34 @@ PARAMS = params(
 )
 
 def harden(h, p):
+    """Hardens one host, by all the sections of the benchmark.
+
+    With p.disk it restarts the host early, to move /home and /var to that disk; with
+    p.reboot it restarts the host at the end, if something waits for it.
+
+    Args:
+      h (host): the host. sidera connects to it as a user with sudo, not as root.
+      p (struct): the parameters of this course, ctx.params, or a struct with the same
+        fields.
+
+    Returns:
+      dict: restart_for, the reasons to restart that are left, empty when there are none;
+        and left_to_people, a line for each thing that a person must judge.
+
+    Fails:
+      Before anything changes: when the host is not Ubuntu 24.04, or sidera connects as root.
+      Later: when a step fails, which leaves the host with the steps before it done; a
+      second run goes on from there.
+
+    Example:
+      left = harden(h, ctx.params)["left_to_people"]
+    """
     f = facts.gather(h, subsets = ["os", "mounts", "packages"]).out
     if f.os.id != "ubuntu" or f.os.version != "24.04":
         fail("%s runs %s %s: this course is for Ubuntu 24.04" % (h.name, f.os.id, f.os.version))
     if not h.user or h.user == "root":
         fail("%s: connect as a user with sudo: the course closes SSH to root" % h.name)
+    # From here on every operation runs as root.
     h = h.as_user("root")
     mounted = [m.path for m in f.mounts]
 
@@ -54,6 +86,14 @@ def harden(h, p):
     return {"restart_for": reasons, "left_to_people": findings(h, p, mounted)}
 
 def main(ctx):
+    """Hardens the hosts of the parameter, all at the same time.
+
+    Returns:
+      map[string, dict]: by the name of the host, what harden() returned.
+
+    Fails:
+      When level is not 1 or 2, or disk is given without reboot; or as harden().
+    """
     p = ctx.params
     assert_(p.level in [1, 2], "level: want 1 or 2")
     assert_(p.reboot or not p.disk, "disk: it needs reboot = true, /var moves while the host restarts")

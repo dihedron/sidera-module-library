@@ -16,5 +16,14 @@ PARAMS = params(
 )
 
 def main(ctx):
+    """Restarts the member.
+
+    Returns:
+      optional[string]: the name of the leader, or None while other members are down,
+        as restart() of ops.star gives it.
+
+    Fails:
+      When the cluster would lose its majority; nothing is changed then.
+    """
     p = ctx.params
     return restart(connect(struct(project = p.project)), [h for h in ctx.fleet.select(p.hosts)], struct(scope = p.scope), p.node)

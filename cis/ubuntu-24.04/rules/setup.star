@@ -1,4 +1,8 @@
-"""Section 1, initial setup: file systems, AppArmor, boot loader, kernel, banners."""
+"""Section 1, initial setup: file systems, AppArmor, boot loader, processes, banners.
+
+setup() runs them all; harden() of main.star calls it. The file systems of 1.1.2, on a
+disk of their own, are in storage.star.
+"""
 
 load("@op//cmd", "cmd")
 load("@op//file", "file")
@@ -11,12 +15,15 @@ TOOLS = tools(
     provides = provides(packages = ["apparmor", "apparmor-utils"], tools = ["aa-enforce", "aa-status", "apparmor_parser"]),
 )
 
-# 1.1.1
+# 1.1.1: kernel modules of file systems and devices that a server does not need.
 MODULES = ["cramfs", "freevxfs", "hfs", "hfsplus", "jffs2", "usb-storage"]
+# What level 2 adds.
 MODULES_L2 = ["udf", "firewire-core"]
 
+# What a person sees before the login: nothing about the system.
 BANNER = "Authorized users only. All activity may be monitored and reported.\n"
 
+# The unit that mounts /tmp in memory, where no program can be started.
 TMP_MOUNT = """# CIS Ubuntu 24.04: /tmp on its own file system. Managed by sidera.
 [Unit]
 Description=Temporary Directory /tmp
@@ -37,7 +44,18 @@ WantedBy=local-fs.target
 """
 
 def block_modules(h, title, names):
-    """Keeps kernel modules out, and unloads those that nothing uses."""
+    """Keeps kernel modules out, and unloads those that nothing uses.
+
+    One in use stays until the host restarts.
+
+    Args:
+      h (host): the host, as root.
+      title (string): what they are, in one word: it names the file of the settings.
+      names (list[string]): the modules.
+
+    Example:
+      block_modules(h, "protocols", ["dccp", "sctp"])
+    """
     lines = []
     for m in names:
         lines += ["install %s /bin/false" % m, "blacklist %s" % m]
@@ -50,7 +68,21 @@ def block_modules(h, title, names):
     )
 
 def filesystems(h, p, mounted):
-    """1.1; returns the reasons to restart."""
+    """Restricts /tmp and /dev/shm, and blocks modules (1.1).
+
+    At level 2 without p.containers it blocks overlayfs too, which containers need.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: level and containers.
+      mounted (list[string]): the mount points of the host.
+
+    Returns:
+      list[string]: the reasons to restart the host; empty when there are none.
+
+    Example:
+      reasons = filesystems(h, p, mounted)
+    """
     modules = MODULES + (MODULES_L2 if p.level > 1 else [])
     if p.level > 1 and not p.containers:
         modules.append("overlay")
@@ -77,9 +109,19 @@ def filesystems(h, p, mounted):
     return ["/tmp on tmpfs"]
 
 def apparmor(h, level):
-    """1.3. Ubuntu ships profiles marked unconfined, to allow user namespaces to
-    single programs. Enforcing them breaks these, so the course takes out those
-    whose program is not there, and puts them back once it is."""
+    """Keeps AppArmor on; level 2 has every profile enforce (1.3).
+
+    Ubuntu ships profiles marked unconfined, to allow user namespaces to single programs.
+    Enforcing them breaks these, so this takes out those whose program is not there, and
+    puts them back once it is.
+
+    Args:
+      h (host): the host, as root.
+      level (int): the CIS level, 1 or 2.
+
+    Example:
+      apparmor(h, 2)
+    """
     pkg.package(h, names = ["apparmor", "apparmor-utils"])
     for what in ["disable", "enable"]:
         cmd.ensure(
@@ -96,7 +138,27 @@ def apparmor(h, level):
         )
 
 def bootloader(h, p):
-    """1.3.1.2, 1.4 and 6.2.1.3: the command line of the kernel and the password of GRUB."""
+    """Protects the settings of GRUB, and has the kernel use AppArmor, and audit at level 2.
+
+    These are 1.3.1.2, 1.4 and 6.2.1.3 of the benchmark.
+
+    The password protects the editing of boot entries and the console of GRUB, not a plain
+    start.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: level and grub_password_hash; an empty hash
+        sets no password.
+
+    Returns:
+      list[string]: the reasons to restart the host; empty when there are none.
+
+    Fails:
+      When update-grub fails.
+
+    Example:
+      reasons = bootloader(h, p)
+    """
     args = "apparmor=1 security=apparmor"
     if p.level > 1:
         args += " audit=1 audit_backlog_limit=8192"
@@ -124,18 +186,47 @@ EOF
     return ["kernel command line"] if changed else []
 
 def processes(h):
-    """1.5: address randomisation, ptrace, core dumps."""
+    """Keeps the memory of processes to themselves: no core dumps, no crash reports (1.5).
+
+    The kernel parameters of 1.5 are in network.star.
+
+    Args:
+      h (host): the host, as root.
+
+    Example:
+      processes(h)
+    """
     put(h, "/etc/security/limits.d/cis.conf", conf("no core dumps", ["* hard core 0"]))
     directory(h, "/etc/systemd/coredump.conf.d")
     put(h, "/etc/systemd/coredump.conf.d/cis.conf", conf("no core dumps", ["[Coredump]", "Storage=none", "ProcessSizeMax=0"]))
     pkg.package(h, names = ["prelink", "apport"], state = "absent")
 
 def banners(h):
-    """1.6: no name or version of the system before login."""
+    """Shows no name or version of the system before the login (1.6).
+
+    Args:
+      h (host): the host, as root.
+
+    Example:
+      banners(h)
+    """
     for path in ["/etc/issue", "/etc/issue.net"]:
         put(h, path, BANNER)
 
 def setup(h, p, mounted):
+    """Applies the section, except for the file systems of storage.star.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: level, containers and grub_password_hash.
+      mounted (list[string]): the mount points of the host.
+
+    Returns:
+      list[string]: the reasons to restart the host; empty when there are none.
+
+    Example:
+      reasons = setup(h.as_user("root"), ctx.params, mounted)
+    """
     reasons = filesystems(h, p, mounted)
     apparmor(h, p.level)
     reasons += bootloader(h, p)

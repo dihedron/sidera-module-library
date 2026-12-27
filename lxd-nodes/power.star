@@ -1,8 +1,10 @@
-"""Stops, starts or restarts a machine that lxd-nodes/main.star made, or, with
-no node, says how each one is. A stop is as if the power was cut.
+"""Starts, stops or restarts a machine, or says how each one is.
 
-    sidera course apply -p project=shop lxd-nodes/power.star
-    sidera course apply -p project=shop -p node=web-01 -p state=stopped lxd-nodes/power.star
+  sidera course apply -p project=shop lxd-nodes/power.star
+  sidera course apply -p project=shop -p node=web-01 -p state=stopped lxd-nodes/power.star
+
+It works on the machines that lxd-nodes/main.star made. Without a node it
+changes nothing. A stop is as if the power was cut.
 """
 
 load("//lxd-nodes/nodes.star", "connect", "power", "states")
@@ -16,9 +18,19 @@ PARAMS = params(
 )
 
 def main(ctx):
+    """Changes the state of the machine, if one is given.
+
+    Returns:
+      map[string, string]: the state of each machine of the project in LXD, by name.
+
+    Fails:
+      When the project has no such machine.
+    """
     p = ctx.params
     lx = connect(struct(project = p.project))
     if p.node:
+        # stopped and restarted cut the power; running and restarted then start it, which
+        # changes nothing on a machine that runs.
         if p.state != "running":
             power(lx, p.node, "stopped")
         if p.state != "stopped":

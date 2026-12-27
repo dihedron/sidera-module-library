@@ -15,5 +15,14 @@ PARAMS = params(
 )
 
 def main(ctx):
+    """Cuts the power of the leader.
+
+    Returns:
+      dict: the old leader and the new one, as stop_leader() of ops.star gives
+        them.
+
+    Fails:
+      When the cluster would lose its majority; nothing is changed then.
+    """
     p = ctx.params
     return stop_leader(connect(struct(project = p.project)), [h for h in ctx.fleet.select(p.hosts)], struct(scope = p.scope))

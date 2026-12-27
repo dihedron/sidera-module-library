@@ -1,4 +1,7 @@
-"""Section 2, services: what should not be there, the time, jobs."""
+"""Section 2, services: what should not be there, the time, jobs and mail.
+
+services() runs them all; harden() of main.star calls it.
+"""
 
 load("@op//file", "file")
 load("@op//pkg", "pkg")
@@ -9,23 +12,41 @@ TOOLS = tools(
     provides = provides(packages = ["chrony", "postfix"]),
 )
 
-# 2.1, servers few hosts need; a host that does names them in keep
+# 2.1: servers that few hosts need; a host that does names them in keep.
 SERVERS = [
     "autofs", "avahi", "bind", "bluez", "cups", "cyrus-imapd", "dhcp-server", "dnsmasq", "dovecot", "gdm",
     "httpd", "net-snmp", "nfs-utils", "nginx", "rpcbind", "rsync-daemon", "samba", "squid", "telnet-server",
     "tftp-server", "vsftpd", "xorg-x11-server-common", "ypserv",
 ]
 
-# 2.2, clients of protocols without encryption
+# 2.2: clients of protocols without encryption.
 CLIENTS = ["ftp", "openldap-clients", "telnet", "tftp", "ypbind"]
 
 def packages(h, keep, installed):
+    """Removes the packages of SERVERS and CLIENTS that the host has.
+
+    Args:
+      h (host): the host, as root.
+      keep (list[string]): those that it needs, which stay.
+      installed (dict): the packages of the host by name, from facts.gather.
+
+    Example:
+      packages(h, ["nginx"], facts.gather(h, subsets = ["packages"]).out.packages)
+    """
     unwanted = [name for name in SERVERS + CLIENTS if name in installed and name not in keep]
     if unwanted:
         pkg.package(h, names = unwanted, state = "absent")
 
 def clock(h, servers):
-    """2.3: one time daemon, with servers of its own."""
+    """Keeps the time with chrony (2.3).
+
+    Args:
+      h (host): the host, as root.
+      servers (list[string]): the time servers.
+
+    Example:
+      clock(h, ["0.rocky.pool.ntp.org", "1.rocky.pool.ntp.org"])
+    """
     pkg.package(h, name = "chrony")
     changed = put(h, "/etc/chrony.conf", conf("time", ["server %s iburst" % s for s in servers] + [
         "driftfile /var/lib/chrony/drift",
@@ -41,7 +62,17 @@ def clock(h, servers):
         service.restart(h, name = "chronyd")
 
 def jobs(h):
-    """2.4: only root reads the tables of cron and says who may use it."""
+    """Has only root read the tables of cron, and use cron and at (2.4).
+
+    Who else may use them goes into /etc/cron.allow and /etc/at.allow, which stay as they
+    are when they are there.
+
+    Args:
+      h (host): the host, as root.
+
+    Example:
+      jobs(h)
+    """
     service.service(h, name = "crond", state = "started", enabled = True)
     file.attrs(h, path = "/etc/crontab", mode = "0600", owner = "root", group = "root")
     for name in ["hourly", "daily", "weekly", "monthly", "d"]:
@@ -54,7 +85,16 @@ def jobs(h):
         file.absent(h, path = "/etc/%s.deny" % name)
 
 def mail(h):
-    """2.1.22: AIDE and auditd write mail to root; nobody writes to this host."""
+    """Has postfix take mail from the host itself only (2.1.22, level 2).
+
+    AIDE and auditd write to root with it.
+
+    Args:
+      h (host): the host, as root.
+
+    Example:
+      mail(h)
+    """
     pkg.package(h, name = "postfix")
     if file.line(
         h,
@@ -65,6 +105,16 @@ def mail(h):
         service.restart(h, name = "postfix")
 
 def services(h, p, installed):
+    """Applies the whole section.
+
+    Args:
+      h (host): the host, as root.
+      p (struct): the parameters of the course: level, keep and ntp.
+      installed (dict): the packages of the host by name, from facts.gather.
+
+    Example:
+      services(h.as_user("root"), ctx.params, f.packages)
+    """
     packages(h, p.keep, installed)
     clock(h, p.ntp)
     if p.level > 1:
