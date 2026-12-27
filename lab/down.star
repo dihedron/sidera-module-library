@@ -1,12 +1,13 @@
 """Destroys the library's lab: its machines, project, network and pool. The
 confirmation is a parameter, the name of the project (-p
 destroy=sidera-modules-lab); the owner key keeps the plugin from removing
-what the lab did not make."""
+what the module lxd-nodes did not make."""
 
 load("@op//lxd", "lxd")
-load("//machines.star", "MACHINES", "OWNER", "lab_params")
+load("//lxd-nodes/nodes.star", "connect", "remove")
+load("//machines.star", "MACHINES", "lab_params")
 
-REQUIRES = requires(sidera = "[0.13.0,)", plugins = {"lxd": "[0.6.0,)"})
+REQUIRES = requires(sidera = "[0.14.0,)", plugins = {"lxd": "[0.6.0,)"})
 
 PARAMS = lab_params(destroy = param.string())
 
@@ -14,9 +15,8 @@ def main(ctx):
     p = ctx.params
     if p.destroy != p.project:
         fail("destroy = %r: give the name of the project, %r, to destroy the lab" % (p.destroy, p.project))
-    lp = lxd.connect(project = p.project, owner = OWNER)
-    join([spawn(lambda m: lxd.instance(lp, name = m["name"], type = "virtual-machine", state = "absent"), m) for m in MACHINES])
-    lx = lxd.connect(owner = OWNER)
-    lxd.project(lx, name = p.project, state = "absent")
-    lxd.network(lx, name = p.network, state = "absent")
-    lxd.storage_pool(lx, name = p.pool, state = "absent")
+    lx = connect(struct(project = p.project))
+    remove(lx, [m["name"] for m in MACHINES])
+    lxd.project(lx.server, name = p.project, state = "absent")
+    lxd.network(lx.server, name = p.network, state = "absent")
+    lxd.storage_pool(lx.server, name = p.pool, state = "absent")

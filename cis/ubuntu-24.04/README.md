@@ -42,11 +42,11 @@ Try it on a copy of the host first. Two effects of level 2 are easy to miss: a h
 A project loads the course's functions and calls them on its own hosts, once sidera has modules from Git (sidera 0.6):
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.10.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.11.0", "harden")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
+    sidera = "[0.14.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
 )
 ```
 
@@ -97,12 +97,7 @@ It sets up nftables and removes ufw: CIS wants one of them, and the profile that
 
 Added because of it: `cmd.query`, for a script that only looks, and `cmd.ensure`, for a script that a check makes idempotent. Without them, half of the second run would have counted as changes. Both, and `cmd.sh`, also take a file of the project: the longer scripts of this course are next to the program that uses them (`cis/setup_apparmor.sh` for `cis/setup.star`).
 
-Still missing, in the backlog:
-
-- `_become = True` is written 80 times: a section of a program needs a default for it (B-18).
-- A file that can lock people out (sudoers, sshd, nftables) is checked after it is written. It should be checked before it takes the place of the old one (B-19).
-- A secret cannot be part of a text, so the hash for GRUB is a plain parameter (B-20).
-- `service.service` cannot mask a unit, `pkg.package` takes one package at a time, and `facts.gather` gives no mount options (B-21).
+sidera 0.14.0 added what else it asked for: `h.as_user("root")`, instead of `_become = True` on 80 calls; `validate`, by which `visudo` accepts the file for sudo before it takes its place; `names` of `pkg.package`; and `masked` of `service.service`.
 
 ## Manual
 

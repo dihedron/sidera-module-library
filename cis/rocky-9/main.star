@@ -14,7 +14,7 @@ load("//cis/rocky-9/rules/services.star", "services")
 load("//cis/rocky-9/rules/setup.star", "setup")
 load("//cis/rocky-9/rules/storage.star", "storage")
 
-REQUIRES = requires(sidera = "[0.13.0,)")
+REQUIRES = requires(sidera = "[0.14.0,)")
 
 TOOLS = tools(
     required = ["getenforce"],
@@ -41,10 +41,11 @@ def harden(h, p):
         fail("%s runs %s %s: this course is for Rocky Linux 9" % (h.name, f.os.id, f.os.version))
     if not h.user or h.user == "root":
         fail("%s: connect as a user with sudo: the course closes SSH to root" % h.name)
+    h = h.as_user("root")
 
     # Without SELinux the files have no labels, and the policy would lock
     # everybody out, also the one that a package turns on at the next start.
-    if cmd.query(h, script = "getenforce", _become = True).out.stdout.strip() == "Disabled":
+    if cmd.query(h, script = "getenforce").out.stdout.strip() == "Disabled":
         fail("%s: SELinux is off: start the host once in permissive mode, to label its files, and run this again" % h.name)
     mounted = [m.path for m in f.mounts]
 
@@ -59,7 +60,7 @@ def harden(h, p):
     maintenance(h)
     integrity(h)
     if reasons and p.reboot:
-        system.reboot(h, _become = True)
+        system.reboot(h)
         reasons = []
     return {"restart_for": reasons, "left_to_people": findings(h, p, mounted)}
 

@@ -36,5 +36,5 @@ def test_profiles(ctx):
 def test_packages_as_root(ctx):
     scanned()
     audit(host("h1"), 1)
-    assert.eq([c.args["name"] for c in mock.calls("pkg.package")], ["openscap-scanner", "scap-security-guide"])
-    assert.eq([c.options["_become"] for c in mock.calls("pkg.package")], ["root", "root"])
+    assert.eq([c.args["names"] for c in mock.calls("pkg.package")], [["openscap-scanner", "scap-security-guide"]])
+    assert.eq([c.options["_become"] for c in mock.calls("pkg.package")], ["root"])

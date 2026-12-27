@@ -24,8 +24,9 @@
 #
 # SIDERA names the sidera to use (default: sidera on the PATH). The courses of
 # the modules run from the library's root, as a project would; the lab's own
-# (up, down, verify) run here, where sidera.lock pins the LXD plugin; vault/ is
-# a project of its own, which pins the vault plugin.
+# run here, where sidera.lock pins the LXD plugin, but up and down, which take
+# the module lxd-nodes, in .state/nodes; vault/ is a project of its own, which
+# pins the vault plugin.
 set -eu
 
 lab="$(cd "$(dirname "$0")" && pwd)"
@@ -86,6 +87,15 @@ any() { if [ "$1" = free ]; then free; else has "$1"; fi; }
 # only: LAB_GROUPS as a list parameter, without bsd, whose machines LXD's
 # plugin does not make; selinux adds no machine of its own
 only() { printf '%s' "$LAB_GROUPS" | jq -Rc 'split(" ") | map(select(. != "" and . != "bsd"))'; }
+
+# nodes COURSE ARGS: a course of the lab's machines, up.star or down.star, in a
+# project of its own with the module lxd-nodes, as a project has one root
+nodes() {
+	mkdir -p "$state/nodes"
+	rm -rf "${state:?}/nodes/lxd-nodes"
+	cp -R "$root/lxd-nodes" "$lab/up.star" "$lab/down.star" "$lab/machines.star" "$lab/sidera.lock" "$state/nodes/"
+	(cd "$state/nodes" && "$SIDERA" course apply -o plain "$@")
+}
 
 # bsds GROUP: the machines of sidera's BSD lab join the fleet
 bsds() {
@@ -201,7 +211,8 @@ up)
 	if [ "$(only)" = "[]" ]; then
 		: >"$state/fleet.star"
 	else
-		(cd "$lab" && "$SIDERA" course apply -o plain -p "only=$(only)" up.star)
+		nodes -p "only=$(only)" -p "key=$state/id_ed25519.pub" up.star
+		cp "$state/nodes/fleet.star" "$state/fleet.star"
 	fi
 	for c in bsd mix bid; do ! has "$c" || bsds "$c"; done
 	! has bid || (cd "$lab" && agent "$SIDERA" course apply -o plain -f .state/fleet.star x11.star)
@@ -281,11 +292,11 @@ down)
 	# the leg of freebsd holds the network
 	! grep -q "^host(\"freebsd\", address = \"$LEG\"" "$state/fleet.star" 2>/dev/null ||
 		lxc --project "${LAB_BSD_NAME:-sidera-bsd}" config device remove freebsd eth1 </dev/null
-	(cd "$lab" && "$SIDERA" course apply -o plain down.star -p destroy="$PROJECT")
+	nodes down.star -p destroy="$PROJECT"
 	rm -rf "$state"
 	;;
 *)
-	sed -n '2,28s/^# \{0,1\}//p' "$0"
+	sed -n '2,29s/^# \{0,1\}//p' "$0"
 	exit 2
 	;;
 esac

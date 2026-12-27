@@ -4,7 +4,7 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
-load("//cis/rocky-9/rules/common.star", "conf", "directory", "masked", "put", "settings")
+load("//cis/rocky-9/rules/common.star", "conf", "directory", "put", "settings")
 
 TOOLS = tools(
     required = ["find", "findmnt", "grep", "sort"],
@@ -82,43 +82,42 @@ def logs(h):
         "ForwardToSyslog=no",
     ]))
     if changed:
-        service.restart(h, name = "systemd-journald", _become = True)
-    masked(h, "systemd-journal-remote.socket")  # no logs of others
-    if file.stat(h, path = "/etc/rsyslog.conf", _become = True).out.exists:
+        service.restart(h, name = "systemd-journald")
+    service.service(h, name = "systemd-journal-remote.socket", state = "stopped", masked = True)  # no logs of others
+    if file.stat(h, path = "/etc/rsyslog.conf").out.exists:
         # for who turns it on again
         put(h, "/etc/rsyslog.d/00-cis.conf", conf("modes of the logs", ["$FileCreateMode 0640"]))
-        service.service(h, name = "rsyslog", state = "stopped", enabled = False, _become = True)
+        service.service(h, name = "rsyslog", state = "stopped", enabled = False)
 
 def audit(h):
     """6.3, level 2; returns the reasons to restart."""
     changed = False
     for line, key in [("%s = %s" % (k, v), k) for k, v in AUDITD.items()]:
-        changed = file.line(h, path = "/etc/audit/auditd.conf", line = line, match = "^%s\\s*=" % key, _become = True).changed or changed
+        changed = file.line(h, path = "/etc/audit/auditd.conf", line = line, match = "^%s\\s*=" % key).changed or changed
 
     # every program that runs as somebody else
     found = cmd.query(
         h,
         src = "cis/rocky-9/rules/logging_setuid.sh",
-        _become = True,
         _timeout = "20m",
         _name = "find setuid programs",
     ).out.stdout.splitlines()
-    rules = file.copy(h, src = "cis/rocky-9/files/audit.rules", dest = "/etc/audit/rules.d/50-cis.rules", mode = "0600", _become = True).changed
+    rules = file.copy(h, src = "cis/rocky-9/files/audit.rules", dest = "/etc/audit/rules.d/50-cis.rules", mode = "0600").changed
     rules = put(h, "/etc/audit/rules.d/55-cis-watched.rules", conf("files watched", watches()), mode = "0600") or rules
     rules = put(h, "/etc/audit/rules.d/60-cis-privileged.rules", conf("setuid programs", [
         "-a always,exit -F path=%s -F perm=x -F auid>=1000 -F auid!=unset -k privileged" % path
         for path in found
     ]), mode = "0600") or rules
     rules = put(h, "/etc/audit/rules.d/99-finalize.rules", conf("no change until the next start", ["-e 2"]), mode = "0600") or rules
-    for path in file.find(h, root = "/etc/audit/rules.d", glob = "*.rules", _become = True).out.paths:
-        file.attrs(h, path = path, mode = "0600", _become = True)
-    service.service(h, name = "auditd", state = "started", enabled = True, _become = True)
+    for path in file.find(h, root = "/etc/audit/rules.d", glob = "*.rules").out.paths:
+        file.attrs(h, path = path, mode = "0600")
+    service.service(h, name = "auditd", state = "started", enabled = True)
     if changed:
         # systemd may not restart it: the unit refuses
-        cmd.run(h, argv = ["auditctl", "--signal", "reload"], _become = True)
+        cmd.run(h, argv = ["auditctl", "--signal", "reload"])
     if not rules:
         return []
-    cmd.run(h, argv = ["augenrules"], _become = True)
+    cmd.run(h, argv = ["augenrules"])
     return ["audit rules"]
 
 def integrity(h):
@@ -127,14 +126,12 @@ def integrity(h):
         h,
         path = "/etc/aide.conf",
         block = "\n".join(["/usr/sbin/%s p+i+n+u+g+s+b+acl+selinux+xattrs+sha512" % t for t in AUDIT_TOOLS]),
-        _become = True,
     )
 
     cmd.ensure(
         h,
         check = """[ -z "$(find /var/log -type f -perm /u+x,g+wx,o+rwx ! -name '[bw]tmp*' ! -name 'lastlog*' -print -quit)" ]""",
         script = """find /var/log -type f ! -name '[bw]tmp*' ! -name 'lastlog*' | while IFS= read -r f; do chmod u-x,g-wx,o-rwx "$f"; done""",
-        _become = True,
         _name = "modes of the logs",
     )
 
@@ -143,7 +140,6 @@ def integrity(h):
         h,
         check = "test -s /var/lib/aide/aide.db.gz",
         script = "aide --init >/dev/null && mv -f /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz",
-        _become = True,
         _timeout = "1h",
         _name = "AIDE database",
     )
@@ -151,7 +147,6 @@ def integrity(h):
 
 def logging(h, p):
     # all packages first: the rules of the audit name their setuid programs
-    for name in ["aide", "systemd-journal-remote"] + (["audit", "audispd-plugins"] if p.level > 1 else []):
-        pkg.package(h, name = name, _become = True)
+    pkg.package(h, names = ["aide", "systemd-journal-remote"] + (["audit", "audispd-plugins"] if p.level > 1 else []))
     logs(h)
     return audit(h) if p.level > 1 else []

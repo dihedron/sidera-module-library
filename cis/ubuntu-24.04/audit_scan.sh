@@ -2,6 +2,9 @@
 # $1: directory of the reports; $2: the profile; $3: the content.
 
 cd "$1"
+# a rule judges the PATH that oscap runs with: without what sidera adds to it
+# for other systems, such as /usr/pkg/bin
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 # some checks are programs unpacked in /tmp, which a hardened host mounts noexec:
 # a /tmp of its own, for this process only (the program of sh is the
 # here-document: $1 is the profile, $2 the content)

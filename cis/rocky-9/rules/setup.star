@@ -46,7 +46,6 @@ def block_modules(h, title, names):
         h,
         src = "cis/rocky-9/rules/setup_modules.sh",
         args = names,
-        _become = True,
         _name = "unload " + title + " modules",
     )
 
@@ -60,13 +59,11 @@ def filesystems(h, p, mounted):
         path = "/etc/fstab",
         line = "tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0",
         match = "^[^#]\\S*\\s+/dev/shm\\s",
-        _become = True,
     )
     cmd.ensure(
         h,
         check = 'findmnt -no OPTIONS /dev/shm | grep -qw noexec',
         script = "mount -o remount,nodev,nosuid,noexec /dev/shm",
-        _become = True,
         _name = "/dev/shm options",
     )
 
@@ -74,23 +71,20 @@ def filesystems(h, p, mounted):
     if "/tmp" in mounted:
         return []
     put(h, "/etc/systemd/system/tmp.mount", TMP_MOUNT)
-    service.service(h, name = "tmp.mount", enabled = True, daemon_reload = True, _become = True)
+    service.service(h, name = "tmp.mount", enabled = True, daemon_reload = True)
     return ["/tmp on tmpfs"]
 
 def selinux(h, level):
     """1.3"""
-    for name in ["libselinux", "selinux-policy-targeted"]:
-        pkg.package(h, name = name, _become = True)
-    for name in ["mcstrans", "setroubleshoot"]:
-        pkg.package(h, name = name, state = "absent", _become = True)
+    pkg.package(h, names = ["libselinux", "selinux-policy-targeted"])
+    pkg.package(h, names = ["mcstrans", "setroubleshoot"], state = "absent")
     if level == 1:
         return
-    file.line(h, path = "/etc/selinux/config", line = "SELINUX=enforcing", match = "^SELINUX=", _become = True)
+    file.line(h, path = "/etc/selinux/config", line = "SELINUX=enforcing", match = "^SELINUX=")
     cmd.ensure(
         h,
         check = '[ "$(getenforce)" = Enforcing ]',
         script = "setenforce 1",
-        _become = True,
         _name = "enforce SELinux",
     )
 
@@ -100,15 +94,14 @@ def bootloader(h, p):
         # it protects editing and the console, not a plain start
         put(h, "/boot/grub2/user.cfg", "GRUB2_PASSWORD=%s\n" % p.grub_password_hash, mode = "0600")
     for path in ["/boot/grub2/grub.cfg", "/boot/grub2/grubenv"]:
-        if file.stat(h, path = path, _become = True).out.exists:
-            file.attrs(h, path = path, mode = "0600", owner = "root", group = "root", _become = True)
+        if file.stat(h, path = path).out.exists:
+            file.attrs(h, path = path, mode = "0600", owner = "root", group = "root")
     if p.level == 1:
         return []
     changed = cmd.ensure(
         h,
         src = "cis/rocky-9/rules/setup_bootloader.sh",
         args = ["audit=1", "audit_backlog_limit=8192"],
-        _become = True,
         _name = "kernel command line",
     ).changed
     return ["kernel command line"] if changed else []
@@ -132,13 +125,12 @@ def crypto(h):
         check = '[ "$(update-crypto-policies --show)" = "$1" ]',
         script = 'update-crypto-policies --set "$1"',
         args = [want],
-        _become = True,
         _name = "policy of cryptography",
     ).changed:
-        service.restart(h, name = "sshd", _become = True)
+        service.restart(h, name = "sshd")
     elif changed:
-        cmd.run(h, argv = ["update-crypto-policies"], _become = True)
-        service.restart(h, name = "sshd", _become = True)
+        cmd.run(h, argv = ["update-crypto-policies"])
+        service.restart(h, name = "sshd")
 
 def target(h):
     """2.1: no graphical login."""
@@ -146,7 +138,6 @@ def target(h):
         h,
         check = '[ "$(systemctl get-default)" = multi-user.target ]',
         script = "systemctl set-default multi-user.target",
-        _become = True,
         _name = "no graphical login",
     )
 

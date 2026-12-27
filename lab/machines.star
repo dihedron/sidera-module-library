@@ -29,8 +29,6 @@ MACHINES = [
     {"name": "mix2", "image": "images:alpine/3.23/cloud", "host": 42, "groups": ["mix", "free"]},
 ]
 
-OWNER = "user.sidera-modules-lab"
-
 def lab_params(**more):
     """The parameters of the lab's courses; run.sh passes its settings."""
     return params(
@@ -40,10 +38,9 @@ def lab_params(**more):
         pool = param.string(default = "sidera-modules-lab"),
         pool_driver = param.string(default = "zfs"),
         storage = param.string(default = "data/sidera-modules-lab"),  # zfs: a dataset LXD makes; dir: an empty directory
-        cpus = param.string(default = "2"),
+        cpus = param.int(default = 2),
         memory = param.string(default = "2GiB"),
         disk = param.string(default = "8GiB"),
-        only = param.list(of = "string", default = []),  # the groups to build; empty: all
         **more
     )
 

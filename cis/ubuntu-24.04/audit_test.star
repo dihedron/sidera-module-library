@@ -42,6 +42,6 @@ def test_content_fetched_once(ctx):
 def test_packages_as_root(ctx):
     scanned(True)
     audit(host("h1"), 1)
-    names = [c.args["name"] for c in mock.calls("pkg.package")]
-    assert.eq(names, ["openscap-scanner", "unzip"])
-    assert.eq([c.options["_become"] for c in mock.calls("pkg.package")], ["root", "root"])
+    names = [c.args["names"] for c in mock.calls("pkg.package")]
+    assert.eq(names, [["openscap-scanner", "unzip"]])
+    assert.eq([c.options["_become"] for c in mock.calls("pkg.package")], ["root"])

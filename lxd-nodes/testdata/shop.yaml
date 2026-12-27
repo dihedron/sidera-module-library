@@ -1,0 +1,27 @@
+project: shop
+pool: { name: fast, driver: zfs, size: 200GiB }
+network: { name: shopbr0, subnet: 10.20.0.0/24 }
+
+defaults:
+  image: ubuntu:24.04
+  cpus: 2
+  memory: 2GiB
+  disk: 20GiB
+  packages: [curl]
+  vars: { env: prod }
+
+nodes:
+  - name: web-01
+    address: 10.20.0.11
+    groups: [web]
+  - name: db-01
+    image: images:rockylinux/9/cloud
+    address: 10.20.0.21
+    cpus: 4
+    memory: 8GiB
+    groups: [db]
+    vars: { role: primary }
+    networks:
+      - { name: storage0, address: 10.30.0.21 }
+    disks:
+      - { name: data, size: 100GiB, mount: /var/lib/pgsql, filesystem: xfs }

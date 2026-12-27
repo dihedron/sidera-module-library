@@ -4,7 +4,7 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
-load("//cis/rocky-9/rules/common.star", "conf", "masked", "put", "settings")
+load("//cis/rocky-9/rules/common.star", "conf", "put", "settings")
 load("//cis/rocky-9/rules/setup.star", "block_modules")
 
 TOOLS = tools(
@@ -84,32 +84,29 @@ def sysctl(h, p):
         h,
         src = "cis/rocky-9/rules/network_sysctl.sh",
         args = [path],
-        _become = True,
         _name = "kernel parameters set elsewhere",
     )
     cmd.ensure(
         h,
         src = "cis/rocky-9/rules/network_sysctl_load.sh",
         args = [path],
-        _become = True,
         _name = "load kernel parameters",
     )
 
 def firewall(h, p):
     """4: firewalld, on top of nftables, and not the service of nftables too."""
-    for name in ["nftables", "firewalld"]:
-        pkg.package(h, name = name, _become = True)
+    pkg.package(h, names = ["nftables", "firewalld"])
 
     # the port of this connection is always open, and before firewalld starts
     ports = sorted({n: True for n in [h.port or 22] + p.tcp_ports}.keys())
     changed = put(h, "/etc/firewalld/zones/public.xml", template.render(ZONE, ports = ports), mode = "0600")
     changed = put(h, "/etc/firewalld/zones/trusted.xml", TRUSTED, mode = "0600") or changed
-    file.line(h, path = "/etc/firewalld/firewalld.conf", line = "DefaultZone=public", match = "^DefaultZone=", _become = True)
-    cmd.query(h, script = "firewall-offline-cmd --check-config", _become = True, _name = "check the zones")
-    masked(h, "nftables.service")
-    service.service(h, name = "firewalld", state = "started", enabled = True, _become = True)
+    file.line(h, path = "/etc/firewalld/firewalld.conf", line = "DefaultZone=public", match = "^DefaultZone=")
+    cmd.query(h, script = "firewall-offline-cmd --check-config", _name = "check the zones")
+    service.service(h, name = "nftables", state = "stopped", masked = True)
+    service.service(h, name = "firewalld", state = "started", enabled = True)
     if changed:
-        service.reload(h, name = "firewalld", _become = True)
+        service.reload(h, name = "firewalld")
 
 def network(h, p):
     if p.level > 1:

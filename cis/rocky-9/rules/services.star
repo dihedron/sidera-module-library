@@ -20,13 +20,13 @@ SERVERS = [
 CLIENTS = ["ftp", "openldap-clients", "telnet", "tftp", "ypbind"]
 
 def packages(h, keep, installed):
-    for name in SERVERS + CLIENTS:
-        if name in installed and name not in keep:
-            pkg.package(h, name = name, state = "absent", _become = True)
+    unwanted = [name for name in SERVERS + CLIENTS if name in installed and name not in keep]
+    if unwanted:
+        pkg.package(h, names = unwanted, state = "absent")
 
 def clock(h, servers):
     """2.3: one time daemon, with servers of its own."""
-    pkg.package(h, name = "chrony", _become = True)
+    pkg.package(h, name = "chrony")
     changed = put(h, "/etc/chrony.conf", conf("time", ["server %s iburst" % s for s in servers] + [
         "driftfile /var/lib/chrony/drift",
         "makestep 1.0 3",
@@ -35,35 +35,34 @@ def clock(h, servers):
         "leapsectz right/UTC",
         "logdir /var/log/chrony",
     ]))
-    file.line(h, path = "/etc/sysconfig/chronyd", line = 'OPTIONS="-F 2 -u chrony"', match = "^OPTIONS=", _become = True)
-    service.service(h, name = "chronyd", state = "started", enabled = True, _become = True)
+    file.line(h, path = "/etc/sysconfig/chronyd", line = 'OPTIONS="-F 2 -u chrony"', match = "^OPTIONS=")
+    service.service(h, name = "chronyd", state = "started", enabled = True)
     if changed:
-        service.restart(h, name = "chronyd", _become = True)
+        service.restart(h, name = "chronyd")
 
 def jobs(h):
     """2.4: only root reads the tables of cron and says who may use it."""
-    service.service(h, name = "crond", state = "started", enabled = True, _become = True)
-    file.attrs(h, path = "/etc/crontab", mode = "0600", owner = "root", group = "root", _become = True)
+    service.service(h, name = "crond", state = "started", enabled = True)
+    file.attrs(h, path = "/etc/crontab", mode = "0600", owner = "root", group = "root")
     for name in ["hourly", "daily", "weekly", "monthly", "d"]:
         directory(h, "/etc/cron." + name, mode = "0700")
     for name, group in {"cron": "root", "at": "root"}.items():
         path = "/etc/%s.allow" % name
-        if not file.stat(h, path = path, _become = True).out.exists:
+        if not file.stat(h, path = path).out.exists:
             put(h, path, "", mode = "0640")
-        file.attrs(h, path = path, mode = "0640", owner = "root", group = group, _become = True)
-        file.absent(h, path = "/etc/%s.deny" % name, _become = True)
+        file.attrs(h, path = path, mode = "0640", owner = "root", group = group)
+        file.absent(h, path = "/etc/%s.deny" % name)
 
 def mail(h):
     """2.1.22: AIDE and auditd write mail to root; nobody writes to this host."""
-    pkg.package(h, name = "postfix", _become = True)
+    pkg.package(h, name = "postfix")
     if file.line(
         h,
         path = "/etc/postfix/main.cf",
         line = "inet_interfaces = loopback-only",
         match = "^inet_interfaces\\s*=",
-        _become = True,
     ).changed:
-        service.restart(h, name = "postfix", _become = True)
+        service.restart(h, name = "postfix")
 
 def services(h, p, installed):
     packages(h, p.keep, installed)
