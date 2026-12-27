@@ -10,6 +10,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`iam`](iam) | `openldap` and `keycloak` together, on one host each or as clusters: the people of the directory log in to a realm |
 | [`kafka`](kafka) | A Kafka cluster in KRaft mode, over mutual TLS |
 | [`keycloak`](keycloak) | Keycloak with its realms, over https, on one host or as a cluster |
+| [`lxd-nodes`](lxd-nodes) | Virtual machines on LXD from a YAML file, with their hosts and a fleet file |
 | [`openbao`](openbao) | An OpenBao cluster on Raft, over TLS: init with PGP-encrypted shares, unseal, policies, secrets engines and auth methods |
 | [`openldap`](openldap) | OpenLDAP with a tree of people, groups and service accounts, over TLS, on one host or replicated |
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
@@ -17,7 +18,14 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.10.0: needs sidera 0.13.0 or later, 0.13.1 for OpenBSD hosts, and 0.13.2 for `keycloak` and `iam`. One module installs one product, and a module for a whole service loads the others.
+0.11.0: needs sidera 0.13.0 or later, 0.13.1 for OpenBSD hosts, 0.13.2 for `keycloak` and `iam`, and 0.14.0 for `lxd-nodes` and the `cis` modules. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.11.0:
+
+- `lxd-nodes` makes the **virtual machines of a YAML file on LXD**, and gives back their hosts and a fleet file.
+- The `cis` modules have `visudo` accept the file for sudo before it takes its place, and install packages together. The hosts end up as before.
+
+Before upgrading from 0.10.0: the `cis` modules need sidera 0.14.0. If you call the functions of their sections yourself, give them `h.as_user("root")`; `harden()` and `audit()` do it themselves.
 
 New in 0.10.0, services on the BSDs:
 
@@ -114,11 +122,11 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/main.star
 From your own project:
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.10.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.11.0", "harden")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
+    sidera = "[0.14.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
 )
 ```
 

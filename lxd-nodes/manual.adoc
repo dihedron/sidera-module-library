@@ -1,0 +1,219 @@
+= The LXD Nodes Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The lxd-nodes module of sidera-module-library: virtual machines on LXD from a YAML file
+
+[preface]
+== About this manual
+
+It describes the `lxd-nodes` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It makes the virtual machines that a YAML file describes, on an LXD server or cluster, two at a time by default, and gives each its CPUs, memory, disks, addresses, login account and packages. Then it waits until each machine accepts SSH, and returns what is needed to work on them:
+
+* hosts, to use at once in the same course;
+* a fleet file, for the courses that come later.
+
+A second run changes nothing. A node added to the file is made, and the others stay as they are.
+
+== What it needs
+
+LXD:: LXD 5.21 or later, with virtual machines, and the plugin `lxd` of sidera, 0.6.0 or later. Whoever may talk to LXD's socket is root on its host.
+Images:: Linux images with cloud-init and LXD's agent: `ubuntu:24.04`, or a `/cloud` variant of `images:`. They need the packages `openssh-server`, `e2fsprogs`, `xfsprogs`, and `sudo` or `doas`, which cloud-init installs: the machines reach their package repositories.
+A key pair:: The module installs the operator's public key and never sees the private one. `ssh-keygen -t ed25519` makes a pair.
+
+The module runs nothing over SSH: what it does in a machine goes through LXD's agent.
+
+== The file
+
+[source,yaml]
+----
+project: shop
+pool: { name: fast, driver: zfs, size: 200GiB }
+network: { name: shopbr0, subnet: 10.20.0.0/24 }
+
+defaults:
+  image: ubuntu:24.04
+  cpus: 2
+  memory: 2GiB
+  disk: 20GiB
+  packages: [curl]
+  vars: { env: prod }
+
+nodes:
+  - name: web-01
+    address: 10.20.0.11
+    groups: [web]
+  - name: db-01
+    image: images:rockylinux/9/cloud
+    address: 10.20.0.21
+    cpus: 4
+    memory: 8GiB
+    groups: [db]
+    vars: { role: primary }
+    networks:
+      - { name: storage0, address: 10.30.0.21 }
+    disks:
+      - { name: data, size: 100GiB, mount: /var/lib/pgsql, filesystem: xfs }
+----
+
+The whole file is checked before anything is made: an unknown field, a name or an address used twice, an address outside its network, a size that is not one. The message names the node.
+
+[cols="2,2,5"]
+|===
+|Field |Default |What it is
+
+|`project` |`default` |The LXD project of the machines, made if it is not there. Give each file a project of its own.
+|`pool` |`name: default` |The storage pool: `name`, and `driver` and `size` for a pool that the module makes. Without `driver`, the pool must be there.
+|`network` |`name: lxdbr0` |The network: `name`, and `subnet` for a bridge that the module makes, with NAT, DHCP and no IPv6. LXD takes the first address. Without `subnet`, the network must be there.
+|`defaults` |none |Fields for every node: any but `name` and `address`. A list of a node replaces the one here; `vars` are merged.
+|`nodes` |(required) |The machines.
+|===
+
+=== The fields of a node
+
+[cols="2,2,5"]
+|===
+|Field |Default |What it is
+
+|`name` |(required) |Its name in LXD, in the fleet and as a host.
+|`image` |(required) |The image, named as in LXD.
+|`cpus` |`1` |How many CPUs.
+|`memory` |`1GiB` |The memory. Sizes are a whole number with `MiB`, `GiB` or `TiB`.
+|`disk` |`10GiB` |The size of the root disk.
+|`address` |from DHCP |Its IPv4 address in `network`. Without it, LXD's DHCP leases one, which the module reads back.
+|`disks` |none |More disks: `name` (letters and digits), `size`, and `mount` with `filesystem` (`ext4`, the default, or `xfs`). A disk without `mount` is attached and left as it is.
+|`networks` |none |More interfaces: `name` of a network of LXD that is there, and `address`. They get no route: the default one is of `network`.
+|`user` |`deploy` |The login account, with no password.
+|`become` |`sudo` |How it becomes root, without a password: `sudo`, or `doas` where the image's system has a package of this name, such as Alpine and Debian.
+|`keys` |the option `key` |The public keys of the account.
+|`groups`, `vars` |none |As in the fleet.
+|`packages` |none |Packages that cloud-init installs.
+|`timezone` |the image's |Such as `Europe/Rome`.
+|`cloud_init` |none |More of cloud-init's user data, merged last: a list is added to the module's own, anything else replaces it.
+|`autostart` |`true` |Whether the machine starts with the LXD host.
+|`secureboot` |`false` |Whether UEFI Secure Boot is on, for images that are signed.
+|===
+
+== The course's parameters
+
+`lxd-nodes/main.star` takes these parameters (`-p NAME=VALUE`):
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`nodes` |(required) |The YAML file.
+|`key` |none |A file of public keys, for the nodes with no `keys`.
+|`fleet` |none |The fleet file to write, in the project. It is replaced on each run; a file that the module did not write is refused.
+|`restart` |`false` |Restart the machines whose changes need it.
+|`parallel` |`2` |How many machines are made at a time. On a busy disk LXD gives up on an image after five minutes: raise it on fast storage only.
+|===
+
+`lxd-nodes/down.star` deletes machines:
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`project` |(required) |The LXD project.
+|`delete` |(required) |The names of the machines, as JSON: `'delete=["web-01"]'`.
+|`volumes` |`false` |Delete the machines' disks of `disks` too, with their data. Without it they stay, and a node made again under the same name gets them back.
+|===
+
+== Changes
+
+[cols="3,5"]
+|===
+|What changes in the file |What the run does
+
+|A new node, a new disk, `autostart` |Applies it.
+|`cpus`, `memory`, a larger `disk`, `address`, a new network, `secureboot` |On a running machine, warns that it needs a restart, and leaves the machine as it is. With `restart = true`, stops it, applies the change and starts it.
+|`groups`, `vars` |Writes them to the fleet file.
+|`image`, `user`, `become`, `keys`, `packages`, `timezone`, `cloud_init`, a smaller `disk`, the size of one of `disks`, a disk or a network taken away |Refuses, naming the node, before anything changes: it takes a new machine. Delete the old one first, or make the change with a course.
+|A node taken away |Names it in a warning, and leaves the machine.
+|===
+
+A new network makes cloud-init run again in the machine, which gives it new SSH host keys: the run writes them to the fleet file.
+
+A disk that holds anything is never formatted, and a disk is not mounted over a directory that holds files.
+
+== Functions
+
+`lxd-nodes/nodes.star` holds the module; `main.star` and `down.star` are the courses that apply it as it is.
+
+`read(text)`:: Checks the YAML text of a file of machines, and returns what the other functions take.
+`check(data)`:: The same for data that a course has made itself.
+`connect(spec, ...)`:: The LXD of the file and its project. More arguments reach a remote LXD, as those of `lxd.connect`: `url`, `client_cert`, `client_key` and `server_cert`.
+`nodes(lx, spec, ...)`:: Makes or completes the machines, and returns the set of their hosts, in the order of the file. It takes `key`, the text of the public keys, `restart` and `parallel`.
+`machines(lx, spec, ...)`:: The same, but returns for each machine a dict of what `host()` takes.
+`fleet(made)`:: The text of a fleet file, from what `machines()` returned.
+`remove(lx, names, volumes = False)`:: Deletes machines that this module made.
+`main(ctx)`:: The courses of `main.star` and `down.star`.
+
+== A course
+
+[source,python]
+----
+load("@op//local", "local")
+load("@op//pkg", "pkg")
+load("@git//github.com/dihedron/sidera-module-library:lxd-nodes/nodes.star@v0.11.0",
+     "connect", "nodes", "read")
+
+REQUIRES = requires(
+    sidera = "[0.14.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+)
+TOOLS = tools(provides = provides(packages = ["nginx"]))
+PARAMS = params(key = param.string(doc = "a file of public keys"))
+
+def main(ctx):
+    spec = read(local.read(src = "nodes.yaml").out.content)
+    key = local.read(src = ctx.params.key).out.content
+    hosts = nodes(connect(spec), spec, key = key)
+    web = hosts.filter(lambda h: "web" in h.groups).as_user("root")
+    parallel(web, lambda h: pkg.package(h, name = "nginx"))
+----
+
+The project pins the plugin `lxd` in its `sidera.lock`, with `sidera plugin install`.
+
+== Security
+
+* Only the fields above exist: a file from someone else cannot give a machine a privileged option of LXD, nor a path of the LXD host. Whoever writes `cloud_init` is root in the machine.
+* What the module makes carries the mark `user.sidera-lxd-nodes`. An instance of the same name without it is refused, neither adopted nor deleted.
+* The host keys come from inside the machine through LXD, so another machine that takes a node's address is not accepted.
+* `vars` and `cloud_init` are not for secrets: the first are written to the fleet file (mode `0600`), and the second stays in LXD's configuration. Give a secret to a later course by its reference, such as `secret("vault:...")`.
+
+== Tests
+
+`sidera course test lxd-nodes` runs `lxd-nodes/nodes_test.star` against a mocked LXD: the example above, each error of the file, a second run, each change, with and without a restart, a machine of someone else, a node that left the file, and the deletion.
+
+== On the lab
+
+Applied on 2026-12-27 to LXD 5.21 with machines of 1 GiB: Ubuntu 24.04, Debian 12, Rocky Linux 9, AlmaLinux 9 and Alpine 3.23, each with a data disk (`ext4` or `xfs`), three of them with a second network, two with `doas`, one with an address from DHCP.
+
+* A course used the five hosts in the run that made them, and another one through the fleet file: the login account became root, each disk was mounted, and there was one default route.
+* A second run changed nothing.
+* A new disk was mounted without a restart. More memory, a larger root disk and a new network were left out with a warning, then applied with `restart = true`, and the run after changed nothing.
+* A machine added to the file was made, and one taken away was named and left running.
+* `down.star` deleted machines, their disks only with `volumes=true`, and refused an instance that the module had not made. A machine made again found its disk with the data.
+
+The library's own lab, up to 20 machines, is made by this module.
+
+== Limits
+
+* Virtual machines only, no containers, on Linux images with cloud-init and LXD's agent: no BSD.
+* IPv4 only.
+* One LXD server or cluster for each file.
+* The disks of `disks` cannot grow: attach another one.
+* On a pool of block volumes, such as `zfs` or `lvm`, the LXD host sees what a machine writes to its disks. If a machine makes an LVM volume group directly on a disk, the LVM of the host may activate it too, and LXD then cannot stop or restart the machine. Keep the host off those devices, with a `global_filter` in its `/etc/lvm/lvm.conf` such as `[ "r|/dev/zd.*|" ]` for `zfs`; `vgchange -an GROUP` on the host releases a group that is active.
+* The controller must reach the machines' addresses to use their hosts; to make them, it needs to reach LXD only.

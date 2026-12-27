@@ -106,14 +106,14 @@ The passwords come from the environment variables of the table, unless a paramet
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.10.0",
+load("@git//github.com/dihedron/sidera-module-library:openldap/openldap.star@v0.11.0",
      "account", "base_of", "directory", "ldap_settings", "tree")
-load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.10.0",
+load("@git//github.com/dihedron/sidera-module-library:keycloak/keycloak.star@v0.11.0",
      "SHA256", "VERSION", "federation", "keycloak", "keycloak_settings")
 
 REQUIRES = requires(
     sidera = "[0.13.2,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
 )
 
 def main(ctx):

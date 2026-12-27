@@ -70,12 +70,12 @@ Hosts of those families, on x86-64 or arm64. It installs nothing.
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:platform/platform.star@v0.10.0",
+load("@git//github.com/dihedron/sidera-module-library:platform/platform.star@v0.11.0",
      "daemon", "platforms", "running")
 
 REQUIRES = requires(
     sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.10.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
 )
 
 def main(ctx):

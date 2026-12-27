@@ -3,7 +3,7 @@
 A library of modules for sidera (`github.com/dihedron/sidera`). Its design is the spec `.specs/sidera-git-modules.md` of sidera, §10.
 
 ## Commands
-* **Check:** `make check` (course preflight, course test, shellcheck, and the tests of the manuals in `docs/`), as CI does
+* **Check:** `make check` (course preflight, course test, shellcheck, and the tests of the manuals in `docs/`), as CI does. It needs sidera's LXD plugin (`sidera plugin install lxd@VERSION FILE`), for the tests of `lxd-nodes`: do not commit the `sidera.lock` that this writes, or every module applied from a clone would need the plugin
 * **Manuals:** `make docs` builds `MODULE/manual.adoc` into `build/docs/sidera-module-NAME-manual-VERSION.pdf`, with aldvs in the `sidera` theme
 * **Tests of one module:** `sidera course test cis/ubuntu-24.04`
 * **Lab:** `lab/run.sh up|apply|verify|again|down` applies etcd, iam (openldap, keycloak and patroni, as clusters), kafka, openbao and patroni to LXD virtual machines (`lab/README.md`); about 10 minutes from nothing
