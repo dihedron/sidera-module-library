@@ -149,7 +149,7 @@ def stop(hosts, s, name):
     Args:
       hosts (list[host]): all the members.
       s (struct): the settings; only scope counts.
-      name (string): the member to stop.
+      name (string): the member to stop; "leader" is the one that leads now.
 
     Returns:
       dict: "stopped", its name, and "leader", the one that leads now; in a
@@ -162,11 +162,15 @@ def stop(hosts, s, name):
     Example:
       stop(hosts, struct(scope = "pg"), "db2")
     """
-    node = _one(hosts, name)
+    if name != "leader":
+        _one(hosts, name)  # before it asks the cluster
     seen = _seen(hosts, s)
     if seen == None:
         fail("patroni: the cluster %s does not answer: %s stays as it is" % (s.scope, name))
     leads = ([n for n, m in seen.items() if m["Role"] == "Leader"] or [None])[0]
+    if name == "leader":
+        name = leads or fail("patroni: no member of %s leads now" % s.scope)
+    node = _one(hosts, name)
     left = [n for n, m in seen.items() if n != name and _up(m)]
     # Patroni lists one that has stopped for a while.
     if name in seen and seen[name]["State"] != "stopped" and len(left) * 2 <= len(hosts):

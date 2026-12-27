@@ -88,6 +88,10 @@ def test_stop_the_leader(ctx):
     assert.eq(stop(hosts, S, "db1"), {"stopped": "db1", "leader": "db2"})
     assert.eq(ctl(), ["switchover"])
 
+def test_stop_whoever_leads(ctx):
+    hosts = world()
+    assert.eq(stop(hosts, S, "leader"), {"stopped": "db1", "leader": "db2"})
+
 def test_stop_keeps_a_majority(ctx):
     hosts = world(out = ["db3"])
     assert.fails(lambda: stop(hosts, S, "db2"), "1 of 3 members would work")
