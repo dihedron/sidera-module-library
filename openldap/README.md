@@ -4,7 +4,7 @@ slapd from the distribution's packages, with a configuration, a database and a s
 
 ```bash
 sidera course apply -f fleet.star -p hosts=group:ldap -p tls=pki -p domain=example.org \
-  -p admin_password=env:LDAP_ADMIN -p replicator_password=env:LDAP_REPLICATOR openldap/main.star
+  -p admin_password=env:LDAP_ADMIN -p replicator_password=env:LDAP_REPLICATOR openldap/install.star
 ```
 
 `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each host. One host needs no `replicator_password`. RHEL-like hosts need `-p epel=true`, or a repository of their own with the server.

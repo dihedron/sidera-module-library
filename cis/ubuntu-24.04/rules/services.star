@@ -1,6 +1,6 @@
 """Section 2, services: what should not be there, the time, jobs and mail.
 
-services() runs them all; harden() of main.star calls it.
+services() runs them all; harden() of install.star calls it.
 """
 
 load("@op//file", "file")

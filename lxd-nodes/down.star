@@ -1,4 +1,4 @@
-"""Deletes machines that lxd-nodes/main.star made, by name.
+"""Deletes machines that lxd-nodes/setup.star made, by name.
 
   sidera course apply -p project=shop -p 'delete=["web-01"]' lxd-nodes/down.star
 

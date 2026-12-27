@@ -7,7 +7,7 @@
 - A change restarts one member after another, each once the cluster is whole again.
 
 ```bash
-sidera course apply -f fleet.star -p hosts=group:etcd -p tls=pki etcd/main.star
+sidera course apply -f fleet.star -p hosts=group:etcd -p tls=pki etcd/install.star
 ```
 
 `pki/` holds `ca.crt`, and `NAME.crt` and `NAME.key` for each member. A member's certificate names its address and `127.0.0.1`, for a server and a client. [`etcd/drill.star`](drill.star) stops the leader of a running cluster and takes it back.

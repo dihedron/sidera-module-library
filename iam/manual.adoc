@@ -40,7 +40,7 @@ Secrets:: The passwords in the table below; each is read only when it is needed.
 
 === The course's parameters
 
-`iam/main.star` takes these parameters (`-p NAME=VALUE`):
+`iam/install.star` takes these parameters (`-p NAME=VALUE`):
 
 [cols="3,2,5"]
 |===
@@ -71,7 +71,7 @@ Secrets:: The passwords in the table below; each is read only when it is needed.
 
 == Functions
 
-`iam/main.star` is the course.
+`iam/install.star` is the course.
 
 `iam(lhs, khs, dbs, p, read)`:: All of it, on the hosts of OpenLDAP, Keycloak and PostgreSQL, with the parameters `p`; `read` gives a file of the directory `tls`. It refuses what cannot work before it changes anything.
 `ldap(lhs, p, read)`, `postgresql(dbs, khs, p, read)`, `login(khs, dbs, p, read)`:: The directory; the database, whose URL it returns; Keycloak on it, whose settings it returns.
@@ -88,7 +88,7 @@ Secrets:: The passwords in the table below; each is read only when it is needed.
 [source,bash]
 ----
 sidera course apply -f fleet.star -p ldap=host:ldap1 -p keycloak=host:kc1 \
-  -p tls=pki -p domain=example.org -p realm=acme iam/main.star
+  -p tls=pki -p domain=example.org -p realm=acme iam/install.star
 ----
 
 And as clusters, with a database of their own:
@@ -97,10 +97,10 @@ And as clusters, with a database of their own:
 ----
 sidera course apply -f fleet.star -p ldap=group:ldap -p keycloak=group:kc \
   -p db=group:db -p keycloak_url=https://id.example.org \
-  -p tls=pki -p domain=example.org -p realm=acme iam/main.star
+  -p tls=pki -p domain=example.org -p realm=acme iam/install.star
 ----
 
-The passwords come from the environment variables of the table, unless a parameter names another reference. `sidera course preflight iam/main.star` lists the parameters.
+The passwords come from the environment variables of the table, unless a parameter names another reference. `sidera course preflight iam/install.star` lists the parameters.
 
 === From a project
 

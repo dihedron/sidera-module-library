@@ -75,7 +75,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 === The course's parameters
 
-`keycloak/main.star` takes these parameters (`-p NAME=VALUE`):
+`keycloak/install.star` takes these parameters (`-p NAME=VALUE`):
 
 [cols="3,2,5"]
 |===
@@ -117,7 +117,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 
 == Functions
 
-`keycloak/keycloak.star` holds the module; `keycloak/main.star` is the course that applies it as it is.
+`keycloak/keycloak.star` holds the module; `keycloak/install.star` is the course that applies it as it is.
 
 `keycloak_settings(version, sha256, admin_password, certs, keys, hostname, ...)`:: What Keycloak needs: see the table above. It refuses a `db_url` that is not PostgreSQL's, and `reimport` with one.
 `environment(s)`:: The environment file of Keycloak's service, a secret: the bootstrap admin and the database (`KC_DB` is `dev-file` or `postgres`). It refuses `db_url` without `db_password`.
@@ -126,7 +126,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `install(h, p, s)`, `server(h, p, s, clustered)`:: The software, and the files and the service, of one host. `keycloak()` calls them.
 `reaches(h, other)`:: Fails unless `h` can connect to ports 7800 and 57800 of `other`.
 `ready(h)`:: Fails until the server answers ready on its management port, from `h`.
-`main(ctx)`:: The course of `main.star`: Keycloak with its embedded database, and the realm of `realm` if it is set.
+`main(ctx)`:: The course of `install.star`: Keycloak with its embedded database, and the realm of `realm` if it is set.
 
 == A course
 
@@ -135,10 +135,10 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 [source,bash]
 ----
 sidera course apply -f fleet.star -p hosts=host:kc1 -p tls=pki \
-  -p admin_password=env:KC_ADMIN keycloak/main.star
+  -p admin_password=env:KC_ADMIN keycloak/install.star
 ----
 
-`-p realm=realms/acme.json` imports a realm export of the project. `sidera course preflight keycloak/main.star` lists the parameters.
+`-p realm=realms/acme.json` imports a realm export of the project. `sidera course preflight keycloak/install.star` lists the parameters.
 
 A cluster names its database and its address:
 
@@ -147,7 +147,7 @@ A cluster names its database and its address:
 sidera course apply -f fleet.star -p hosts=group:kc -p tls=pki \
   -p admin_password=env:KC_ADMIN -p url=https://id.example.org \
   -p db_url="$KC_DB_URL" \
-  -p db_password=env:KC_DB_PASSWORD keycloak/main.star
+  -p db_password=env:KC_DB_PASSWORD keycloak/install.star
 ----
 
 === From a project

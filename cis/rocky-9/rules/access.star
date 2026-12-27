@@ -1,6 +1,6 @@
 """Section 5, access: SSH, sudo, PAM, and the accounts.
 
-access() runs them all; harden() of main.star calls it.
+access() runs them all; harden() of install.star calls it.
 """
 
 load("@op//cmd", "cmd")

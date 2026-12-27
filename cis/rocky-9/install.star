@@ -1,7 +1,7 @@
 """Hardens Rocky Linux 9 after the CIS Benchmark, server profile, level 1 or 2.
 
-  sidera course apply -f fleet.star -p level=1 cis/rocky-9/main.star
-  sidera course apply -f fleet.star -p level=2 -p reboot=true cis/rocky-9/main.star
+  sidera course apply -f fleet.star -p level=1 cis/rocky-9/install.star
+  sidera course apply -f fleet.star -p level=2 -p reboot=true cis/rocky-9/install.star
 
 The rules are those of the CIS Benchmark of Red Hat Enterprise Linux 9 v2.0.0. Try
 it on a copy of the host first. It closes every port but that of SSH and tcp_ports,

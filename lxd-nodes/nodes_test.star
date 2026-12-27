@@ -3,8 +3,9 @@
 sidera course test lxd-nodes
 """
 
-load("//lxd-nodes/main.star", "main")
-load("//lxd-nodes/nodes.star", "HEADER", "OWNER", "SEED", "check", "connect", "teardown", "fleet", "machines", "nodes", "power", "read", "remove", "states")
+load("//lxd-nodes/setup.star", "main")
+load("//lxd-nodes/teardown.star", take_down = "main")
+load("//lxd-nodes/nodes.star", "HEADER", "OWNER", "SEED", "check", "connect", "teardown", "fleet", "machines", "nodes", "power", "read", "remove", "setup", "states", "unset")
 
 KEY = "ssh-ed25519 AAAAC3Nz admin@example.org"
 HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEbK4FUi6QfLPJnMBMDQHjEGpi0RCn1gs2rMl9JDK+Uw"
@@ -283,14 +284,74 @@ def test_fleet(ctx):
     for want in ['group("web")\n', 'host("a", address = "10.0.0.5", ', r'vars = {"x": "a\"\n)", "on": True},']:
         assert.contains(text, want)
 
-def params_of(**p):
-    return struct(params = struct(**dict({"nodes": FILE, "key": "", "fleet": "", "restart": False, "parallel": 2}, **p)))
+def params_of(ctx, **p):
+    return struct(fleet = ctx.fleet, params = struct(**dict({"nodes": FILE, "key": "", "secrets": "secrets", "fleet": "", "restart": False, "parallel": 2}, **p)))
+
+def files(texts, public = KEY):
+    """The files of the project, and a key pair that is made."""
+    def read_file(c):
+        text = texts.get(c.args["src"])
+        return {"returns": {"content": text}} if text != None else {"error": "no such file"}
+
+    mock.op("local.read", answer = read_file)
+    mock.op("local.write")
+    mock.op("local.ssh_key", returns = {"path": "secrets/ssh", "public_key": public})
+
+def written():
+    return {c.args["dest"]: c.args["content"] for c in mock.calls("local.write")}
 
 def test_course_keeps_other_files(ctx):
     lxd_mock()
-    mock.op("local.write")
-    assert.fails(lambda: main(params_of(fleet = "lxd-nodes/nodes.star")), "this module did not write it")
+    files({FILE: TEXT, "fleet.star": "host(\"mine\")\n"})
+    assert.fails(lambda: main(params_of(ctx, fleet = "fleet.star")), "this module did not write it")
     nothing_made()
+    assert.eq((written(), mock.calls("local.ssh_key")), ({}, []))
+
+def test_setup_makes_a_key(ctx):
+    lxd_mock()
+    files({FILE: TEXT})
+    assert.eq(main(params_of(ctx, fleet = "fleet.star")), ["web-01", "db-01"])
+    assert.eq(mock.calls("local.ssh_key")[0].args["dest"], "secrets/ssh")
+    out = written()
+    assert.eq(out["secrets/.gitignore"], "*\n")
+    assert.true(out["fleet.star"].startswith(HEADER + "# The machines of the LXD project shop.\n"))
+    assert.eq(out["fleet.star"].count('ssh_key = secret("file:secrets/ssh")'), 2)
+    cloud = yaml.decode(mock.calls("lxd.instance")[0].args["config"]["cloud-init.user-data"])
+    assert.eq(cloud["users"][0]["ssh_authorized_keys"], [KEY])
+
+def test_setup_with_other_keys(ctx):
+    # with key, and for a node that has keys, sidera finds the private key as ever
+    lxd_mock()
+    files({FILE: TEXT, "me.pub": KEY})
+    main(params_of(ctx, fleet = "fleet.star", key = "me.pub"))
+    assert.eq(mock.calls("local.ssh_key"), [])
+    assert.true("ssh_key" not in written()["fleet.star"])
+
+    data = yaml.decode(TEXT)
+    data = dict(data, nodes = [dict(data["nodes"][0], keys = [KEY]), data["nodes"][1]])
+    lxd_mock()
+    files({FILE: yaml.encode(data), "secrets/.gitignore": "ssh\n"})
+    main(params_of(ctx, fleet = "fleet.star"))
+    # written() has the last call: the pair is of one node only, and somebody's .gitignore is kept
+    assert.eq((written()["fleet.star"].count("ssh_key = "), "secrets/.gitignore" in written()), (1, False))
+
+def test_setup_and_a_fleet_that_is_there(ctx):
+    lxd_mock()
+    files({FILE: TEXT})
+    there = lambda address: struct(all = lambda: [struct(name = "web-01", address = address)])
+    assert.fails(lambda: setup(there("10.20.0.99"), nodes = FILE), "web-01: the fleet has it at 10.20.0.99, and it is at 10.20.0.11: run again")
+    # the fleet file is right by then
+    assert.contains(written()["fleet.star"], "10.20.0.11")
+
+def test_teardown_empties_the_fleet(ctx):
+    about = HEADER + "# The machines of the LXD project %s.\n"
+    run = lambda: take_down(struct(params = struct(nodes = FILE, project = "shop", fleet = "fleet.star")))
+    for text, want in [(about % "shop" + "host(\"web-01\")\n", {"fleet.star": HEADER}), (about % "other", {}), ("host(\"mine\")\n", {}), (None, {})]:
+        lxd_mock(project = False)
+        files({FILE: TEXT, "fleet.star": text})
+        before = len(mock.calls("local.write"))
+        run()
+        assert.eq({c.args["dest"]: c.args["content"] for c in mock.calls("local.write")[before:]}, want)
 
 def test_remove(ctx):
     mine = {OWNER: "yes"}

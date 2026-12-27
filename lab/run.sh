@@ -144,9 +144,9 @@ openbao() {
 	c=$1
 	shift
 	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p pgp_keys=lab/.state/pgp -p shares=$SHARES \
-		-p threshold=$THRESHOLD -p "init=lab/.state/$c-init.json" openbao/main.star
+		-p threshold=$THRESHOLD -p "init=lab/.state/$c-init.json" openbao/install.star
 	shares "$c"
-	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/main.star:open
+	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/install.star:open
 }
 
 # patroni CLUSTER ARGS: the cluster on the hosts of the group CLUSTER
@@ -154,7 +154,7 @@ patroni() {
 	c=$1
 	shift
 	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p postgres_password=env:PG_PASSWORD \
-		-p replicator_password=env:REPL_PASSWORD patroni/main.star
+		-p replicator_password=env:REPL_PASSWORD patroni/install.star
 }
 
 # kafka CLUSTER ARGS: the cluster on the hosts of the group CLUSTER
@@ -162,14 +162,14 @@ kafka() {
 	c=$1
 	shift
 	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki -p cluster_id="$KAFKA_ID" -p heap=512m \
-		-p version=4.4.0 -p sha256=5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d kafka/main.star
+		-p version=4.4.0 -p sha256=5d46df16e8dbd228fed83c3e6fc4306916cf3d9156184a7fc2462e9ad9711a7d kafka/install.star
 }
 
 # etcd CLUSTER ARGS: the cluster on the hosts of the group CLUSTER
 etcd() {
 	c=$1
 	shift
-	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki etcd/main.star
+	module "$@" -p "hosts=group:$c" -p tls=lab/.state/pki etcd/install.star
 }
 
 # iam ARGS: OpenLDAP and Keycloak as clusters on three systems, with the
@@ -178,9 +178,9 @@ etcd() {
 iam() {
 	module "$@" -p ldap=group:identity -p keycloak=group:identity -p db=group:db -p keycloak_url=https://id.modules.lab:8443 \
 		-p realm=people -p realm_export=lab/files/people.json -p epel=true -p tls=lab/.state/pki -p domain=example.org \
-		-p "db_clients=$(if has bid; then echo '["10.245.0.1/32"]'; else echo '[]'; fi)" iam/main.star
+		-p "db_clients=$(if has bid; then echo '["10.245.0.1/32"]'; else echo '[]'; fi)" iam/install.star
 	! has iam || module "$@" -p ldap=host:iam4 -p keycloak=host:iam5 -p keycloak_url=https://id.modules.lab:8443 \
-		-p realm=people -p realm_export=lab/files/people.json -p tls=lab/.state/pki -p domain=example.org iam/main.star
+		-p realm=people -p realm_export=lab/files/people.json -p tls=lab/.state/pki -p domain=example.org iam/install.star
 }
 
 apply() {

@@ -21,6 +21,20 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 0.11.0: needs sidera 0.13.0 or later, 0.13.1 for OpenBSD hosts, 0.13.2 for `keycloak` and `iam`, and 0.14.0 for `lxd-nodes` and the `cis` modules. One module installs one product, and a module for a whole service loads the others.
 
+On `main`, for 0.12.0:
+
+- **The courses have the same names in every module** ([design](https://github.com/dihedron/sidera/blob/main/.specs/sidera-lifecycle.md)): `setup.star` prepares machines, `install.star` installs the software, and `teardown.star` deletes the machines. `upgrade.star` and `uninstall.star` follow.
+- `lxd-nodes/setup.star` prepares a project from nothing but a YAML file: it makes the SSH key, the machines and `fleet.star`, whose hosts name that key. `setup()` gives the hosts to a course that goes on with them in the same run.
+
+Before upgrading from 0.11.0:
+
+| Before | Now |
+| --- | --- |
+| `lxd-nodes/main.star` | `lxd-nodes/setup.star`; without `key` it makes a key pair, `fleet` is `fleet.star` by default, and it returns the names of the machines |
+| `MODULE/main.star`, every other module | `MODULE/install.star` |
+
+`lxd-nodes` needs sidera 0.18.0. `teardown.star` also empties `fleet.star`, if `setup.star` wrote it for the same project.
+
 New in 0.11.0:
 
 - `lxd-nodes` makes the **virtual machines of a YAML file on LXD**, and gives back their hosts and a fleet file.
@@ -118,17 +132,17 @@ Tested on the library's lab on 2026-12-26 and 27, with SELinux enforcing on Rock
 From a clone, on your fleet:
 
 ```bash
-sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/main.star
+sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/install.star
 ```
 
 From your own project:
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/main.star@v0.11.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/install.star@v0.12.0", "harden")
 
 REQUIRES = requires(
     sidera = "[0.14.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
 )
 ```
 

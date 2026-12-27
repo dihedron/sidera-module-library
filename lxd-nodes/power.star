@@ -3,7 +3,7 @@
   sidera course apply -p project=shop lxd-nodes/power.star
   sidera course apply -p project=shop -p node=web-01 -p state=stopped lxd-nodes/power.star
 
-It works on the machines that lxd-nodes/main.star made. Without a node it
+It works on the machines that lxd-nodes/setup.star made. Without a node it
 changes nothing. A stop is as if the power was cut.
 """
 

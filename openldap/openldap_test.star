@@ -4,7 +4,7 @@ sidera course test openldap
 """
 
 load("//openldap/openldap.star", "account", "base_of", "directory", "in_sync", "ldap_settings", "tree")
-load("//openldap/main.star", "main")
+load("//openldap/install.star", "main")
 
 def system(family, id = "", version = "1"):
     return {"returns": {"os": {"family": family, "id": id or family, "version": version, "name": (id or family) + " " + version, "kernel": "Linux", "release": "6", "arch": "x86_64", "hostname": "h"}}}
