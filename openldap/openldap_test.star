@@ -12,10 +12,24 @@ def system(family, id = "", version = "1"):
 def bsd(family):
     return {"returns": {"os": {"family": family, "id": family, "version": "15.2", "name": family, "kernel": {"freebsd": "FreeBSD", "openbsd": "OpenBSD"}[family], "release": "15.2", "arch": "amd64", "hostname": "h"}}}
 
+def answers_of(c, ids = {}, states = {}, version = "2.6.10", other = []):
+    """What a script prints on a host: by ids the ID of its base entry, by states the
+    changes it holds; those in other trust another CA than the project's."""
+    src = c.args.get("src")
+    if src == "certs/scripts/other.sh":
+        return "other" if c.host in other else ""
+    return {
+        "openldap/scripts/version.sh": version,
+        "openldap/scripts/base-id.sh": ids.get(c.host, ""),
+        "openldap/scripts/state.sh": states.get(c.host, "1\n"),
+        "certs/scripts/public.sh": "PUBLIC " + c.host,
+    }.get(src, "")
+
 def installed(os = system("debian")):
     mock.op("facts.gather", answer = lambda c: os)
     mock.op("file.stat", returns = {"exists": False, "type": "absent"})
-    for op in ["cmd.ensure", "cmd.query", "file.content", "file.directory", "file.download", "file.unpack", "file.absent", "pkg.package", "service.service", "service.restart", "user.group", "user.user"]:
+    mock.op("cmd.query", answer = lambda c: {"returns": {"stdout": answers_of(c)}})
+    for op in ["cmd.ensure", "file.content", "file.directory", "file.download", "file.unpack", "file.absent", "pkg.package", "service.service", "service.restart", "user.group", "user.user"]:
         mock.op(op)
 
 def config(*names, **kw):
@@ -26,9 +40,9 @@ def three():
     return [host("ldap%d" % i, address = "10.0.0.%d" % i) for i in [1, 2, 3]]
 
 # answers of cmd.query: the base entry's id and the state of each host
-def replicas(ids = {}, states = {}):
+def replicas(ids = {}, states = {}, **more):
     mock.op("file.stat", answer = lambda c: {"returns": {"exists": c.host in ids and c.args["path"].endswith("/iam/data.mdb"), "type": "file"}})
-    mock.op("cmd.query", answer = lambda c: {"returns": {"stdout": {"openldap/scripts/base-id.sh": ids.get(c.host, ""), "openldap/scripts/state.sh": states.get(c.host, "1\n")}.get(c.args.get("src"), "")}})
+    mock.op("cmd.query", answer = lambda c: {"returns": {"stdout": answers_of(c, ids, states, **more), "exit_code": 0}})
 
 def test_base_of(ctx):
     assert.eq(base_of("example.org"), "dc=example,dc=org")
@@ -115,11 +129,63 @@ def test_directory_refusals(ctx):
     replicas(ids = {"ldap1": "u-1\n", "ldap2": "u-2\n"})
     full = config("ldap1", "ldap2", "ldap3", replicator_password = secret("env:REPL"))
     assert.fails(lambda: directory(three(), full), "ldap1, ldap2 have directories made apart")
-    assert.fails(lambda: directory(three(), config("ldap1", "ldap2", "ldap3")), "need a replicator_password")
     assert.fails(lambda: directory(three(), config("ldap1")), "no certificate or key for ldap2")
     assert.fails(lambda: directory([], full), "0 hosts")
     assert.fails(lambda: directory(three() + [host("ldap4")], full), "4 hosts")
     assert.eq(mock.calls("pkg.package"), [])
+
+def own(changed = False):
+    mock.op("local.ca", returns = {"certificate": "OWN CA"})
+    mock.op("local.write")
+    mock.op("local.password", changed = changed)
+    mock.op("local.certificate", answer = lambda c: {"returns": {"certificate": "OWN " + c.args["name"]}})
+
+def test_own_certificates_and_passwords(ctx):
+    installed()
+    replicas()
+    own()
+    directory(three(), ldap_settings("example.org"))
+    files = {(c.host, c.args["path"]): c.args for c in mock.calls("file.content")}
+    assert.eq(files[("ldap2", "/etc/ldap/tls/server.crt")]["data"], "OWN ldap2")
+    assert.eq(files[("ldap2", "/etc/ldap/tls/ca.crt")]["data"], "OWN CA")
+    assert.true(("ldap2", "/etc/ldap/tls/server.key") not in files)
+    ensures = [c for c in mock.calls("cmd.ensure") if c.host == "ldap1"]
+    assert.eq([c.args["args"] for c in ensures if c.args["src"] == "certs/scripts/key.sh"], [["/etc/ldap/tls/server.key", "root", "openldap", "0640"]])
+    # the passwords are those of the files, and are tried before anything changes
+    assert.eq([(c.args["src"].split("/")[-1], c.args["args"][0].split(",")[0], c.args["secret_env"]["PW"].ref) for c in ensures if "PW" in (c.args["secret_env"] or {})], [
+        (script, "cn=" + who, "file:secrets/openldap-example.org/%s.password" % who)
+        for script in ["password.sh", "account.sh"]
+        for who in ["admin", "replicator"]
+    ])
+
+def test_one_host_needs_no_replicator(ctx):
+    installed()
+    replicas()
+    own()
+    directory([host("ldap1", address = "10.0.0.1")], ldap_settings("example.org"))
+    assert.eq([c.args["dest"] for c in mock.calls("local.password")], ["secrets/openldap-example.org/admin.password"])
+
+def test_lost_secrets(ctx):
+    installed()
+    replicas(ids = {"ldap1": "u-1\n"}, other = ["ldap1"])
+    own()
+    assert.fails(lambda: directory(three(), ldap_settings("example.org")), "ldap1: another CA")
+    assert.eq(mock.calls("file.content") + mock.calls("local.password"), [])
+
+def test_a_simulation_of_a_new_directory(ctx):
+    installed()
+    replicas(version = "")
+    own(changed = True)
+    directory(three(), ldap_settings("example.org"))
+    assert.eq(mock.calls("file.content"), [])
+
+def test_data_that_an_uninstall_left(ctx):
+    # the server comes back first, as it reads whose data it is
+    installed()
+    replicas(ids = {"ldap2": "u-2\n"}, version = "")
+    own()
+    directory(three(), ldap_settings("example.org"))
+    assert.eq(mock.calls("pkg.package")[0].host, "ldap2")
 
 def test_in_sync(ctx):
     replicas(states = {"ldap1": "a\nb\n", "ldap2": "a\nb\n", "ldap3": "a\n"})
