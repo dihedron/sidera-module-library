@@ -8,6 +8,8 @@ TRUFFLEHOG_IMAGE := ghcr.io/trufflesecurity/trufflehog:latest
 
 # the modules with a main(ctx): the courses a project can apply as they are
 COURSES := $(shell grep -rl --include='*.star' '^def main(ctx)' . | grep -v -e '/\.sidera/' -e '^\./lab/' | sort)
+# what a project can load: all but the tests and the courses of the lab
+MODULES := $(shell find . -name '*.star' -not -name '*_test.star' -not -path './.sidera/*' -not -path './build/*' -not -path './lab/*' | sort)
 SCRIPTS := $(shell find . -name '*.sh' -not -path './.sidera/*' -not -path './build/*' -not -path './docs/*' | sort)
 
 .PHONY: help
@@ -15,12 +17,16 @@ help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 .PHONY: check
-check: preflight test shellcheck docs-test ## everything CI checks
+check: preflight strict test shellcheck docs-test ## everything CI checks
 
 .PHONY: preflight
 preflight: ## course preflight of every course
 	@for c in $(COURSES); do $(SIDERA) course preflight "$$c" >/dev/null || { echo "preflight failed: $$c"; exit 1; }; done
 	@echo "preflight: $(words $(COURSES)) courses ok"
+
+.PHONY: strict
+strict: ## every module documents its functions, settings and constants (sidera 0.17.0)
+	@$(SIDERA) module show --strict $(MODULES)
 
 .PHONY: test
 test: ## course test of every *_test.star
