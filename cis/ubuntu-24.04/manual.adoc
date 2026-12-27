@@ -227,6 +227,8 @@ The middle column was measured before the course learned to take out unused AppA
 |Second run |10.3 s: 136 operations, 0 changes.
 |===
 
+Applied again on 2026-12-27, with sidera 0.14.0, to Canonical's current cloud image, with every option but `disk`: 355 of 355 rules of level 1 and 451 of 456 of level 2; the five that fail are the file systems that `disk` makes. The second run changed nothing.
+
 === Next to Ansible
 
 ComplianceAsCode generates an Ansible playbook for the same profile. On the same machine, with ansible-core 2.22.1 and pipelining:

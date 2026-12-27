@@ -24,6 +24,7 @@ New in 0.11.0:
 
 - `lxd-nodes` makes the **virtual machines of a YAML file on LXD**, and gives back their hosts and a fleet file.
 - The `cis` modules have `visudo` accept the file for sudo before it takes its place, and install packages together. The hosts end up as before.
+- **Fixed**: the audits of `cis` reported `root_path_all_dirs` as failed since sidera 0.11.0, for a directory of sidera's own PATH. The hosts were right.
 
 Before upgrading from 0.10.0: the `cis` modules need sidera 0.14.0. If you call the functions of their sections yourself, give them `h.as_user("root")`; `harden()` and `audit()` do it themselves.
 
@@ -109,7 +110,7 @@ Known limits:
 - arm64 is supported by the modules of services, but the lab has only tested x86-64.
 - On Alpine, FreeBSD and NetBSD, nothing rotates the services' logs.
 
-Tested on the library's lab on 2026-12-26 and 27, with SELinux enforcing on Rocky Linux and AlmaLinux: Kafka and OpenBao on five systems in one cluster and on three Rocky Linux hosts; OpenBao on FreeBSD 15.2, OpenBSD 8.0 and NetBSD 11.1, alone and with Linux; etcd and Kafka on three FreeBSD hosts, and on one with Rocky Linux and Alpine; Patroni on Ubuntu, Debian and Rocky Linux in one cluster and on three Rocky Linux hosts; OpenLDAP and Keycloak across Linux systems, and on Rocky Linux, FreeBSD and OpenBSD together. Each cluster failed over and came back after the restart of every host, Kafka was upgraded from 4.3.2 to 4.4.0 without losing a record, and a second run changed nothing. The CIS modules have not changed since 0.2.0.
+Tested on the library's lab on 2026-12-26 and 27, with SELinux enforcing on Rocky Linux and AlmaLinux: Kafka and OpenBao on five systems in one cluster and on three Rocky Linux hosts; OpenBao on FreeBSD 15.2, OpenBSD 8.0 and NetBSD 11.1, alone and with Linux; etcd and Kafka on three FreeBSD hosts, and on one with Rocky Linux and Alpine; Patroni on Ubuntu, Debian and Rocky Linux in one cluster and on three Rocky Linux hosts; OpenLDAP and Keycloak across Linux systems, and on Rocky Linux, FreeBSD and OpenBSD together. Each cluster failed over and came back after the restart of every host, Kafka was upgraded from 4.3.2 to 4.4.0 without losing a record, and a second run changed nothing. The CIS modules were applied again with sidera 0.14.0, on current cloud images, and a second run changed nothing.
 
 ## Using a module
 

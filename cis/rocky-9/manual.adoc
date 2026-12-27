@@ -36,7 +36,7 @@ Two courses, the sisters of those of `cis/ubuntu-24.04`, with the same structure
 
 == What it needs
 
-Hosts:: Rocky Linux 9; any other system is refused before anything changes. SELinux on. The course connects as a user with `sudo`, not as root: it closes SSH to root.
+Hosts:: Rocky Linux 9; any other system is refused before anything changes. SELinux on. The tools of the table below: a minimal image may lack `tar`, for which the course stops halfway; install it and run the course again. The course connects as a user with `sudo`, not as root: it closes SSH to root.
 Level 2, in full:: An empty disk for `/home` and `/var`, with `reboot`; a password for `sudo`, as the hash of `sudo_password_hash` and the fleet's `become_password`; a password for root; and a password for GRUB.
 
 Try it on a copy of the host first. At level 2 a host **stops** when the disk of its audit logs is full, as CIS asks, and SSH forwarding is off.
@@ -232,6 +232,8 @@ The first column was measured before the lab turned SELinux on, which accounts f
 |First run, all options |75 s. The two restarts take 29 s.
 |Second run |10.0 s: 146 operations, 0 changes.
 |===
+
+Applied again on 2026-12-27, with sidera 0.14.0, to a cloud image with SELinux enforcing, with every option but `disk`: 266 of 266 rules of level 1 and 366 of 371 of level 2; the five that fail are the file systems that `disk` makes. The second run changed nothing.
 
 == Limits
 
