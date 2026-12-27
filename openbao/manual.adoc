@@ -23,6 +23,8 @@ The module installs an OpenBao cluster of three or five members on integrated st
 * The hosts may run different systems, in any mix: each host is asked what it runs before anything changes, and one that is not supported stops the course.
 * Every member runs the same version, from the archive of OpenBao's release for its processor, checked against the published `checksums.txt`. The packages of the distributions are not used: their versions differ.
 * Each member joins the others with `retry_join`, trusting the cluster's CA.
+* The cluster makes its own certificates, unless you give them.
+* A change to a cluster that serves, such as a new certificate, restarts one member after another, the active one last. Each is unsealed before the next restarts, so clients go on.
 * The API (8200) and the cluster port (8201) are served over TLS 1.2 or later.
 * The members start sealed. `init` initializes the cluster once; `unseal` unseals each member with the key shares.
 * `policy`, `secrets_engine` and `auth_method` manage the cluster. Each changes only what differs.
@@ -41,9 +43,11 @@ Hosts:: Three or five hosts, each on Debian, Ubuntu, a RHEL-like system (Rocky L
 No OpenBao package:: A host that has OpenBao from a package is refused, by its program: `/usr/bin/bao`, `/usr/pkg/bin/bao` on NetBSD, or a `/usr/local/bin/bao` that belongs to a package on FreeBSD or OpenBSD: its service and program would stand next to the module's. Versions of this module before 0.3.0 installed the package. On every member, run `systemctl stop openbao`, then `apt-get remove openbao`, never `purge`, which deletes the user that owns the data; the data stays in `/opt/openbao/data`. The module then starts every member, sealed: unseal them again.
 Firewall and SELinux:: The module opens no port in a host's firewall, and it works with SELinux enforcing, whose mode it never changes.
 Network:: The members reach each other on 8200 and 8201. They reach `github.com`, for the release.
-TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`.
+sidera:: Version 0.18.0 or later.
+TLS:: Nothing: the cluster makes its certificates with the module `certs`, whose manual says how. The CA is in `secrets/openbao-NAME` of the project. Keep a copy of it: without it, the next run is refused.
+Certificates of yours:: With `tls`, a CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`.
 PGP keys:: For `init`: one public key for the root token, and one for each holder of a key share, each made with `gpg --export KEYID | base64 -w0`.
-Secrets:: The decrypted key shares, for `unseal`, and a token, for the management functions.
+Secrets:: The decrypted key shares, for `unseal`, `rejoin`, `upgrade` and any change that restarts a member of a cluster that serves, and a token, for the management functions.
 
 OpenBao lives in `/usr/local/bin/bao`, `/opt/openbao` (its data and certificates) and `/etc/openbao` (its configuration). It runs as the user `openbao`, as a systemd unit, or on Alpine as an OpenRC service that `supervise-daemon` watches, with its log in `/var/log/openbao.log`. OpenRC offers less isolation than the systemd unit, which also protects the system's directories: on Alpine, the user and the modes of the files protect the host.
 
@@ -80,13 +84,30 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |Parameter |Default |What it is
 
 |`hosts` |`group:bao` |The members: 3 or 5 hosts. The first one is initialized.
-|`tls` |(required) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member.
-|`version` |`2.7.4` |OpenBao's release.
+|`tls` |(empty) |A directory of the project with `ca.crt`, and `NAME.crt` and `NAME.key` for each member. Empty: the course makes them.
+|`secrets` |`secrets` |The directory of the project for the CA that the course makes. Git must ignore it.
+|`name` |`openbao` |The name of the cluster.
+|`version` |`2.7.4` |OpenBao's release. One older than the release installed is refused.
 |`pgp_keys` |(empty) |A directory of the project with `root.b64` and `share-1.b64` to `share-N.b64`. Empty: no init.
 |`shares` |`5` |The number of key shares, and of `share-N.b64` files.
 |`threshold` |`3` |The number of key shares that unseal.
 |`init` |`openbao-init.json` |The file of the project for the encrypted result of init, written with mode 0600.
-|`unseal_keys` |`[]` |The references of the key shares, such as `env:K1`, for the entry `open`.
+|`unseal_keys` |`[]` |The references of the key shares, such as `env:K1`: for the entry `open`, and for a change that restarts members.
+|===
+
+The other courses take `hosts`, and:
+
+[cols="3,2,2,5"]
+|===
+|Course |Parameter |Default |What it is
+
+|`stop.star`, `rejoin.star` |`node` |(required) |The member to stop, or to bring back. For `stop.star`, `leader` is the active one.
+|`rejoin.star`, `upgrade.star` |`unseal_keys` |`[]` |The references of the key shares: at least the threshold. Empty: people unseal.
+|`upgrade.star` |`version` |(required) |The release to have.
+|`upgrade.star` |`backup_taken` |`false` |Say that there is a backup.
+|`uninstall.star` |`name` |`openbao` |The name of the cluster.
+|`uninstall.star` |`data` |`false` |Delete the data, the settings, the certificates and the keys on the hosts too, for good.
+|`uninstall.star` |`confirm` |(empty) |With `data`: the name of the cluster.
 |===
 
 === The fields of `settings()`
@@ -95,11 +116,12 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 |===
 |Field |Default |What it is
 
-|`ca` |(required) |The PEM of the CA that signed the members' certificates.
-|`certs` |(required) |By host name, the PEM of each member's certificate.
-|`keys` |(required) |By host name, each member's key, a secret.
+|`ca` |(empty) |The PEM of the CA that signed the members' certificates. Empty: the cluster makes it, the certificates and the keys.
+|`certs` |`{}` |With `ca`: by host name, the PEM of each member's certificate.
+|`keys` |`{}` |With `ca`: by host name, each member's key, a secret.
 |`version` |`2.7.4` |OpenBao's release, checked against its published checksums.
 |`cluster_name` |`openbao` |The name of the cluster.
+|`secrets` |`secrets` |As the parameter.
 |`api_port` |`8200` |The port of the API.
 |`cluster_port` |`8201` |The port the members talk to each other on.
 |`ui` |`False` |Serve OpenBao's web interface.
@@ -110,8 +132,12 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `openbao/cluster.star` holds the module; `openbao/install.star` is the course that applies it from a checkout.
 
 `settings(ca, certs, keys, ...)`:: What a cluster needs: see the table above.
-`cluster(hosts, s)`:: Installs and starts OpenBao on each host, each joining the others. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key. The members start sealed.
-`member(h, p, s, url, sha, hcl, peers)`:: The program, the certificates, the configuration and the service of one member, on the platform `p`. `cluster()` calls it for each host.
+`cluster(hosts, s, unseal_keys = [])`:: Installs and starts OpenBao on each host, each joining the others. On a cluster that serves, a member that has to restart is unsealed with `unseal_keys`, or the function waits half an hour for people to do it. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key. The members start sealed.
+`member(h, p, s, a, hcl, peers, own)`:: The program of the archive `a`, the certificates, the configuration and the service of one member, on the platform `p`; `own` is the CA that the cluster made. It starts nothing. `cluster()` calls it for each host.
+`release(hosts, ps, version)`, `program(h, a)`:: The archive of a release for each host, with its published hash; and its program put on a host.
+`installed(h)`, `allowed(h, have, want)`:: The release that a host has, and whether it may go to another.
+`role(h, port)`:: How a member is: `active`, `standby`, `sealed`, `not in the cluster` or `no answer`.
+`opened(h, keys, port)`, `restarted(h, hosts, keys, port, serves)`:: Unseals a member, or waits until people have; and restarts one, until the cluster is whole again.
 `archive(version, p)`:: The name of the release's archive for the platform `p`.
 `sha256_of(sums, file)`:: The hash of `file` in a checksums listing. It fails when the file is not listed.
 `status(h, port = 8200)`:: The server's status on `h`, from `bao status`, as a dict: `initialized`, `sealed`, `ha_enabled`, `is_self` and the others. It needs no token.
@@ -127,6 +153,56 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 `members(ctx)`:: In `install.star`: the hosts of `hosts`, and their settings read from `tls`.
 `main(ctx)`:: The first entry of `install.star`: `cluster()`, then `init()` when `pgp_keys` is set, writing the result to `init`.
 `open(ctx)`:: The entry `open` of `install.star`: `unseal()` with `unseal_keys`, then `ready()`, retried for two minutes.
+
+`openbao/ops.star` looks after a cluster that is there. Its courses have the names of its functions, and `hosts` are all the members, the stopped ones too.
+
+`status(hosts, port)`:: The `leader`, which is the active member, and the `members`, with what `role()` says of each.
+`stop(hosts, name, port)`:: Takes a member out, until `rejoin()`.
+`rejoin(hosts, name, unseal_keys, port)`:: Brings it back, and waits until it is unsealed.
+`upgrade(hosts, version, unseal_keys, backup_taken, port)`:: Moves the cluster to a newer release.
+`uninstall(hosts, name, data, confirm)`:: Removes the software.
+
+== Looking after a cluster
+
+[source,bash]
+----
+sidera course apply -f fleet.star openbao/status.star
+sidera course apply -f fleet.star -p node=bao2 openbao/stop.star       # or node=leader
+sidera course apply -f fleet.star -p node=bao2 \
+  -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/rejoin.star
+----
+
+`status.star` changes nothing, and needs no token.
+
+`stop.star` takes out any member, for work on its host for example. It stops the service, not the machine. The active member hands over as it stops, and the service stays stopped after a restart of the host. The course refuses, with nothing changed, when less than a majority of the members would work without that one. A sealed member does not work.
+
+=== Who unseals
+
+A member that starts is sealed. `rejoin.star`, `upgrade.star` and `install.star` on a cluster that serves take the key shares in `unseal_keys`. Without them they work with people: the course names the member in a warning, with the command to type, and goes on when it is unsealed. After half an hour it fails: run it again to go on.
+
+Certificates that the cluster makes are renewed by `install.star` when their end is near, and a new one restarts its member. Give the course `unseal_keys` if it runs without anybody there.
+
+=== Upgrading
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p version=2.7.4 -p backup_taken=true \
+  -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/upgrade.star
+----
+
+The standbys come first, one after another, and the active member last. Each has to be unsealed, in a cluster that is whole, before the next restarts. One that does not come back stops the upgrade there. Run it again to go on. The course refuses an older release, and a cluster that is not whole.
+
+It takes no backup: `bao operator raft snapshot save` does. It wants `backup_taken=true`, as an older release may not read the data afterwards. Then give the same `version` to `install.star`.
+
+=== Removing
+
+[source,bash]
+----
+sidera course apply -f fleet.star openbao/uninstall.star
+sidera course apply -f fleet.star -p data=true -p confirm=openbao openbao/uninstall.star
+----
+
+It removes the service, the program and the archives. The data, the settings and the certificates stay: `install.star` makes the same cluster of them again, and the same key shares unseal it. With `data=true` and the name of the cluster in `confirm`, every secret in the cluster is deleted, for good. The CA that the course made stays in the project, in `secrets/openbao-NAME`, and so does the result of `init`. The account `openbao` stays on the hosts, and so does a log in `/var/log`.
 
 == The drill
 
@@ -149,10 +225,9 @@ Two steps, as the key shares go through people:
 [source,bash]
 ----
 # 1. install, start and initialize: the encrypted result goes to openbao-init.json
-sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
-  -p pgp_keys=pgp openbao/install.star
+sidera course apply -f fleet.star -p hosts=group:bao -p pgp_keys=pgp openbao/install.star
 # 2. each holder decrypts a share; then unseal and wait for the active member
-sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
+sidera course apply -f fleet.star -p hosts=group:bao \
   -p 'unseal_keys=["env:K1", "env:K2", "env:K3"]' openbao/install.star:open
 ----
 
@@ -160,23 +235,20 @@ sidera course apply -f fleet.star -p hosts=group:bao -p tls=pki \
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.11.0",
+load("@git//github.com/dihedron/sidera-module-library:openbao/cluster.star@v0.12.0",
      "auth_method", "cluster", "policy", "ready", "secrets_engine",
      "settings", "unseal")
 
 REQUIRES = requires(
-    sidera = "[0.13.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.11.0,)"},
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
 )
 
 def main(ctx):
     bao = [h for h in ctx.fleet.select("group:bao")]
-    cluster(bao, settings(
-        ca = ca_pem,
-        certs = {h.name: cert_pem[h.name] for h in bao},
-        keys = {h.name: secret("file:pki/%s.key" % h.name) for h in bao},
-    ))
-    unseal(bao, [secret("env:K1"), secret("env:K2"), secret("env:K3")])
+    shares = [secret("env:K1"), secret("env:K2"), secret("env:K3")]
+    cluster(bao, settings(), shares)
+    unseal(bao, shares)
     active = retry(lambda: ready(bao), attempts = 60, delay = "2s")
     token = secret("env:BAO_TOKEN")
     leader = [h for h in bao if h.name == active][0]
@@ -185,15 +257,17 @@ def main(ctx):
     policy(leader, token, "app", local.read(src = "policies/app.hcl").out.content)
 ----
 
-Certificates and policies are given as their contents, and keys, shares and tokens as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
+Policies, and certificates of yours, are given as their contents, and keys, shares and tokens as secrets, not as paths: a module from Git reads the files of its own repository only. `sidera module lock` pins the library to a commit and a hash of its files before the first run.
 
 == Tests
 
-`sidera course test openbao` runs `openbao/cluster_test.star` against mocked operations, with no host. It covers:
+`sidera course test openbao` runs against mocked operations, with no host. It covers:
 
 * the package's hash;
 * the configuration of each member and its peers;
-* the restart when the configuration changes;
+* the restart when the configuration changes, one member after another on a cluster that serves;
+* the certificates that the cluster makes, and the refusal of another CA and of an older release;
+* the status, the stop of a member and its refusals, the return, the upgrade and the removal;
 * init's arguments and its refusals;
 * the order of the unseal, and its wait for a member that has not joined yet;
 * the active member, and a member still sealed;
@@ -228,10 +302,20 @@ On the BSDs, with one cluster of three hosts for each system, and one of five th
 
 A cluster of one host of each BSD passed the same. On FreeBSD, the server came back after it was killed.
 
+On 2026-12-27, on the five Linux systems, with certificates that the cluster made, while a client wrote without a pause and tried again when a write failed:
+
+* `install.star` and its entry `open` made the cluster in 51 s, and a second run changed nothing;
+* `upgrade.star` moved it from 2.7.3 to 2.7.4 in 67 s. No write was lost. Each restart of a member with 2.7.3 held up the writes for 8 to 14 s, a standby too, as that release takes long to stop;
+* with 2.7.4, two members were stopped, each the active one at that time, and all came back; a third stop was refused. Then every certificate was made again, and `install.star` restarted the five members in 17 s. No write waited longer than a second, and none of the 526 was lost;
+* `uninstall.star` took 5 s. `install.star` made the same cluster of the data that stayed, and the same key shares unsealed it.
+
+These courses have not run on the BSDs yet, nor has a course waited for people to unseal, which the tests cover.
+
 Raft makes a new member a voter only once it has been stable for about ten seconds: until then, `ready()` succeeds, and the cluster does not yet survive the loss of a member.
 
 == Limits
 
 * arm64 is supported, but the lab has only tested x86-64.
 * On Alpine, FreeBSD and NetBSD, nothing rotates `/var/log/openbao.log`: give it a rule of `logrotate`, or the like.
+* The module does not set up auto-unseal.
 * `disable_mlock` is on: OpenBao's memory can go to swap. Run the members without swap, or with encrypted swap.

@@ -25,13 +25,88 @@ def system(family, arch = "x86_64", kernel = "Linux"):
 
 BSDS = {"bao1": system("freebsd", arch = "amd64", kernel = "FreeBSD"), "bao2": system("openbsd", arch = "amd64", kernel = "OpenBSD"), "bao3": system("netbsd", arch = "amd64", kernel = "NetBSD")}
 
-def installed(states = {}, systems = {}, packaged = {}):
+def installed(states = {}, systems = {}, packaged = {}, have = "2.7.4", changed = [], other = False):
+    """The hosts: how each member is by states, the release they have, and those in
+    changed whose certificate is another one now. A member that restarts is sealed
+    until the shares come. With other they trust another CA than the project's."""
+    sealed = {}
+
+    def restart(c):
+        sealed[c.host] = True
+        return {"changed": True}
+
+    def ensure(c):
+        if c.args["src"] == "openbao/scripts/unseal.sh":
+            sealed[c.host] = False
+        return {"changed": False}
+
     of = statuses(states) if states else lambda c: {"returns": {"stdout": "{\"initialized\": false, \"sealed\": true}"}}
     mock.op("facts.gather", answer = lambda c: systems.get(c.host, system("debian")))
     mock.op("http.get", returns = {"body": SUMS})
-    mock.op("cmd.query", answer = lambda c: {"returns": {"stdout": packaged.get(c.host, "")}} if (c.args["src"] or "").endswith("packaged.sh") else of(c))
-    for op in ["cmd.ensure", "file.content", "file.directory", "file.download", "pkg.package", "user.group", "user.user", "service.service", "service.restart"]:
+
+    def query(c):
+        src = c.args["src"] or ""
+        for end, out in [("/packaged.sh", packaged.get(c.host, "")), ("/installed.sh", have), ("/public.sh", "PUBLIC " + c.host), ("/other.sh", "OTHER" if other else "")]:
+            if src.endswith(end):
+                return {"returns": {"stdout": out}}
+        if c.args["script"] == "command -v openssl":
+            return {"returns": {"stdout": "", "exit_code": 0}}
+        if states and sealed.get(c.host):
+            return {"returns": {"stdout": json.encode({"initialized": True, "sealed": True, "is_self": False}), "exit_code": 2}}
+        return of(c)
+
+    mock.op("cmd.query", answer = query)
+    mock.op("local.ca", returns = {"certificate": "OWN CA"})
+    mock.op("local.write")
+    mock.op("local.certificate", answer = lambda c: {"returns": {"certificate": "OWN " + c.args["name"]}})
+    for op in ["file.directory", "file.download", "pkg.package", "user.group", "user.user", "service.service"]:
         mock.op(op)
+    mock.op("cmd.ensure", answer = ensure)
+    mock.op("service.restart", answer = restart)
+    mock.op("file.content", answer = lambda c: {"changed": c.host in changed and c.args["path"].endswith("tls.crt")})
+
+WHOLE = {"bao1": (True, False, True), "bao2": (True, False, False), "bao3": (True, False, False)}
+
+def restarts():
+    return [c.host for c in mock.calls("service.restart")]
+
+def test_a_cluster_that_serves_goes_on(ctx):
+    # one member after another, the active one last, each unsealed before the next
+    hosts = nodes()
+    installed(WHOLE, changed = ["bao1", "bao2", "bao3"])
+    cluster(hosts, config(hosts), [secret("env:K1")])
+    # restarted() goes on only when all are open again, so each was unsealed in between
+    assert.eq(restarts(), ["bao2", "bao3", "bao1"])
+    assert.eq([c.host for c in mock.calls("cmd.ensure") if c.args["src"] == "openbao/scripts/unseal.sh"], ["bao2", "bao3", "bao1"])
+
+def test_waits_for_people(ctx):
+    # nobody unseals bao2: the others are not touched
+    hosts = nodes()
+    installed(WHOLE, changed = ["bao1", "bao2", "bao3"])
+    assert.fails(lambda: cluster(hosts, config(hosts)), "openbao: bao2: sealed")
+    assert.eq(restarts(), ["bao2"])
+    assert.eq([c.host for c in mock.calls("file.content") if c.args["path"].endswith("tls.crt")], ["bao2"])
+
+def test_own_certificates(ctx):
+    hosts = nodes()
+    installed()
+    cluster(hosts, settings(cluster_name = "vault"))
+    assert.eq([c.args["args"] for c in mock.calls("cmd.ensure") if c.args["src"] == "certs/scripts/key.sh"], [["/opt/openbao/tls/tls.key", "openbao", "openbao", "0600"]] * 3)
+    files = {(c.host, c.args["path"]): c.args for c in mock.calls("file.content")}
+    assert.eq(files[("bao2", "/opt/openbao/tls/tls.crt")]["data"], "OWN bao2")
+    assert.eq(files[("bao2", "/opt/openbao/tls/ca.crt")]["data"], "OWN CA")
+    assert.true(("bao2", "/opt/openbao/tls/tls.key") not in files)
+
+def test_another_ca(ctx):
+    installed(other = True)
+    assert.fails(lambda: cluster(nodes(), settings()), "bao1")
+    assert.eq(mock.calls("file.content"), [])
+
+def test_no_downgrade(ctx):
+    hosts = nodes()
+    installed(have = "2.8.0")
+    assert.fails(lambda: cluster(hosts, config(hosts)), "bao1 has 2.8.0, newer than 2.7.4")
+    assert.eq(mock.calls("cmd.ensure"), [])
 
 def test_sha256_of(ctx):
     assert.eq(sha256_of(SUMS, "openbao_2.7.4_linux_amd64.tar.gz"), "a" * 64)
