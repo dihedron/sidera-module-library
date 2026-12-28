@@ -205,6 +205,8 @@ up)
 	for t in lxc jq openssl gpg ssh-agent ssh-keygen "$SIDERA"; do
 		command -v "$t" >/dev/null || die "$t not found"
 	done
+	! { has bao || has el; } || lxc --project default image info sidera-rocky10 </dev/null >/dev/null 2>&1 ||
+		die "no LXD image sidera-rocky10: make it with test/lab/rocky10.sh of sidera"
 	mkdir -p "$state"
 	chmod 700 "$state"
 	[ -f "$state/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C "$PROJECT" -f "$state/id_ed25519"

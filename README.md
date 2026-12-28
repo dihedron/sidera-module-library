@@ -8,7 +8,9 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | --- | --- |
 | [`certs`](certs) | The certificates and passwords that a cluster makes for itself: loaded by `etcd` and `patroni` |
 | [`cis/ubuntu-24.04`](cis/ubuntu-24.04) | CIS hardening of Ubuntu 24.04, level 1 or 2, and its score with OpenSCAP |
+| [`cis/ubuntu-26.04`](cis/ubuntu-26.04) | CIS hardening of Ubuntu 26.04, level 1 or 2, and its score with OpenSCAP |
 | [`cis/rocky-9`](cis/rocky-9) | CIS hardening of Rocky Linux 9, level 1 or 2, and its score with OpenSCAP |
+| [`cis/rocky-10`](cis/rocky-10) | CIS hardening of Rocky Linux 10, level 1 or 2, and its score with OpenSCAP |
 | [`devstack`](devstack) | A small OpenStack cloud on one machine, with DevStack, to develop and test against |
 | [`etcd`](etcd) | An etcd cluster, over mutual TLS |
 | [`iam`](iam) | `openldap` and `keycloak` together, on one host each or as clusters: the people of the directory log in to a realm |
