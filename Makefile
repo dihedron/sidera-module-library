@@ -30,7 +30,7 @@ strict: ## every module documents its functions, settings and constants (sidera 
 
 .PHONY: test
 test: ## course test of every *_test.star
-	@GOMAXPROCS=1 $(SIDERA) course test . # sidera 0.18.0 runs the answers of mocks at once, unlocked
+	@$(SIDERA) course test .
 
 .PHONY: shellcheck
 shellcheck: ## the scripts are POSIX sh, checked as sidera runs them (after set -eu; check and apply called for cmd.ensure)
