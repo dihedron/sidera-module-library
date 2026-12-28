@@ -9,7 +9,7 @@ One YAML file describes machines; the module makes them on [LXD](https://canonic
 - A machine that left the file is never deleted: `down.star` deletes those it is told, and only machines this module made.
 
 ```bash
-sidera plugin install lxd@0.7.0 ./sidera-lxd    # once, from a checked release of sidera-lxd-plugin
+sidera plugin install lxd@0.8.0 ./sidera-lxd    # once, from a checked release of sidera-lxd-plugin
 sidera course apply -p nodes=nodes.yaml lxd-nodes/setup.star    # makes secrets/ssh and fleet.star too
 sidera course apply -p project=shop -p 'delete=["web-01"]' lxd-nodes/down.star
 sidera course apply -p project=shop -p node=web-01 -p state=restarted lxd-nodes/power.star

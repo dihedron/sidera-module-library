@@ -31,11 +31,11 @@ sidera course apply -f fleet.star patroni/status.star
 
 `patroni-lxd/nodes.yaml` is the file to start from: three machines. After the run the project has `fleet.star`, for the other courses, and `secrets/`, which Git ignores: the SSH key, the CAs, and the passwords, that of the superuser in `secrets/patroni-pg/postgres.password`. Keep a copy of `secrets`.
 
-To look after the cluster use the courses of the module `patroni`: `patroni/status.star` says who leads and how each member is, `patroni/stop.star` takes a member out, and `patroni/rejoin.star` brings it back. They reach the members over SSH and stop the service, not the machine. To see what a dead machine does to the cluster, cut its power with `lxd-nodes/power.star`.
+To look after the cluster use the courses of the module `patroni`: `patroni/status.star` says who leads and how each member is, `patroni/stop.star` takes a member out, and `patroni/rejoin.star` brings it back. They reach the members over SSH and stop the service, not the machine. To see what a dead machine does to the cluster, cut its power with `lxd-nodes/power.star` and `state=off`.
 
 == What it needs
 
-LXD:: The plugin `lxd` of sidera, 0.6.0 or later, with sidera 0.18.0 or later, and the machines of `lxd-nodes`. A machine that it did not make is refused.
+LXD:: The plugin `lxd` of sidera, 0.8.0 or later, with sidera 0.18.0 or later, and the machines of `lxd-nodes`. A machine that it did not make is refused.
 
 == The courses' parameters
 

@@ -380,6 +380,24 @@ def test_remove(ctx):
     remove(lx, ["web-01"], volumes = True)
     assert.eq([(c.args["name"], c.args["state"]) for c in mock.calls("lxd.storage_volume")], [("web-01-data", "absent")])
 
+def test_remove_keeps_what_was_written(ctx):
+    data = {"root": {"type": "disk", "path": "/", "pool": "fast"}, "data": {"type": "disk", "pool": "fast", "source": "db-01-data"}}
+    one = {"config": {OWNER: "yes"}, "status": "Running", "devices": data}
+    lxd_mock(instances = [
+        dict(one, name = "db-01"),
+        dict(one, name = "db-02", status = "Stopped"),
+        dict(one, name = "web-01", devices = {"root": data["root"]}),
+    ])
+    lx = connect(struct(project = "shop"))
+
+    # only a machine that runs and has disks that stay is shut down first
+    remove(lx, ["db-01"])
+    remove(lx, ["db-02"])
+    remove(lx, ["web-01"])
+    remove(lx, ["db-01"], volumes = True)
+    want = [("db-01", "stopped"), ("db-01", "absent"), ("db-02", "absent"), ("web-01", "absent"), ("db-01", "absent")]
+    assert.eq([(c.args["name"], c.args["state"]) for c in mock.calls("lxd.instance")], want)
+
 def test_states_and_power(ctx):
     mine = {OWNER: "yes"}
     lxd_mock(instances = [{"name": "web-01", "status": "Running", "config": mine}, {"name": "theirs", "status": "Running", "config": {}}])
@@ -387,11 +405,12 @@ def test_states_and_power(ctx):
     assert.eq(states(lx), {"web-01": "Running"})
     for name in ["theirs", "web-1"]:
         assert.fails(lambda: power(lx, name, "stopped"), "%s: no machine of this module in the project shop: it has web-01" % name)
-    assert.fails(lambda: power(lx, "web-01", "absent"), "want running or stopped")
+    assert.fails(lambda: power(lx, "web-01", "absent"), "want running, stopped or off")
     nothing_made()
     assert.true(power(lx, "web-01", "stopped"))
     assert.true(power(lx, "web-01", "running"))
-    assert.eq([(c.args["name"], c.args["state"], c.args["wait_agent"]) for c in mock.calls("lxd.instance")], [("web-01", "stopped", False), ("web-01", "running", True)])
+    assert.true(power(lx, "web-01", "off"))
+    assert.eq([(c.args["name"], c.args["state"], c.args["wait_agent"]) for c in mock.calls("lxd.instance")], [("web-01", "stopped", False), ("web-01", "running", True), ("web-01", "off", False)])
 
 def absent(op):
     return [c.args["name"] for c in mock.calls(op) if c.args["state"] == "absent"]
@@ -412,7 +431,8 @@ def test_teardown(ctx):
     lxd_mock(instances = there, volumes = [{"name": n, "config": c, "content_type": "block"} for n, c in [("web-01-data", mine), ("gone-data", mine), ("other", {})]])
     teardown(connect(spec), spec)
     assert.eq(sorted(absent("lxd.instance")), ["left-the-file", "web-01"])
-    assert.eq(absent("lxd.storage_volume"), ["web-01-data", "gone-data"])
+    # each once or twice: the mocked LXD still lists what was deleted
+    assert.eq(sorted({n: True for n in absent("lxd.storage_volume")}), ["gone-data", "web-01-data"])
     assert.eq((absent("lxd.project"), absent("lxd.network")), (["shop"], ["shopbr0"]))
     assert.eq(mock.calls("lxd.storage_pool"), [])
 
