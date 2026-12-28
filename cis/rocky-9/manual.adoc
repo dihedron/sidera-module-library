@@ -51,7 +51,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 | `audit.star` | `mount`, `tr`, `unshare` | - | `openscap-scanner`, `scap-security-guide` | `oscap`
 | `rules/access.star` | `chage`, `grep`, `sshd`, `systemctl`, `systemd-run`, `visudo` | - | `pam`, `authselect`, `libpwquality`, `tar` | `authselect`, `tar`
 | `rules/logging.star` | `find`, `findmnt`, `grep`, `sort` | - | `aide`, `systemd-journal-remote`, `audit`, `audispd-plugins` | `aide`, `auditctl`, `augenrules`
-| `rules/maintenance.star` | `find`, `findmnt`, `grep`, `ps`, `sort`, `uniq` | - | - | -
+| `rules/maintenance.star` | `find`, `findmnt`, `grep`, `ps`, `sort`, `uniq` | `aa-status`, `wc` | - | -
 | `rules/network.star` | `grep`, `sysctl` | - | `nftables`, `firewalld` | `firewall-offline-cmd`
 | `rules/services.star` | - | - | `chrony`, `postfix` | -
 | `rules/setup.star` | `findmnt`, `getenforce`, `grep`, `grubby`, `mktemp`, `modprobe`, `mount`, `setenforce`, `systemctl`, `tr`, `update-crypto-policies` | - | `libselinux`, `selinux-policy-targeted` | -

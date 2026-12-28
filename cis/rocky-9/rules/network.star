@@ -100,13 +100,13 @@ def sysctl(h, p):
     put(h, path, conf("kernel parameters", settings(values, " = ")))
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/network_sysctl.sh",
+        src = "cis/scripts/network_sysctl.sh",
         args = [path],
         _name = "kernel parameters set elsewhere",
     )
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/network_sysctl_load.sh",
+        src = "cis/scripts/network_sysctl_load.sh",
         args = [path],
         _name = "load kernel parameters",
     )

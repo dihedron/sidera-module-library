@@ -62,7 +62,7 @@ def block_modules(h, title, names):
     put(h, "/etc/modprobe.d/cis-%s.conf" % title, conf(title, lines))
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/setup_modules.sh",
+        src = "cis/scripts/setup_modules.sh",
         args = names,
         _name = "unload " + title + " modules",
     )
@@ -153,7 +153,7 @@ def bootloader(h, p):
         return []
     changed = cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/setup_bootloader.sh",
+        src = "cis/scripts/setup_bootloader.sh",
         args = ["audit=1", "audit_backlog_limit=8192"],
         _name = "kernel command line",
     ).changed

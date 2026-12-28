@@ -86,7 +86,7 @@ def audit(h):
     # every program that runs as somebody else
     found = cmd.query(
         h,
-        src = "cis/ubuntu-24.04/rules/logging_setuid.sh",
+        src = "cis/scripts/logging_setuid.sh",
         _timeout = "20m",
         _name = "find setuid programs",
     ).out.stdout.splitlines()

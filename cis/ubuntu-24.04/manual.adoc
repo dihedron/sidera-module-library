@@ -52,7 +52,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 | `audit.star` | `mount`, `tr`, `unshare` | - | `openscap-scanner`, `unzip` | `oscap`, `unzip`
 | `rules/access.star` | `chage`, `grep`, `sshd`, `systemctl`, `systemd-run`, `tar`, `visudo` | - | `libpam-runtime`, `libpam-modules`, `libpam-pwquality` | `pam-auth-update`
 | `rules/logging.star` | `find`, `findmnt`, `grep`, `sort` | - | `rsyslog`, `aide`, `aide-common`, `auditd`, `audispd-plugins` | `aideinit`, `auditctl`, `augenrules`
-| `rules/maintenance.star` | `aa-status`, `find`, `findmnt`, `grep`, `sort`, `uniq`, `wc` | - | - | -
+| `rules/maintenance.star` | `aa-status`, `find`, `findmnt`, `grep`, `sort`, `uniq`, `wc` | `ps` | - | -
 | `rules/network.star` | `grep`, `sysctl` | - | `nftables` | `nft`
 | `rules/services.star` | - | - | `postfix`, `systemd-timesyncd` | -
 | `rules/setup.star` | `bash`, `findmnt`, `grep`, `ln`, `modprobe`, `mount`, `tr`, `update-grub` | - | `apparmor`, `apparmor-utils` | `aa-enforce`, `aa-status`, `apparmor_parser`

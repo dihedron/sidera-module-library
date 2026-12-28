@@ -62,7 +62,7 @@ def block_modules(h, title, names):
     put(h, "/etc/modprobe.d/cis-%s.conf" % title, conf(title, lines))
     cmd.ensure(
         h,
-        src = "cis/ubuntu-24.04/rules/setup_modules.sh",
+        src = "cis/scripts/setup_modules.sh",
         args = names,
         _name = "unload " + title + " modules",
     )
@@ -126,14 +126,14 @@ def apparmor(h, level):
     for what in ["disable", "enable"]:
         cmd.ensure(
             h,
-            src = "cis/ubuntu-24.04/rules/setup_apparmor.sh",
+            src = "cis/scripts/setup_apparmor.sh",
             args = [what],
             _name = "apparmor: %s unconfined profiles" % what,
         )
     if level > 1:
         cmd.ensure(
             h,
-            src = "cis/ubuntu-24.04/rules/setup_apparmor_enforce.sh",
+            src = "cis/scripts/setup_apparmor_enforce.sh",
             _name = "apparmor: enforce",
         )
 

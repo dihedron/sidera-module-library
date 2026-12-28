@@ -124,7 +124,7 @@ def sudo_password(h, ref):
     user.user(h, name = h.user, password_hash = secret(ref))
     if cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/access_sudo_password.sh",
+        src = "cis/scripts/access_sudo_password.sh",
         _name = "sudo with a password",
     ).changed:
         # it runs only if sudo took the password
@@ -165,7 +165,7 @@ def pam(h, level):
 
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/access_authselect.sh",
+        src = "cis/scripts/access_authselect.sh",
         args = ["with-faillock", "with-pwhistory", "without-nullok"],
         _name = "authselect",
     )
@@ -193,7 +193,7 @@ def accounts(h, level):
     # login.defs is for new users only; an account without a password has no age
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/access_ages.sh",
+        src = "cis/scripts/access_ages.sh",
         args = [str(1 if level > 1 else 0)],
         _name = "ages of the passwords there are",
     )

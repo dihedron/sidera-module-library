@@ -28,7 +28,7 @@ def test_score(ctx):
     assert.eq(r["score"], "2 of 4")
     assert.eq(r["failed"], ["rule_b2", "rule_c"])
     assert.eq(r["unknown"], ["rule_d"])
-    assert.eq(mock.calls("cmd.query")[0].args["args"], ["/var/lib/cis-audit", "2", CONTENT])
+    assert.eq(mock.calls("cmd.query")[0].args["args"], ["/var/lib/cis-audit", "cis_level2_server", CONTENT])
 
 def test_content_fetched_once(ctx):
     scanned(True)

@@ -12,4 +12,10 @@ cut -d : -f 3 /etc/passwd | sort | uniq -d | sed 's/^/UID used twice: /'
 cut -d : -f 1 /etc/passwd | sort | uniq -d | sed 's/^/user name used twice: /'
 cut -d : -f 3 /etc/group | sort | uniq -d | sed 's/^/GID used twice: /'
 grep -rlE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d | sed 's/^/sudo without a password (5.2.4): /'
-ps -eZ | awk '$1 ~ /:unconfined_service_t:/ { print "service without a policy of its own (1.3.1.6): " $NF }'
+if command -v aa-status >/dev/null; then
+	n=$(aa-status --json | grep -o '"unconfined"' | wc -l)
+	[ "$n" = 0 ] || echo "AppArmor profiles marked unconfined (1.3.1): $n"
+fi
+if [ -d /sys/fs/selinux ]; then
+	ps -eZ | awk '$1 ~ /:unconfined_service_t:/ { print "service without a policy of its own (1.3.1.6): " $NF }'
+fi
