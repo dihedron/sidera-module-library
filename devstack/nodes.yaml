@@ -1,0 +1,15 @@
+# The machine of a DevStack: copy this file into your project, and change it.
+# What it may hold is in the manual of lxd-nodes. DevStack needs 8 GiB, and has
+# room for a few servers with 16. The LXD host must allow nested virtualization.
+project: devstack
+pool: { name: default }
+network: { name: devstack0, subnet: 10.245.0.0/24 }
+
+nodes:
+  - name: devstack
+    image: ubuntu:24.04
+    address: 10.245.0.10
+    cpus: 8
+    memory: 16GiB
+    disk: 60GiB
+    groups: [devstack]

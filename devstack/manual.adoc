@@ -1,0 +1,187 @@
+= The DevStack Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The devstack module of sidera-module-library: a small OpenStack cloud on one machine
+
+[preface]
+== About this manual
+
+It describes the `devstack` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It turns one machine into a small OpenStack cloud, with DevStack, the installer that the developers of OpenStack use. A program that speaks to OpenStack can then be developed and tested against real services, at no cost:
+
+* Keystone, Nova with its metadata service, Neutron, Glance, Cinder and Placement, all behind TLS;
+* a project for the tests, with a user and an application credential of its own;
+* CirrOS, a tiny image that DevStack brings, and the images that you name;
+* servers that run on KVM, and floating IPs.
+
+A second run changes nothing. The cloud comes back when the machine restarts.
+
+It is no cloud for real work. DevStack has one password for the administrator, the services, the database and the message queue, and it gives no way to upgrade.
+
+== What it needs
+
+A machine:: Ubuntu 24.04 with nothing else on it, a login account that can become root without a password, and an IPv4 address as its `address` in the fleet. DevStack asks for 8 GiB of memory; with 16 GiB and 60 GiB of disk there is room for some servers.
+Virtualization:: `/dev/kvm` in the machine: if that is a virtual machine, its host must allow nested virtualization. Without it DevStack emulates a processor, and servers are very slow.
+The internet:: The machine fetches packages from Ubuntu and PyPI, OpenStack from opendev.org, and CirrOS from GitHub.
+sidera:: 0.18.0 or later. `lxd-nodes`, if it makes the machine, also needs the plugin `lxd`.
+
+=== Tools on the hosts
+
+Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tools.
+
+[cols="2,3,3,2"]
+|===
+| File | Required on the hosts | Packages it installs | Tools it installs
+| `devstack.star` | `grep`, `mktemp`, `sha256sum`, `sleep`, `systemctl`, `tail`, `tr`, `visudo` | `ca-certificates`, `curl`, `git`, `iproute2`, `iptables`, `jq` | `curl`, `git`, `jq`
+|===
+
+DevStack itself installs hundreds of packages more.
+
+== A cloud from nothing
+
+`nodes.yaml` of this module describes one machine for LXD. Copy it into your project, and set the pool.
+
+[source,bash]
+----
+sidera course apply -p nodes=nodes.yaml lxd-nodes/setup.star
+sidera course apply -f fleet.star devstack/install.star
+----
+
+The first run of the second course takes half an hour or so, nearly all of it in DevStack's `stack.sh`, whose log is `/opt/stack/logs/stack.sh.log` on the machine. `stack.sh` runs as a unit of systemd: it goes on when the connection is lost, and the next run waits for it. If it fails, the course shows the end of its log, and the next run clears what is there and starts again.
+
+What a client needs is then in the project, in `secrets/devstack`:
+
+[cols="2,5"]
+|===
+|File |What it holds
+
+|`connection.json` |`auth_url`, `region`, `project`, `user` and `credential_id`: nothing secret.
+|`credential.secret` |The secret of the application credential.
+|`ca.crt` |The CA of the APIs.
+|`user.password` |The password of the project's user.
+|`admin.password` |The password of `admin`, who may do everything.
+|===
+
+There is no upgrade and no uninstall: DevStack has neither. To take it away, or to change its `branch` or `extra`, delete the machine:
+
+[source,bash]
+----
+sidera course apply -p nodes=nodes.yaml -p project=devstack lxd-nodes/teardown.star
+----
+
+== The course's parameters
+
+`devstack/install.star` takes these parameters (`-p NAME=VALUE`):
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`host` |`group:devstack` |The machine: a selection of the fleet that gives one host.
+|`branch` |`stable/2026.2` |The branch of DevStack, and so the release of OpenStack.
+|`project` |`sidera` |The project for the tests. Its user has the same name.
+|`images` |none |A YAML file of the project with more images, below.
+|`extra` |none |A file of the project with more lines for DevStack's `local.conf`, after those of the module. It is no place for a secret: the events show it.
+|`name` |`devstack` |The directory in `secrets` for what this cloud gives back.
+|`secrets` |`secrets` |The directory of the project for secrets.
+|===
+
+=== Images
+
+CirrOS is enough to see a server start. For one with cloud-init, name an image in the format qcow2 with its checksum; every project sees it:
+
+[source,yaml]
+----
+ubuntu-24.04:
+  url: https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img
+  sha256: ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2
+----
+
+An image can be added at any time. One of the same name and another checksum is refused: give it another name.
+
+=== More of OpenStack
+
+`extra` adds services to the cloud, or takes some away. This one adds Swift:
+
+----
+enable_service s-proxy s-object s-container s-account
+SWIFT_REPLICAS=1
+SWIFT_HASH=any-text
+----
+
+== Reaching the servers
+
+The floating IPs are in `172.24.4.0/24`, a network that only the machine routes. From the controller, go through the machine:
+
+[source,python]
+----
+web = host("web", address = "172.24.4.21", user = "ubuntu", jump = "devstack")
+----
+
+Or give your own machine a route: `ip route add 172.24.4.0/24 via` the address of the machine.
+
+The project has a security group `default` that lets nothing in: open what the tests need.
+
+== Functions
+
+`devstack/devstack.star` holds the module; `install.star` applies it as it is.
+
+`devstack_settings(...)`:: Checks the settings: `branch`, `project`, `images`, `extra`, `name` and `secrets`, as above. `images` is a dict here, and `extra` the text itself.
+`devstack(h, s)`:: Makes the cloud on the host `h`, with what `devstack_settings()` returned. It returns `auth_url`, `region`, `project`, `user` and `credential_id`; or `None` in a simulation of a machine that has no DevStack yet.
+`local_conf(address, extra, password)`:: The text of DevStack's configuration.
+`main(ctx)`:: The course.
+
+== A course
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:devstack/devstack.star@v0.13.0",
+     "devstack", "devstack_settings")
+
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.13.0,)"},
+)
+
+def main(ctx):
+    cloud = devstack(ctx.fleet["ci-cloud"], devstack_settings(project = "shop-test"))
+    log.info("the cloud is ready", url = cloud.auth_url)
+----
+
+== Security
+
+* The module fetches DevStack from opendev.org over HTTPS, by its branch, and DevStack runs as a user that can become root: whoever can write to that branch is root on the machine. Give it a machine of its own, on a network that others cannot reach.
+* The passwords and the secret of the credential are made in the project, with mode `0600`. On the machine, `local.conf` has the password of `admin`, readable by the user `stack` only.
+* The scripts give no password and no token to a command as an argument. DevStack does.
+
+== Tests
+
+`sidera course test devstack` runs `devstack/devstack_test.star` against mocked operations: the settings, a new cloud, a second run, other settings on a cloud that is there, a machine that is not fit, and simulations.
+
+== On the lab
+
+Applied on 2026-12-28 with sidera 0.19.1 to a virtual machine that `lxd-nodes` made from `nodes.yaml` in 57 s, with 8 virtual CPUs and 16 GiB, on LXD 5.21 with nested virtualization.
+
+* `stack.sh` took 16 min 44 s. The cloud then used 5 GiB of memory without servers, and 8 GiB of disk.
+* A second run changed nothing, in 0.7 s.
+* With the application credential: a network, a router, a security group, a key pair, a volume, and a server from the image `ubuntu-24.04`. The first server of an image took 93 s, as Nova converts the image, and the next one 13 s.
+* SSH to the floating IP through the machine, with the host key that cloud-init had printed on the console. The server saw its volume and reached the internet.
+* After a restart of the machine all the services and the public network were there, with no unit failed. The servers were off; one that was started again had its address, its volume and its host key, and the course changed nothing.
+
+== Limits
+
+* One machine: no second hypervisor, no high availability.
+* Ubuntu 24.04 only, though DevStack knows other systems.
+* A restart of the machine cuts the power of the servers in it, and leaves them off: stop them first, and start them again afterwards. With a volume attached to a server, the machine takes two minutes to stop.
+* The code of OpenStack is the newest of its stable branch on the day of the run, so two clouds made on different days can differ a little.
