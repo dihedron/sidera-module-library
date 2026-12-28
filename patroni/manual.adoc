@@ -331,6 +331,8 @@ On both:
 
 On the mixed cluster, etcd's leader was stopped too: PostgreSQL's leader stayed.
 
+The same checks passed again on both clusters on the night of 2026-12-28, with etcd 3.6.18, the default since 0.12.0.
+
 A cluster made by version 0.6.0 was moved to the etcd over TLS while a client wrote ten rows a second: none of 519 writes failed or was lost, PostgreSQL did not restart, and the longest time between two writes was 2.8 s. In a second move, failover was paused and etcd stopped by hand, as a run that breaks off would leave them; 45 s later, PostgreSQL still answered on every member, and the course finished the move.
 
 On 2026-12-27, on a cluster of Ubuntu 24.04, Debian 12 and Rocky Linux 9, while a client wrote ten rows a second and reconnected by itself:

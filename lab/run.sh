@@ -295,7 +295,9 @@ down)
 	# the leg of freebsd holds the network
 	! grep -q "^host(\"freebsd\", address = \"$LEG\"" "$state/fleet.star" 2>/dev/null ||
 		lxc --project "${LAB_BSD_NAME:-sidera-bsd}" config device remove freebsd eth1 </dev/null
-	nodes down.star -p destroy="$PROJECT"
+	# bsd alone has none of LXD's machines
+	projects=$(lxc project list --format json </dev/null | jq -r '.[].name')
+	! printf '%s\n' "$projects" | grep -qxF "$PROJECT" || nodes down.star -p destroy="$PROJECT"
 	rm -rf "$state"
 	;;
 *)

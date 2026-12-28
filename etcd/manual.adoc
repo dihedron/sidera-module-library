@@ -216,6 +216,8 @@ On 2026-12-27 the same on three FreeBSD 15.2 hosts, with etcd from FreeBSD's pac
 
 The upgrade from 3.6 to 3.7, the removal, and the return on the data that stayed were tried on 2026-12-27 on three FreeBSD 15.2 hosts, on a cluster of Rocky Linux 9, AlmaLinux 9, Ubuntu 24.04, Debian 12 and Alpine 3.23, and under Patroni on Ubuntu 24.04, Debian 12 and Rocky Linux 9: see the manual of `patroni`.
 
+With etcd 3.6.18, the default since 0.12.0, the first four checks passed again on the night of 2026-12-28, on the five Linux systems and under Patroni.
+
 == Limits
 
 * The members of a cluster cannot be added, removed or replaced: use `etcdctl member`.
