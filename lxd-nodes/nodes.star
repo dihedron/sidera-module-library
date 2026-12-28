@@ -18,7 +18,7 @@ load("@std//dicts.star", "merge")
 load("@std//net.star", "contains", "is_ipv4", "prefix", net_host = "host")
 load("//platform/nodefile.star", "ACCOUNT", "check_account", "check_disks", "check_fields", "check_types", "fleet_text", "key_pair", "user_data", COMMON = "PATTERNS", text_of = "check_text")
 
-REQUIRES = requires(sidera = "[0.18.0,)", plugins = {"lxd": "[0.6.0,)"})
+REQUIRES = requires(sidera = "[0.18.0,)", plugins = {"lxd": "[0.8.0,)"})
 
 # The mark of everything the module makes, a key of LXD's configuration: nothing
 # else is changed or deleted.
@@ -714,9 +714,9 @@ def fleet(made, project = ""):
 def remove(lx, names, volumes = False):
     """Deletes machines by name.
 
-    A machine is stopped as if its power was cut, and is gone for good. The project,
-    the network and the pool stay. A name that is not there is no error, so a second
-    run changes nothing.
+    A machine is gone for good. One whose disks stay is shut down first, so that they
+    have all that was written. The project, the network and the pool stay. A name that
+    is not there is no error, so a second run changes nothing.
 
     Args:
       lx (struct): what connect() returned.
@@ -727,7 +727,8 @@ def remove(lx, names, volumes = False):
 
     Fails:
       When the project is not there, or this module did not make one of the
-      machines; nothing is deleted then.
+      machines; nothing is deleted then. When a machine whose disks stay does not shut
+      down in a minute; power() with "off" cuts its power.
 
     Example:
       remove(connect(spec), ["web-02"], volumes = True)
@@ -738,6 +739,12 @@ def remove(lx, names, volumes = False):
     for name in names:
         if name in there and there[name]["config"].get(OWNER) != "yes":
             fail("%s: this module did not make it" % name)
+    if not volumes:
+        # LXD cuts the power of what it deletes, and a system keeps what was written in
+        # memory for up to half a minute. The disks of the field disks have a source.
+        own = lambda i: any([d["type"] == "disk" and "pool" in d and "source" in d for d in (i.get("devices") or {}).values()])
+        running = [name for name in names if name in there and there[name].get("status") == "Running" and own(there[name])]
+        join([spawn(power, lx, name, "stopped") for name in running])
     # All at once: each is deleted by itself.
     join([spawn(lxd.instance, lx.machines, name = name, type = "virtual-machine", state = "absent") for name in names])
     if volumes:
@@ -790,7 +797,7 @@ def teardown(lx, spec):
     if there != None:
         # In this order: LXD refuses to delete a disk that a machine uses, and a project
         # that is not empty. The network is outside of the project.
-        remove(lx, list(there))
+        remove(lx, list(there), volumes = True)
         _drop_volumes(lx, lambda v: True)
         lxd.project(lx.server, name = spec.project, state = "absent")
     if "subnet" in spec.network:
@@ -814,29 +821,31 @@ def states(lx):
     return {n: i["status"] for n, i in (_instances(lx) or {}).items() if i["config"].get(OWNER) == "yes"}
 
 def power(lx, name, state):
-    """Starts a machine, or cuts its power.
+    """Starts a machine, shuts it down, or cuts its power.
 
     A start waits until LXD's agent answers in the machine; its services may still
-    be starting. A stop is not a shutdown: the machine has no time to write what is
-    in its memory, as when a server loses its power.
+    be starting. "stopped" asks the system to shut down. "off" cuts the power: what is
+    only in memory is lost, as when a server loses its power. A machine that is down is
+    both.
 
     Args:
       lx (struct): what connect() returned.
       name (string): the machine.
-      state (enum{running,stopped}): what it becomes.
+      state (enum{running,stopped,off}): what it becomes.
 
     Returns:
       bool: False if a simulation left it undone, and True otherwise.
 
     Fails:
-      When the project has no machine of this module with that name.
+      When the project has no machine of this module with that name. When it does not
+      shut down in a minute.
 
     Example:
       power(lx, "web-01", "stopped")
       power(lx, "web-01", "running")
     """
-    if state not in ("running", "stopped"):
-        fail("%s: state %r: want running or stopped" % (name, state))
+    if state not in ("running", "stopped", "off"):
+        fail("%s: state %r: want running, stopped or off" % (name, state))
     there = states(lx)
     if name not in there:
         fail("%s: no machine of this module in the project %s: it has %s" % (name, lx.project, ", ".join(sorted(there)) or "none"))

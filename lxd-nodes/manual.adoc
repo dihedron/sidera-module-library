@@ -29,7 +29,7 @@ A second run changes nothing. A node added to the file is made, and the others s
 
 == What it needs
 
-LXD:: LXD 5.21 or later, with virtual machines, and the plugin `lxd` of sidera, 0.6.0 or later, with sidera 0.18.0 or later. Whoever may talk to LXD's socket is root on its host.
+LXD:: LXD 5.21 or later, with virtual machines, and the plugin `lxd` of sidera, 0.8.0 or later, with sidera 0.18.0 or later. Whoever may talk to LXD's socket is root on its host.
 Images:: Linux images with cloud-init and LXD's agent: `ubuntu:24.04`, or a `/cloud` variant of `images:`. They need the packages `openssh-server`, `e2fsprogs`, `xfsprogs`, and `sudo` or `doas`, which cloud-init installs: the machines reach their package repositories.
 A key pair:: `setup.star` makes one for the project, in `secrets/`, with a `.gitignore` that keeps it out of Git. To use your own, give its public key with `key`, or with `keys` in the file: the module never sees the private one then, and sidera finds it as for any host.
 
@@ -130,10 +130,10 @@ The whole file is checked before anything is made: an unknown field, a name or a
 
 |`project` |(required) |The LXD project.
 |`delete` |(required) |The names of the machines, as JSON: `'delete=["web-01"]'`.
-|`volumes` |`false` |Delete the machines' disks of `disks` too, with their data. Without it they stay, and a node made again under the same name gets them back.
+|`volumes` |`false` |Delete the machines' disks of `disks` too, with their data. Without it they stay, the machine is shut down before it is deleted, and a node made again under the same name gets them back.
 |===
 
-`lxd-nodes/power.star` stops, starts or restarts one machine, and returns the state of each:
+`lxd-nodes/power.star` starts one machine, shuts it down, restarts it or cuts its power, and returns the state of each:
 
 [cols="2,2,5"]
 |===
@@ -141,7 +141,7 @@ The whole file is checked before anything is made: an unknown field, a name or a
 
 |`project` |(required) |The LXD project.
 |`node` |none |The machine. Empty changes none.
-|`state` |`running` |What it becomes: `running`, `stopped` or `restarted`. A stop is as if the power was cut.
+|`state` |`running` |What it becomes: `running`; `stopped`, after a shutdown; `restarted`, a shutdown and a start; or `off`, with the power cut: what was only in memory is lost, as when a server fails. A shutdown that takes more than a minute is an error.
 |===
 
 `lxd-nodes/teardown.star` deletes for good all that a file made, with the data: the machines, also those that left the file, their disks, the project, and the network if the file has its `subnet`. It empties the fleet file that `setup.star` wrote for that project. The pool stays, and so does the SSH key, which opens nothing any more. It deletes nothing if one of them is not the module's, and the project `default` is refused.
@@ -187,7 +187,7 @@ A disk that holds anything is never formatted, and a disk is not mounted over a 
 `remove(lx, names, volumes = False)`:: Deletes machines that this module made.
 `teardown(lx, spec)`:: Deletes all that the file made, but its pool. A second run finds nothing to do.
 `states(lx)`:: The state in LXD of each machine that this module made, by name, such as `Running`.
-`power(lx, name, state)`:: Starts a machine (`running`) and waits for it, or cuts its power (`stopped`). It returns `False` if a simulation left it undone.
+`power(lx, name, state)`:: Starts a machine (`running`) and waits for it, shuts it down (`stopped`), or cuts its power (`off`). It returns `False` if a simulation left it undone.
 `main(ctx)`:: The courses.
 
 == A course
@@ -224,7 +224,7 @@ The project pins the plugin `lxd` in its `sidera.lock`, with `sidera plugin inst
 
 == Tests
 
-`sidera course test lxd-nodes` runs `lxd-nodes/nodes_test.star` against a mocked LXD: the example above, each error of the file, a second run, each change, with and without a restart, a machine of someone else, a node that left the file, the power, the deletion of a machine and of everything, the key and the fleet file of a new project, and a fleet that has the machines already.
+`sidera course test lxd-nodes` runs `lxd-nodes/nodes_test.star` against a mocked LXD: the example above, each error of the file, a second run, each change, with and without a restart, a machine of someone else, a node that left the file, the power, a shutdown before a deletion that keeps the disks, the deletion of a machine and of everything, the key and the fleet file of a new project, and a fleet that has the machines already.
 
 == On the lab
 
@@ -238,6 +238,8 @@ Applied on 2026-12-27 to LXD 5.21 with machines of 1 GiB: Ubuntu 24.04, Debian 1
 * `power.star` stopped machines and gave the state of all. `teardown.star` refused the name of another project, deleted three machines, the project and the network, and found nothing to do the second time.
 
 On the same day, with sidera 0.18.0 and without an ssh-agent, a course made the key, an Ubuntu 24.04 and an Alpine 3.23 machine, and logged in to both in one run. A second `setup.star` changed nothing, another course used the fleet file, and `teardown.star` left an empty one.
+
+On 2026-12-28, with the plugin 0.8.0, a file was written to a data disk of an Ubuntu 24.04 machine and `down.star` run at once: the machine was shut down before it was deleted, and the one made again in its place had the file. `power.star` took the machine through `stopped`, `running`, `off` and `restarted`.
 
 The library's own lab, up to 20 machines, is made by this module.
 

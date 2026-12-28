@@ -4,7 +4,8 @@
   sidera course apply -p project=shop -p node=web-01 -p state=stopped lxd-nodes/power.star
 
 It works on the machines that lxd-nodes/setup.star made. Without a node it
-changes nothing. A stop is as if the power was cut.
+changes nothing. stopped and restarted shut the machine down; off cuts its power,
+as when a server fails.
 """
 
 load("//lxd-nodes/nodes.star", "connect", "power", "states")
@@ -14,7 +15,7 @@ REQUIRES = requires(sidera = "[0.14.0,)")
 PARAMS = params(
     project = param.string(doc = "the LXD project of the machines"),
     node = param.string(default = "", doc = "the machine; empty: change none"),
-    state = param.string(enum = ["running", "stopped", "restarted"], default = "running", doc = "what it becomes"),
+    state = param.string(enum = ["running", "stopped", "off", "restarted"], default = "running", doc = "what it becomes"),
 )
 
 def main(ctx):
@@ -29,10 +30,9 @@ def main(ctx):
     p = ctx.params
     lx = connect(struct(project = p.project))
     if p.node:
-        # stopped and restarted cut the power; running and restarted then start it, which
-        # changes nothing on a machine that runs.
-        if p.state != "running":
+        if p.state == "restarted":
             power(lx, p.node, "stopped")
-        if p.state != "stopped":
             power(lx, p.node, "running")
+        else:
+            power(lx, p.node, p.state)
     return states(lx)

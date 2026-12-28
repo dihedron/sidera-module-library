@@ -43,8 +43,8 @@ jobs:
 
       - name: Install the LXD plugin, whose operations the tests of lxd-nodes mock
         env:
-          VERSION: 0.7.0
-          SHA256: c0b90f832801497f7520c13c21b6dd4b7c3a0020bd589161272503128b309904
+          VERSION: 0.8.0
+          SHA256: badaf5b2b2b5b05080ce84d8254c156e23fd78558918cdfb6215edc3302db903
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSLo lxd.tar.gz "https://github.com/dihedron/sidera-lxd-plugin/releases/download/v${VERSION}/sidera-lxd-plugin_${VERSION}_Linux_x86_64.tar.gz"
