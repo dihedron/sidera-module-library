@@ -16,6 +16,7 @@ load("@op//local", "local")
 load("@op//lxd", "lxd")
 load("@std//dicts.star", "merge")
 load("@std//net.star", "contains", "is_ipv4", "prefix", net_host = "host")
+load("//platform/nodefile.star", "ACCOUNT", "check_account", "check_disks", "check_fields", "check_types", "fleet_text", "key_pair", "user_data", COMMON = "PATTERNS", text_of = "check_text")
 
 REQUIRES = requires(sidera = "[0.18.0,)", plugins = {"lxd": "[0.6.0,)"})
 
@@ -33,7 +34,7 @@ HEADER = "# Written by the module lxd-nodes of sidera-module-library: do not edi
 
 # The fields of a node in the file, with their defaults. None marks one that has
 # none: name and image must be given, and an address and a time zone may be.
-NODE = {
+NODE = dict(ACCOUNT, **{
     "name": None,
     "image": None,
     "cpus": 1,
@@ -42,80 +43,25 @@ NODE = {
     "address": None,
     "disks": [],
     "networks": [],
-    "user": "deploy",
-    "become": "sudo",
-    "keys": [],
-    "groups": [],
-    "vars": {},
-    "packages": [],
-    "timezone": None,
-    "cloud_init": {},
     "autostart": True,
     "secureboot": False,
-}
+})
 
-# The types of the fields of a node that are not text.
-TYPES = {
-    "cpus": "int",
-    "disks": "list",
-    "networks": "list",
-    "keys": "list",
-    "groups": "list",
-    "packages": "list",
-    "vars": "dict",
-    "cloud_init": "dict",
-    "autostart": "bool",
-    "secureboot": "bool",
-}
+# The types of the fields of a node that are not text, but for those of ACCOUNT.
+TYPES = {"cpus": "int", "disks": "list", "networks": "list", "autostart": "bool", "secureboot": "bool"}
 
 # What each text of the file must look like, and the words that say so in an
 # error. The names go into LXD's API and into scripts, so nothing else passes.
-PATTERNS = {
-    "name": (r"[A-Za-z]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$", "letters, digits and -, at most 63, as a host name"),
+PATTERNS = dict(COMMON, **{
     "image": (r"[A-Za-z0-9][A-Za-z0-9._/:-]*$", "an image, such as ubuntu:24.04"),
     "memory": (r"[1-9][0-9]*(MiB|GiB|TiB)$", "a size, such as 2GiB"),
     "disk": (r"[1-9][0-9]*(MiB|GiB|TiB)$", "a size, such as 20GiB"),
-    "size": (r"[1-9][0-9]*(MiB|GiB|TiB)$", "a size, such as 100GiB"),
-    "user": (r"[a-z_][a-z0-9_-]{0,31}$", "a login name"),
-    "become": (r"(sudo|doas)$", "sudo or doas"),
-    "timezone": (r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$", "a time zone, such as Europe/Rome"),
-    "mount": (r"(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$", "an absolute path"),
-    "filesystem": (r"(ext4|xfs)$", "ext4 or xfs"),
-    # no -: the volume of a disk is named NODE-DISK, and its serial number is cut at 20
-    "disks.name": (r"[a-z][a-z0-9]{0,15}$", "lower-case letters and digits, at most 16"),
     "object": (r"[A-Za-z0-9][A-Za-z0-9._-]*$", "a name of LXD"),
-    "group": (r"[A-Za-z_][A-Za-z0-9_.-]*$", "a name of a group"),
-    "package": (r"[A-Za-z0-9][A-Za-z0-9.+_:~=*-]*$", "a name of a package"),
-    "key": (r"(ssh-|ecdsa-|sk-)[A-Za-z0-9@.-]+ [A-Za-z0-9+/=]+( [^\n]*)?$", "an OpenSSH public key"),
-}
+})
 
 def _text(where, field, value, pattern = None):
-    """Fails unless a value is a text of the right form.
-
-    Args:
-      where (string): what the error begins with, such as the name of the node.
-      field (string): the field, a key of PATTERNS.
-      value (any): the value given.
-      pattern (optional[string]): the key of PATTERNS, if it is not field.
-    """
-    want, meaning = PATTERNS[pattern or field]
-    if type(value) != "string" or not re.match(want, value):
-        # not the value: it may be a private key
-        fail("%s: %s%s: want %s" % (where, field, "" if field in ("key", "keys") else " %r" % (value,), meaning))
-
-def _fields(where, given, known):
-    """Fails unless given is a dict with known keys only.
-
-    Args:
-      where (string): what the error begins with.
-      given (any): the value given.
-      known (list[string]): the keys it may have.
-    """
-    if type(given) != "dict":
-        fail("%s: want fields, not %r" % (where, given))
-    for f in given:
-        if f not in known:
-            fail("%s: unknown field %r: want %s" % (where, f, ", ".join(known)))
+    """Fails unless a value is a text of the form that PATTERNS says."""
+    text_of(where, field, value, patterns = PATTERNS, pattern = pattern)
 
 def _mib(size):
     """Gives a size, such as "2GiB", in MiB, so that two sizes compare."""
@@ -166,12 +112,12 @@ def check(data):
           "nodes": [{"name": "web-01"}, {"name": "web-02"}],
       })
     """
-    _fields("the file", data, ["project", "pool", "network", "defaults", "nodes"])
+    check_fields("the file", data, ["project", "pool", "network", "defaults", "nodes"])
     project = data.get("project", "default")
     _text("the file", "project", project, "object")
 
     pool = data.get("pool", {"name": "default"})
-    _fields("pool", pool, ["name", "driver", "size"])
+    check_fields("pool", pool, ["name", "driver", "size"])
     _text("pool", "name", pool.get("name"), "object")
     if "driver" in pool:
         _text("pool", "driver", pool["driver"], "object")
@@ -181,7 +127,7 @@ def check(data):
             fail("pool: size: only for a pool made here, which needs driver")
 
     network = data.get("network", {"name": "lxdbr0"})
-    _fields("network", network, ["name", "subnet"])
+    check_fields("network", network, ["name", "subnet"])
     _text("network", "name", network.get("name"), "object")
     subnet = network.get("subnet")
     if subnet != None:
@@ -189,14 +135,14 @@ def check(data):
             fail("network: subnet %r: want an IPv4 network from /8 to /29, such as 10.20.0.0/24" % (subnet,))
 
     defaults = data.get("defaults", {})
-    _fields("defaults", defaults, [f for f in NODE if f not in ("name", "address")])
+    check_fields("defaults", defaults, [f for f in NODE if f not in ("name", "address")])
     if type(data.get("nodes")) != "list" or not data["nodes"]:
         fail("the file: nodes: want a list of machines")
     out = []
     names, addresses = {}, {}
     for i, given in enumerate(data["nodes"]):
         where = "node %d" % (i + 1)
-        _fields(where, given, list(NODE))
+        check_fields(where, given, list(NODE))
         _text(where, "name", given.get("name"))
         # A node wins over the defaults of the file, and those over the module's. Only
         # vars are mixed; a list of a node takes the place of the other.
@@ -223,25 +169,14 @@ def _node(n, subnet, addresses, network):
       dict: n, with a file system for each disk that is mounted.
     """
     name = n["name"]
-    for f in ["image", "memory", "disk", "user", "become"]:
+    for f in ["image", "memory", "disk"]:
         _text(name, f, n[f])
-    if n["timezone"] != None:
-        _text(name, "timezone", n["timezone"])
-    for f, t in TYPES.items():
-        if type(n[f]) != t:
-            fail("%s: %s: want %s, not %r" % (name, f, {"int": "a number", "list": "a list", "dict": "fields", "bool": "true or false"}[t], n[f]))
+    check_account(name, n)
+    check_types(name, n, TYPES)
     if n["cpus"] < 1:
         fail("%s: cpus: want 1 or more" % name)
     if n["image"].startswith("images:") and "cloud" not in n["image"].split("/"):
         fail("%s: image %s: want its /cloud variant, which has cloud-init" % (name, n["image"]))
-    if n["user"] == "root":
-        fail("%s: user: want an account of its own, not root" % name)
-    for k in n["keys"]:
-        _text(name, "keys", k, "key")
-    for g in n["groups"]:
-        _text(name, "groups", g, "group")
-    for p in n["packages"]:
-        _text(name, "packages", p, "package")
 
     # Two machines at one address would answer in turn, and look like a fault of the
     # network.
@@ -257,32 +192,13 @@ def _node(n, subnet, addresses, network):
         if subnet:
             _inside(name, n["address"], subnet)
 
-    # Copies: the disks may come from the defaults, which the nodes share.
-    n["disks"] = [dict(d) if type(d) == "dict" else d for d in n["disks"]]
-    seen = {}
-    for d in n["disks"]:
-        where = "%s: disks" % name
-        _fields(where, d, ["name", "size", "mount", "filesystem"])
-        _text(where, "name", d.get("name"), "disks.name")
-        _text(where, "size", d.get("size"))
-        if d["name"] in ("root", "eth0"):
-            fail("%s: %s is a name of the machine's own" % (where, d["name"]))
-        if "mount" in d:
-            _text(where, "mount", d["mount"])
-            d["filesystem"] = d.get("filesystem", "ext4")
-            _text(where, "filesystem", d["filesystem"])
-        elif "filesystem" in d:
-            fail("%s: %s: filesystem without mount" % (where, d["name"]))
-        for key in [d["name"]] + ([d["mount"]] if "mount" in d else []):
-            if key in seen:
-                fail("%s: %s is there twice" % (where, key))
-            seen[key] = True
+    n["disks"] = check_disks(name, n["disks"], taken = ["root", "eth0"])
 
     # The network of the file is eth0 already.
     seen = {network: True}
     for w in n["networks"]:
         where = "%s: networks" % name
-        _fields(where, w, ["name", "address"])
+        check_fields(where, w, ["name", "address"])
         _text(where, "name", w.get("name"), "object")
         if w["name"] in seen:
             fail("%s: %s is there twice" % (where, w["name"]))
@@ -552,7 +468,7 @@ def _machine(lx, spec, n, have, prefixes, restart):
     else:
         config.update({
             SEED: json.encode(_seed(n)),
-            "cloud-init.user-data": _user_data(n),
+            "cloud-init.user-data": user_data(n),
         })
     config["boot.autostart"] = "true" if n["autostart"] else "false"
     for d in n["disks"]:
@@ -587,32 +503,6 @@ def _machine(lx, spec, n, have, prefixes, restart):
         address = _address(lx, name, json.decode(vm.json)),
         host_key = _inside_run(lx, name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"]).strip(),
     )
-
-def _user_data(n):
-    """Writes the text that cloud-init reads at the first start.
-
-    It has the account with its keys, the packages and the script that lets the
-    account become root; cloud_init of the node comes last.
-    """
-    data = {
-        "ssh_pwauth": False,
-        "package_update": True,
-        "packages": [n["become"], "openssh-server", "e2fsprogs", "xfsprogs"] + n["packages"],
-        "users": [{
-            "name": n["user"],
-            "shell": "/bin/sh",
-            # "*" is no password, but no locked account either, which some sshd refuse
-            "lock_passwd": False,
-            "passwd": "*",
-            "ssh_authorized_keys": n["keys"],
-        }],
-        "runcmd": [["sh", "-c", template.render(src = "lxd-nodes/scripts/access.sh"), "access.sh", n["user"], n["become"]]],
-    }
-    if n["timezone"]:
-        data["timezone"] = n["timezone"]
-    for k, v in n["cloud_init"].items():
-        data[k] = data[k] + v if type(data.get(k)) == "list" and type(v) == "list" else v
-    return "#cloud-config\n" + yaml.encode(data)
 
 def _network_config(n, instance, prefixes):
     """Writes the network of a machine with more than one interface, for cloud-init.
@@ -657,11 +547,11 @@ def _ready(lx, spec, n):
     r = lxd.exec_query(lx, instance = name, argv = ["cloud-init", "status", "--wait"], _timeout = "20m").out
     if r.rc not in (0, 2):  # 2: done, with warnings
         fail("%s: cloud-init did not finish: lxc --project %s exec %s -- cat /var/log/cloud-init-output.log" % (name, spec.project, name))
-    disk = template.render(src = "lxd-nodes/scripts/disk.sh")
+    disk = template.render(src = "platform/scripts/disk.sh")
     for d in n["disks"]:
         if "mount" not in d:
             continue
-        argv = lambda what: ["sh", "-c", disk, "disk.sh", what, d["name"], d["mount"], d["filesystem"]]
+        argv = lambda what: ["sh", "-c", disk, "disk.sh", what, d["name"], "lxd_" + d["name"], d["mount"], d["filesystem"]]
         # The script answers 0 when the disk is mounted and 3 when there is something to
         # do. It never formats a disk that holds anything.
         r = lxd.exec_query(lx, instance = name, argv = argv("check"), _timeout = "2m").out
@@ -753,13 +643,8 @@ def setup(there, reader, nodes, key = "", secrets = "secrets", fleet_file = "fle
     elif all([n["keys"] for n in spec.nodes]):
         public = ""
     else:
-        # one that is there and differs is somebody's, and stays
-        attempt(local.write, dest = secrets + "/.gitignore", content = "*\n")
-        own = secret("file:%s/ssh" % secrets)
-        public = local.ssh_key(dest = secrets + "/ssh", comment = spec.project).out.public_key
-        if not is_known(public):
-            # simulate: no machine that is there can have a key that is not made yet
-            public = "ssh-ed25519 AAAA made-by-the-run"
+        pair = key_pair(secrets, spec.project)
+        own, public = pair.private, pair.public
     mine = [n["name"] for n in spec.nodes if own and not n["keys"]]
     made = [
         dict(m, ssh_key = own) if m["name"] in mine else m
@@ -824,15 +709,7 @@ def fleet(made, project = ""):
     Example:
       local.write(dest = "fleet/shop.star", content = fleet(made), mode = "0600", overwrite = True)
     """
-    out = [HEADER + (_about(project) if project else "")]
-    for g in sorted({g: True for m in made for g in m["groups"]}):
-        out.append("group(%r)" % g)
-    for m in made:
-        rest = ", ".join(["%s = %r" % (k, m[k]) for k in ["address", "user", "become", "groups", "vars", "host_key"]])
-        if "ssh_key" in m:
-            rest += ", ssh_key = secret(%r)" % m["ssh_key"].ref
-        out.append("host(%r, %s)" % (m["name"], rest))
-    return "\n".join(out) + "\n"
+    return fleet_text(made, HEADER + (_about(project) if project else ""))
 
 def remove(lx, names, volumes = False):
     """Deletes machines by name.

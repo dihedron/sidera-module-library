@@ -164,7 +164,7 @@ def test_first_run(ctx):
         {"type": "physical", "name": "eth1", "mac_address": "00:16:3e:00:00:01", "subnets": [{"type": "static", "address": "10.30.0.21/24"}]},
     ])
     assert.eq(db[1]["devices"]["data"], {"type": "disk", "pool": "fast", "source": "db-01-data"})
-    assert.eq([c.args["argv"][4:] for c in mock.calls("lxd.exec")], [["apply", "data", "/var/lib/pgsql", "xfs"]])
+    assert.eq([c.args["argv"][4:] for c in mock.calls("lxd.exec")], [["apply", "data", "lxd_data", "/var/lib/pgsql", "xfs"]])
 
 def test_hosts(ctx):
     lxd_mock()
