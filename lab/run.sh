@@ -89,11 +89,11 @@ any() { if [ "$1" = free ]; then free; else has "$1"; fi; }
 only() { printf '%s' "$LAB_GROUPS" | jq -Rc 'split(" ") | map(select(. != "" and . != "bsd"))'; }
 
 # nodes COURSE ARGS: a course of the lab's machines, up.star or down.star, in a
-# project of its own with the module lxd-nodes, as a project has one root
+# project of its own with the module lxd-nodes and what it loads, as a project has one root
 nodes() {
 	mkdir -p "$state/nodes"
-	rm -rf "${state:?}/nodes/lxd-nodes"
-	cp -R "$root/lxd-nodes" "$lab/up.star" "$lab/down.star" "$lab/machines.star" "$lab/sidera.lock" "$state/nodes/"
+	rm -rf "${state:?}/nodes/lxd-nodes" "${state:?}/nodes/platform"
+	cp -R "$root/lxd-nodes" "$root/platform" "$lab/up.star" "$lab/down.star" "$lab/machines.star" "$lab/sidera.lock" "$state/nodes/"
 	(cd "$state/nodes" && "$SIDERA" course apply -o plain "$@")
 }
 

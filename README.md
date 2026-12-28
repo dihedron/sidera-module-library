@@ -19,7 +19,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`openldap`](openldap) | OpenLDAP with a tree of people, groups and service accounts, over TLS, on one host or replicated |
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 | [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, upgrade it, take it away |
-| [`platform`](platform) | What differs between the systems: loaded by the modules that install a service |
+| [`platform`](platform) | What differs between the systems, for the modules that install a service, and what the modules that make machines have in common |
 
 ## Status
 

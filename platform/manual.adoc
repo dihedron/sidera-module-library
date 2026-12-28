@@ -68,6 +68,21 @@ Hosts of those families, on x86-64 or arm64. It installs nothing.
 |`process` |`""` |For a `command` that is a script. OpenBSD finds a service by its whole command line: an extended regular expression that matches it, and that of a program which takes the script's place.
 |===
 
+=== Machines from a YAML file
+
+`platform/nodefile.star` is for a module that makes machines from a YAML file, as `lxd-nodes` does. A project that uses such a module does not need it.
+
+`check_text(where, field, value, ...)`:: Fails unless a text has the form that `PATTERNS` says for the field. `patterns` gives another table, and `pattern` the row, if it is not `field`.
+`check_fields(where, given, known)`:: Fails unless `given` has known fields only.
+`check_types(name, node, types)`:: Fails unless the fields of a node have their types: `int`, `list`, `dict` or `bool`.
+`check_account(name, node)`:: Checks the fields that every node has, `ACCOUNT`: the user and how it becomes root, its keys, the groups, the variables, the packages, the time zone and `cloud_init`. `ACCOUNT_TYPES` has the types of those that are not text.
+`check_disks(name, disks, taken = [])`:: Checks the disks of a node, and gives copies with their file systems. A name in `taken` is refused.
+`user_data(node)`:: What cloud-init reads at the first start: the account with its keys, the packages, and the script `scripts/access.sh`, which lets the account become root.
+`fleet_text(made, header)`:: The text of a fleet file, from a list of what `host()` takes.
+`key_pair(secrets, comment)`:: Makes the SSH key pair of a project, or keeps the one that is there. It returns `public`, a text, and `private`, a `secret()`.
+
+`scripts/disk.sh` formats and mounts a disk that it finds by its serial number. It never formats one that holds anything.
+
 == A course
 
 [source,python]
@@ -91,7 +106,7 @@ def main(ctx):
 
 == Tests
 
-`sidera course test platform` runs `platform/platform_test.star` against mocked operations, with no host: the platforms, the refusals, every kind of service definition, rendered from the real templates, and the start. On the lab, every module of a service goes through it, on all the systems above.
+`sidera course test platform` runs `platform/platform_test.star` against mocked operations, with no host: the platforms, the refusals, every kind of service definition, rendered from the real templates, and the start. `platform/nodefile_test.star` tests the checks of a file of machines, the user data, the fleet file and the key pair. On the lab, every module of a service goes through it, on all the systems above.
 
 == On the BSDs
 

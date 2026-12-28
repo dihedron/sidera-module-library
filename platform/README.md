@@ -11,6 +11,8 @@ What differs between the systems that the modules run on: [`platform.star`](plat
 
 A module names the families it supports. Its own differences, such as the names of packages, are in the module.
 
+[`nodefile.star`](nodefile.star) is for the modules that make machines from a YAML file, such as `lxd-nodes`: the checks of the fields that they share, the user data for cloud-init, the fleet file and the SSH key pair.
+
 ## Manual
 
 The module's manual, [`manual.adoc`](manual.adoc), holds every setting and function. Each release of the library attaches it as a PDF.
