@@ -1,0 +1,30 @@
+project: shop
+cloud:
+  auth_url: https://keystone.example.org:5000/v3
+  credential_id: 2b85646eaeb2440c855329abd7563cf9
+  credential_secret: env:OS_SECRET
+  region: RegionOne
+network: { subnet: 10.20.0.0/24, external: public, dns: [192.0.2.53] }
+ssh_from: [192.0.2.0/24]
+
+defaults:
+  image: debian-13
+  flavor: m1.small
+  packages: [curl]
+  vars: { env: prod }
+
+nodes:
+  - name: web-01
+    address: 10.20.0.11
+    floating: true
+    groups: [web, dmz]
+    security_groups: [https]
+  - name: db-01
+    image: rocky-9
+    flavor: m1.large
+    disk: 40GiB
+    groups: [db]
+    vars: { role: primary }
+    disks:
+      - { name: data, size: 100GiB, mount: /var/lib/pgsql, filesystem: xfs }
+      - { name: spare, size: 1TiB }

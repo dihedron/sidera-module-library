@@ -1,0 +1,282 @@
+= The OpenStack Nodes Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The openstack-nodes module of sidera-module-library: servers on OpenStack from a YAML file
+
+[preface]
+== About this manual
+
+It describes the `openstack-nodes` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It makes the servers that a YAML file describes, in a project of an OpenStack cloud, four at a time by default, and gives each its disks, addresses, login account and packages. Then it waits until each server accepts SSH, mounts its disks, and returns what is needed to work on them:
+
+* hosts, to use at once in the same course;
+* a fleet file, for the courses that come later.
+
+A second run changes nothing. A node added to the file is made, and the others stay as they are.
+
+`setup.star` prepares a project from nothing: it makes the SSH key, the network and its router too, and writes the fleet file. `teardown.star` takes it all away.
+
+The file is much the same as that of the module `lxd-nodes`: the fields of the account and of the fleet are the same, and `flavor` takes the place of `cpus` and `memory`.
+
+== What it needs
+
+sidera:: 0.19.0 or later, with the plugin `openstack`, 0.1.0 or later.
+OpenStack:: Keystone, Nova, Neutron, Cinder and Glance, and an application credential of the project, without the right to make others:
++
+[source,bash]
+----
+openstack application credential create sidera
+----
+Images:: Linux images with cloud-init that print their SSH host keys on the console, as the cloud images of the distributions do. cloud-init installs the packages `openssh-server`, `e2fsprogs`, `xfsprogs`, and `sudo` or `doas`: the servers reach their package repositories.
+A way to the servers:: The controller logs in to each at its floating IP, or at its fixed address if it has none, directly or through the host of `jump`.
+A key pair:: `setup.star` makes one for the project, in `secrets/`, with a `.gitignore` that keeps it out of Git. To use your own, give its public key with `key`, or with `keys` in the file: the module never sees the private one then, and sidera finds it as for any host.
+
+On the servers, the module needs these tools, as `nodes.star` declares:
+
+[cols="1,3"]
+|===
+|When |Tools
+
+|Always |`cloud-init`, on the image; `grep`, `head`, `sleep`, `tail`, `tr` and `wc`, which every system has.
+|For `disks` with `mount` |`blkid`, `mount`, and `mkfs.ext4` or `mkfs.xfs`, from the packages above; `systemctl` and `restorecon`, where the system has them.
+|===
+
+== The file
+
+[source,yaml]
+----
+project: shop
+cloud:
+  auth_url: https://keystone.example.org:5000/v3
+  credential_id: 2b85646eaeb2440c855329abd7563cf9
+  credential_secret: env:OS_SECRET
+  region: RegionOne
+network: { subnet: 10.20.0.0/24, external: public, dns: [192.0.2.53] }
+ssh_from: [192.0.2.0/24]
+
+defaults:
+  image: debian-13
+  flavor: m1.small
+  packages: [curl]
+  vars: { env: prod }
+
+nodes:
+  - name: web-01
+    address: 10.20.0.11
+    floating: true
+    groups: [web, dmz]
+    security_groups: [https]
+  - name: db-01
+    image: rocky-9
+    flavor: m1.large
+    disk: 40GiB
+    groups: [db]
+    vars: { role: primary }
+    disks:
+      - { name: data, size: 100GiB, mount: /var/lib/pgsql, filesystem: xfs }
+      - { name: spare, size: 1TiB }
+----
+
+The whole file is checked before anything is made: an unknown field, a name or an address used twice, an address outside the subnet, a size that is not one. The message names the node. What only the cloud knows, such as the names of images and flavors, is found out by the run.
+
+[cols="2,2,5"]
+|===
+|Field |Default |What it is
+
+|`project` |(required) |The name of what the file makes: the mark on everything, and the name of the security group. At most 34 characters. Give each file one of its own. It is not the project of OpenStack, which comes with the credential.
+|`cloud` |(required) |The cloud, in the table below.
+|`network` |`name:` the project |The network: `name`; `subnet` for a network that the module makes, with `dns`, the list of its resolvers; and `external`, the network that floating IPs come from. With both, the module makes a router between them. Without `subnet`, the network must be there.
+|`ssh_from` |(required) |The networks that SSH may come from. Nothing else reaches the servers from outside, but for what `security_groups` adds.
+|`jump` |none |A host of the fleet to go through to the servers, such as a bastion. The run needs the fleet file that has it.
+|`defaults` |none |Fields for every node: any but `name` and `address`. A list of a node replaces the one here; `vars` are merged.
+|`nodes` |(required) |The servers.
+|===
+
+=== The fields of the cloud
+
+[cols="2,2,5"]
+|===
+|Field |Default |What it is
+
+|`auth_url` |(required) |The address of Keystone, with `/v3`, over `https`.
+|`credential_id` |(required) |The ID of the application credential.
+|`credential_secret` |(required) |A reference to its secret, such as `env:OS_SECRET`, `file:secrets/openstack` or `vault:...`. The secret itself is refused.
+|`region` |the only one |The region.
+|`interface` |`public` |Which addresses of the services to use: `public` or `internal`.
+|`ca_cert` |the system's |A file of the project with the CA of the cloud, if it is a private one.
+|===
+
+=== The fields of a node
+
+[cols="2,2,5"]
+|===
+|Field |Default |What it is
+
+|`name` |(required) |Its name in OpenStack, in the fleet and as a host.
+|`image` |(required) |The image, by name or ID.
+|`flavor` |(required) |The flavor, by name or ID.
+|`disk` |the flavor's |The size of the root disk, a whole number with `GiB` or `TiB`. The root disk is then a volume, deleted with the server.
+|`address` |any |Its IPv4 address in the network.
+|`floating` |`false` |Whether it gets a floating IP, which is then the address of its host. It needs `external` in `network`.
+|`security_groups` |none |More security groups, which must be there.
+|`disks` |none |More disks: `name` (letters and digits), `size`, and `mount` with `filesystem` (`ext4`, the default, or `xfs`). A disk without `mount` is attached and left as it is. Each is a volume named `NODE-DISK`.
+|`zone` |the cloud's |The availability zone.
+|`user` |`deploy` |The login account, with no password.
+|`become` |`sudo` |How it becomes root, without a password: `sudo`, or `doas` where the image's system has a package of this name, such as Alpine and Debian.
+|`keys` |the option `key` |The public keys of the account.
+|`groups`, `vars` |none |As in the fleet.
+|`packages` |none |Packages that cloud-init installs.
+|`timezone` |the image's |Such as `Europe/Rome`.
+|`cloud_init` |none |More of cloud-init's user data, merged last: a list is added to the module's own, anything else replaces it.
+|===
+
+== The course's parameters
+
+`openstack-nodes/setup.star` takes these parameters (`-p NAME=VALUE`):
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`nodes` |`nodes.yaml` |The YAML file.
+|`key` |none |A file of public keys, for the nodes with no `keys`. Without it, a pair is made.
+|`secrets` |`secrets` |The directory of the pair that is made: `ssh` and `ssh.pub`. A pair that is there is kept.
+|`fleet` |`fleet.star` |The fleet file to write, in the project; empty: none. It is replaced on each run; a file that the module did not write is refused. A host whose key was made here names it, as `ssh_key`.
+|`parallel` |`4` |How many servers are made at a time.
+|===
+
+`openstack-nodes/down.star` deletes servers, with their ports and floating IPs:
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`nodes` |`nodes.yaml` |The YAML file.
+|`delete` |(required) |The names of the servers, as JSON: `'delete=["web-01"]'`.
+|`volumes` |`false` |Delete the servers' disks of `disks` too, with their data. Without it they stay, the server is shut down before it is deleted, and a node made again under the same name gets them back.
+|===
+
+`openstack-nodes/power.star` stops, starts or restarts one server, and returns the state of each:
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`nodes` |`nodes.yaml` |The YAML file.
+|`node` |none |The server. Empty changes none.
+|`state` |`running` |What it becomes: `running`, `stopped` or `restarted`. Its system is asked to shut down, and the power is cut if it does not in a minute.
+|===
+
+`openstack-nodes/teardown.star` deletes for good all that a file made, with the data: the servers, also those that left the file, their disks, ports and floating IPs, the security group, and the network with its router if the module made them. It empties the fleet file that `setup.star` wrote for that project. The SSH key stays, and opens nothing any more.
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`nodes` |`nodes.yaml` |The YAML file.
+|`project` |(required) |The project of the file, to confirm.
+|`fleet` |`fleet.star` |The fleet file to empty; empty: none. One of another project is left alone.
+|===
+
+== Changes
+
+[cols="3,5"]
+|===
+|What changes in the file |What the run does
+
+|A new node, a new disk, `floating`, `security_groups`, `ssh_from`, `dns` |Applies it.
+|A larger disk of `disks` |Grows the volume, if the cloud can do so while it is in use. The file system in it stays as it was.
+|`groups`, `vars` |Writes them to the fleet file.
+|`address` |Refuses, before anything changes: it takes a new server. Delete the old one first.
+|`image`, `flavor`, a smaller disk of `disks` |Refuses, naming what differs: it takes a new server, or a new disk. Delete the old one first.
+|A disk taken away |Refuses, before anything changes: unmount it and detach it by hand first.
+|`user`, `become`, `keys`, `packages`, `timezone`, `cloud_init` |Nothing on a server that is there, and says nothing: cloud-init reads them at the first start only. Make the change with a course.
+|`disk`, `zone` |Nothing on a server that is there, and says nothing: only its creation sets them.
+|`floating` taken away |Uses the fixed address from then on. The floating IP stays until the server is deleted.
+|A node taken away |Names it in a warning, and leaves the server.
+|===
+
+A disk that holds anything is never formatted, and a disk is not mounted over a directory that holds files.
+
+== Functions
+
+`openstack-nodes/nodes.star` holds the module; `setup.star`, `down.star`, `power.star` and `teardown.star` are the courses that apply it as it is.
+
+`setup(there, reader, nodes, ...)`:: What `setup.star` does, for a course that goes on with the hosts in the same run: `there` is `ctx.fleet`, and `nodes` the YAML file. `reader` is a function of the course that gives the text of a file of the project, by its name: a module from Git reads the files of its own repository only. It takes `key`, `secrets`, `fleet_file` and `parallel`, and returns the set of the hosts. Those that the fleet file has already are the hosts of the fleet.
+`unset(spec, reader, fleet_file)`:: Empties the fleet file that `setup()` wrote for this project.
+`read(text)`:: Checks the YAML text of a file of servers, and returns what the other functions take.
+`check(data)`:: The same for data that a course has made itself.
+`connect(spec)`:: The cloud of the file, as the owner of what the file makes.
+`machines(os, spec, ...)`:: Makes or completes the network and the servers, and returns for each server a dict of what `host()` takes, in the order of the file. It takes `key`, the text of the public keys, and `parallel`. It does not log in to them.
+`ready(os, spec, h)`:: Waits until the server of the host `h` can be used, and mounts its disks.
+`fleet(made, project)`:: The text of a fleet file, from what `machines()` returned. With `project` it names the project, for `unset()`.
+`remove(os, spec, names, volumes = False)`:: Deletes servers that this file made.
+`teardown(os, spec)`:: Deletes all that the file made. A second run finds nothing to do.
+`states(os, spec)`:: The state in Nova of each server that this file made, by name, such as `ACTIVE`.
+`power(os, spec, name, state)`:: Starts a server (`running`), or stops it (`stopped`). It returns whether that changed it.
+`main(ctx)`:: The courses.
+
+== A course
+
+[source,python]
+----
+load("@op//local", "local")
+load("@op//pkg", "pkg")
+load("@git//github.com/dihedron/sidera-module-library:openstack-nodes/nodes.star@v0.13.0",
+     "setup")
+
+REQUIRES = requires(
+    sidera = "[0.19.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.13.0,)"},
+)
+TOOLS = tools(provides = provides(packages = ["nginx"]))
+
+def main(ctx):
+    reader = lambda f: local.read(src = f).out.content
+    hosts = setup(ctx.fleet, reader, nodes = "nodes.yaml")
+    web = hosts.filter(lambda h: "web" in h.groups).as_user("root")
+    parallel(web, lambda h: pkg.package(h, name = "nginx"))
+----
+
+The project pins the plugin `openstack` in its `sidera.lock`, with `sidera plugin install`.
+
+== Security
+
+* What the module makes carries the mark `openstack-nodes-PROJECT`. An object of the same name without it is refused, neither adopted nor deleted. Whoever can change the project of OpenStack can also write this mark: it keeps mistakes away, not people.
+* The security group lets in SSH from `ssh_from`, and everything among the servers of the file. There is no default for `ssh_from`.
+* The secret of the credential is not in the file: only its reference is. Whoever has it can do in the project what its user can: use an application credential, which has one project and can be revoked.
+* The host keys come from the server's console through the API, so another machine that takes its address is not accepted. Whoever controls the cloud controls the servers, and their keys.
+* The private key that the module makes is a file of the project, with mode `0600`: whoever reads it can log in to the servers and become root there. For more than a trial, use a key of your own, or an `ssh_key` in Vault or SOPS.
+* `vars` and `cloud_init` are not for secrets: the first are written to the fleet file (mode `0600`), and every process of the server can read the second from the metadata service. Give a secret to a later course by its reference, such as `secret("vault:...")`.
+
+== Tests
+
+`sidera course test openstack-nodes` runs `openstack-nodes/nodes_test.star` against a mocked OpenStack: the example above, each error of the file, a first run, a network that is there, the disks, cloud-init that fails, another address, a jump host, a shutdown before a deletion that keeps the disks, the key and the fleet file of a new project, the power, and the deletion of a server and of everything.
+
+== On the lab
+
+Applied on 2026-12-28 with sidera 0.19.1 to the cloud of the module `devstack`, with two Ubuntu 24.04 servers of 1 GiB, one with a data disk in `xfs`, reached at their floating IPs through a jump host.
+
+* `setup.star` made the key, the network, the router, the servers and the fleet file in 80 s. A second run changed nothing.
+* `down.star` deleted a server and kept its disk. The next `setup.star` made the server again, and mounted the disk with the data in it.
+* Another address for a server was refused before anything changed.
+* `power.star` restarted a server. `teardown.star` refused the name of another project, then deleted everything in 12 s, and found nothing to do the second time.
+
+== Limits
+
+* Servers only, on Linux images with cloud-init: no BSD, and no servers of Ironic.
+* IPv4 only, and one network for each server.
+* One project of OpenStack for each file.
+* A disk that grows does not grow its file system: use `resize2fs` or `xfs_growfs` on the server.
+* The host keys are read from the console only by the run that makes the server, as whoever is root there can print any key later. If that run is cut short before it has them, the next one says so: delete the server with `down.star`, and run again.
