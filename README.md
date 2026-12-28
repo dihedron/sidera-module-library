@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo/sidera.svg" width="96" height="96" alt="sidera: a white four-pointed star with an S cut out of it, in a starry sky"></p>
+
 # sidera-module-library
 
 Modules for [sidera](https://github.com/dihedron/sidera), the agentless automation engine: recipes to apply as they are, or to load into your own courses.
