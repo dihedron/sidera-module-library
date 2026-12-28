@@ -31,7 +31,7 @@ The plugin: `sidera plugin install lxd@VERSION FILE` here, with the binary of a 
 
 ## The BSDs
 
-LXD's plugin does not make their machines, as LXD has no agent for a BSD: they are those of the engine's own lab, in a checkout of sidera. `LAB_BSD` names its state directory. `bsd`, `mix` and `bid` take the same machines, so run one at a time, with `lab.sh reset` in between. `bid` puts Keycloak on two of them: give `freebsd` and `openbsd` 2 GiB of memory each first. The two networks reach each other through NAT, which etcd's members refuse, so `mix` gives `freebsd` a second network card, 10.245.0.51.
+LXD's plugin does not make their machines, as LXD has no agent for a BSD: they are those of the engine's own lab, in a checkout of sidera. `LAB_BSD` names its state directory. `bsd`, `mix` and `bid` take the same machines, so run one at a time, with `lab.sh reset` in between. `bid` puts Keycloak on two of them: give `freebsd` and `openbsd` 2 GiB of memory each first, and stop them for it with `lxc stop`, without `-f`: FreeBSD without a clean shutdown can lose its `resolv.conf`. The two networks reach each other through NAT, which etcd's members refuse, so `mix` gives `freebsd` a second network card, 10.245.0.51.
 
 ```bash
 ../sidera/test/lab/bsd/lab.sh reset

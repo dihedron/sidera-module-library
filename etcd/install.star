@@ -17,7 +17,7 @@ PARAMS = params(
     hosts = param.string(default = "group:etcd", doc = "the members: 1, 3 or 5 hosts"),
     tls = param.string(default = "", doc = "directory of the project with ca.crt, NAME.crt and NAME.key; empty: the course makes them"),
     secrets = param.string(default = "secrets", doc = "the directory of the project for what the course makes"),
-    version = param.string(default = "3.6.5", doc = "etcd's release"),
+    version = param.string(default = "3.6.18", doc = "etcd's release"),
     name = param.string(default = "etcd", doc = "the name of the cluster"),
 )
 
