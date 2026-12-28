@@ -6,8 +6,8 @@ load("@op//pkg", "pkg")
 load("@op//system", "system")
 
 TOOLS = tools(
-    required = ["blkid", "journalctl", "lsblk", "mkfs.ext4", "mktemp", "mount", "sync", "systemctl", "tar", "tr", "umount", "wipefs"],
-    provides = provides(packages = ["lvm2"], tools = ["lvcreate", "pvcreate", "vgcreate", "vgs"]),
+    required = ["blkid", "journalctl", "lsblk", "mkfs.ext4", "mktemp", "mount", "sync", "systemctl", "tr", "umount", "wipefs"],
+    provides = provides(packages = ["lvm2", "tar"], tools = ["lvcreate", "pvcreate", "tar", "vgcreate", "vgs"]),
 )
 
 # By mount point: the volume, its share of the disk in percent, and the mount options.
@@ -48,7 +48,7 @@ def storage(h, disk, mounted):
         return False
     if len(missing) != len(VOLUMES):
         fail("%s: some of %s are mounted already: finish it by hand" % (h.name, ", ".join(VOLUMES.keys())))
-    pkg.package(h, name = "lvm2")
+    pkg.package(h, names = ["lvm2", "tar"])
     cmd.ensure(
         h,
         src = "cis/rocky-9/rules/storage_group.sh",
