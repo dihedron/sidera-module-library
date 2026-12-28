@@ -1,10 +1,11 @@
-"""Starts, stops or restarts a server, or says how each one is.
+"""Starts a server, stops it or puts it aside, or says how each one is.
 
   sidera course apply openstack-nodes/power.star
   sidera course apply -p node=web-01 -p state=stopped openstack-nodes/power.star
 
 It works on the servers that openstack-nodes/setup.star made. Without a node it
-changes nothing.
+changes nothing. stopped and restarted shut the server down; off cuts its power, as
+when a server fails; paused freezes it, and shelved frees its host.
 """
 
 load("@op//local", "local")
@@ -15,7 +16,7 @@ REQUIRES = requires(sidera = "[0.19.0,)")
 PARAMS = params(
     nodes = param.string(default = "nodes.yaml", doc = "the YAML file that describes the servers"),
     node = param.string(default = "", doc = "the server; empty: change none"),
-    state = param.string(enum = ["running", "stopped", "restarted"], default = "running", doc = "what it becomes"),
+    state = param.string(enum = ["running", "stopped", "off", "restarted", "paused", "shelved"], default = "running", doc = "what it becomes"),
 )
 
 def main(ctx):
@@ -31,9 +32,9 @@ def main(ctx):
     spec = read(local.read(src = p.nodes).out.content)
     os = connect(spec)
     if p.node:
-        # running and restarted start it, which changes nothing on a server that runs
-        if p.state != "running":
+        if p.state == "restarted":
             power(os, spec, p.node, "stopped")
-        if p.state != "stopped":
             power(os, spec, p.node, "running")
+        else:
+            power(os, spec, p.node, p.state)
     return states(os, spec)

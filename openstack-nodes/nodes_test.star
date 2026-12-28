@@ -4,6 +4,7 @@ sidera course test openstack-nodes
 """
 
 load("//openstack-nodes/nodes.star", "DISKS", "HEADER", "OWNER", "check", "connect", "fleet", "machines", "power", "read", "ready", "remove", "setup", "states", "unset")
+load("//openstack-nodes/power.star", power_course = "main")
 load("//openstack-nodes/teardown.star", take_down = "main")
 
 KEY = "ssh-ed25519 AAAAC3Nz admin@example.org"
@@ -202,7 +203,7 @@ def test_remove(ctx):
 
 def test_remove_keeps_what_was_written(ctx):
     disk = {DISKS: "data"}
-    cloud(there = {"server": [mine("db-01", metadata = disk), mine("db-02", metadata = disk, status = "ERROR"), mine("web-01")]})
+    cloud(there = {"server": [mine("db-01", metadata = disk, status = "PAUSED"), mine("db-02", metadata = disk, status = "ERROR"), mine("web-01")]})
     spec = read(TEXT)
     os = connect(spec)
 
@@ -251,7 +252,15 @@ def test_states_and_power(ctx):
     assert.true(power(os, spec, "web-01", "stopped"))
     assert.eq([(s["name"], s["state"], s["image"]) for s in args("server")], [("web-01", "stopped", None)])
     assert.fails(lambda: power(os, spec, "x", "running"), "no server of the project shop: it has web-01")
-    assert.fails(lambda: power(os, spec, "web-01", "paused"), "want running or stopped")
+    assert.fails(lambda: power(os, spec, "web-01", "absent"), "want running, stopped, off, paused or shelved")
+
+def test_power_course(ctx):
+    cloud(there = {"server": [mine("web-01")]})
+    files()
+    for state, want in [("restarted", ["stopped", "running"]), ("off", ["off"]), ("paused", ["paused"]), ("shelved", ["shelved"]), ("running", ["running"])]:
+        before = len(args("server"))
+        assert.eq(power_course(struct(params = struct(nodes = "nodes.yaml", node = "web-01", state = state))), {"web-01": "ACTIVE"})
+        assert.eq([s["state"] for s in args("server")[before:]], want)
 
 def test_jump(ctx):
     cloud()

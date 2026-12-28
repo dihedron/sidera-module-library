@@ -571,7 +571,7 @@ def remove(os, spec, names, volumes = False):
     if not volumes:
         # Nova deletes a server as if its power was cut, and a system keeps what was
         # written in memory for up to half a minute.
-        running = [o["name"] for o in _list(os, spec, "server") if o["status"] == "ACTIVE" and o["metadata"].get(DISKS)]
+        running = [o["name"] for o in _list(os, spec, "server") if o["status"] in ("ACTIVE", "PAUSED") and o["metadata"].get(DISKS)]
         join([spawn(power, os, spec, name, "stopped") for name in names if name in running])
     # All at once: each is deleted by itself.
     join([spawn(openstack.server, os, name = name, state = "absent", _timeout = "10m") for name in names])
@@ -634,31 +634,36 @@ def states(os, spec):
     return {o["name"]: o["status"] for o in _list(os, spec, "server")}
 
 def power(os, spec, name, state):
-    """Starts or stops a server.
+    """Starts a server, stops it, or puts it aside.
 
-    Nova asks the system of the server to shut down, and cuts the power if it does not
-    in a minute.
+    "stopped" shuts it down: Nova asks its system, and cuts the power if it is not down
+    in a minute. "off" cuts the power, as when a server fails. Nova does that with a
+    hard reboot, and stops the server while it starts again, so its services may run for
+    up to a minute. "paused" freezes it in the memory of its host. "shelved" shuts it
+    down, stores its root disk as an image and frees its host. "running" brings it back
+    from any of them.
 
     Args:
       os (endpoint): what connect() returned.
       spec (struct): what read() returned.
       name (string): the server.
-      state (enum{running,stopped}): what it becomes.
+      state (enum{running,stopped,off,paused,shelved}): what it becomes.
 
     Returns:
       bool: True if it changed.
 
     Fails:
-      When the file has made no server with that name.
+      When the file has made no server with that name. When one that is down or shelved
+      is to be paused.
 
     Example:
       power(os, spec, "web-01", "stopped")
       power(os, spec, "web-01", "running")
     """
-    if state not in ("running", "stopped"):
-        fail("%s: state %r: want running or stopped" % (name, state))
+    if state not in ("running", "stopped", "off", "paused", "shelved"):
+        fail("%s: state %r: want running, stopped, off, paused or shelved" % (name, state))
     there = states(os, spec)
     if name not in there:
         fail("%s: no server of the project %s: it has %s" % (name, spec.project, ", ".join(sorted(there)) or "none"))
     # Nothing but the state is given, so nothing else of the server changes.
-    return openstack.server(os, name = name, state = state, _timeout = "10m").changed
+    return openstack.server(os, name = name, state = state, _timeout = "30m").changed

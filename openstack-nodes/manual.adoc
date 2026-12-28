@@ -167,7 +167,7 @@ The whole file is checked before anything is made: an unknown field, a name or a
 |`volumes` |`false` |Delete the servers' disks of `disks` too, with their data. Without it they stay, the server is shut down before it is deleted, and a node made again under the same name gets them back.
 |===
 
-`openstack-nodes/power.star` stops, starts or restarts one server, and returns the state of each:
+`openstack-nodes/power.star` starts one server, stops it or puts it aside, and returns the state of each:
 
 [cols="2,2,5"]
 |===
@@ -175,7 +175,19 @@ The whole file is checked before anything is made: an unknown field, a name or a
 
 |`nodes` |`nodes.yaml` |The YAML file.
 |`node` |none |The server. Empty changes none.
-|`state` |`running` |What it becomes: `running`, `stopped` or `restarted`. Its system is asked to shut down, and the power is cut if it does not in a minute.
+|`state` |`running` |What it becomes, of the states below.
+|===
+
+[cols="1,6"]
+|===
+|State |What happens
+
+|`running` |Starts the server, or brings it back from any of the others.
+|`stopped` |Its system is asked to shut down, and the power is cut if it is not down in a minute.
+|`restarted` |The same, and then a start.
+|`off` |The power is cut, and what was only in memory is lost, as when a server fails. Nova does it with a hard reboot and then stops the server, so its services may run again for up to a minute: in a cluster, the member may join again in that time.
+|`paused` |The server is frozen in the memory of its host. One that is down or shelved is refused.
+|`shelved` |The server is shut down, its root disk is stored as an image of the project, and its host is freed. Its disks and addresses stay; an ephemeral or a swap disk does not. Whoever may read the images of the project can read the root disk.
 |===
 
 `openstack-nodes/teardown.star` deletes for good all that a file made, with the data: the servers, also those that left the file, their disks, ports and floating IPs, the security group, and the network with its router if the module made them. It empties the fleet file that `setup.star` wrote for that project. The SSH key stays, and opens nothing any more.
@@ -224,7 +236,7 @@ A disk that holds anything is never formatted, and a disk is not mounted over a 
 `remove(os, spec, names, volumes = False)`:: Deletes servers that this file made.
 `teardown(os, spec)`:: Deletes all that the file made. A second run finds nothing to do.
 `states(os, spec)`:: The state in Nova of each server that this file made, by name, such as `ACTIVE`.
-`power(os, spec, name, state)`:: Starts a server (`running`), or stops it (`stopped`). It returns whether that changed it.
+`power(os, spec, name, state)`:: Starts a server (`running`), shuts it down (`stopped`), cuts its power (`off`), freezes it (`paused`) or frees its host (`shelved`). It returns whether that changed it.
 `main(ctx)`:: The courses.
 
 == A course
@@ -271,7 +283,7 @@ Applied on 2026-12-28 with sidera 0.19.1 to the cloud of the module `devstack`, 
 * `setup.star` made the key, the network, the router, the servers and the fleet file in 80 s. A second run changed nothing.
 * `down.star` deleted a server and kept its disk. The next `setup.star` made the server again, and mounted the disk with the data in it.
 * Another address for a server was refused before anything changed.
-* `power.star` restarted a server. `teardown.star` refused the name of another project, then deleted everything in 12 s, and found nothing to do the second time.
+* `power.star` took a server through all its states. To shelve it took 131 s and to bring it back 255 s, on a cloud in one virtual machine, most of it for the image. `teardown.star` refused the name of another project, then deleted everything in 12 s, and found nothing to do the second time.
 
 == Limits
 
