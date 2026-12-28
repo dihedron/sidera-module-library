@@ -7,3 +7,6 @@
 
 # the lab's fleet, keys and certificates
 /lab/.state/
+
+# the CIS rules of Ubuntu 26.04 (cis/ubuntu-26.04/content.sh)
+/ssg-ubuntu2604-ds.xml

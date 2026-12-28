@@ -2,6 +2,9 @@
 # the one in use, with its features, or of the smallest, which knows local
 # accounts only.
 
+# smallest: Rocky Linux 9 calls it minimal, and 10 local.
+smallest() { authselect list | sed -n -E 's/^- (minimal|local)[[:space:]].*/\1/p'; }
+
 check() {
 	authselect check
 	now=$(authselect current --raw)
@@ -10,7 +13,7 @@ check() {
 }
 
 apply() {
-	now=$(authselect current --raw 2>/dev/null) || now=minimal
+	now=$(authselect current --raw 2>/dev/null) || now=$(smallest)
 	case $now in
 	custom/*) ;;
 	*)
