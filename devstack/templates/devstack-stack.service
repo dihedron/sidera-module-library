@@ -1,0 +1,14 @@
+# Written by sidera. It makes the cloud, once: nothing starts it at boot.
+[Unit]
+Description=DevStack's stack.sh
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=stack
+WorkingDirectory=/opt/stack/devstack
+Environment=HOME=/opt/stack
+ExecStart=/usr/local/sbin/devstack-stack
+TimeoutStartSec=infinity
+# what stack.sh leaves running is of units of its own
+KillMode=process

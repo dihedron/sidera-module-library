@@ -10,7 +10,7 @@ TRUFFLEHOG_IMAGE := ghcr.io/trufflesecurity/trufflehog:latest
 COURSES := $(shell grep -rl --include='*.star' '^def main(ctx)' . | grep -v -e '/\.sidera/' -e '^\./lab/' | sort)
 # what a project can load: all but the tests and the courses of the lab
 MODULES := $(shell find . -name '*.star' -not -name '*_test.star' -not -path './.sidera/*' -not -path './build/*' -not -path './lab/*' | sort)
-SCRIPTS := $(shell find . -name '*.sh' -not -path './.sidera/*' -not -path './build/*' -not -path './docs/*' | sort)
+SCRIPTS := $(shell find . -name '*.sh' -not -path './.sidera/*' -not -path './build/*' -not -path './docs/*' -not -path './.github/*' | sort)
 
 .PHONY: help
 help: ## list the targets

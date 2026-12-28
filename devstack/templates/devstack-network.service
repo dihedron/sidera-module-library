@@ -1,0 +1,14 @@
+# Written by sidera. DevStack gives the public bridge its address with plain
+# commands, which a restart of the machine undoes; this does them again.
+[Unit]
+Description=Address and NAT of DevStack's public network
+After=network-online.target ovsdb-server.service ovs-vswitchd.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/devstack-network {{.gateway}} {{.floating}}
+
+[Install]
+WantedBy=multi-user.target
