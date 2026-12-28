@@ -11,8 +11,8 @@ load("@op//user", "user")
 load("//cis/rocky-9/rules/common.star", "conf", "put", "settings")
 
 TOOLS = tools(
-    required = ["chage", "grep", "sshd", "systemctl", "systemd-run", "tar", "visudo"],
-    provides = provides(packages = ["pam", "authselect", "libpwquality"], tools = ["authselect"]),
+    required = ["chage", "grep", "sshd", "systemctl", "systemd-run", "visudo"],
+    provides = provides(packages = ["pam", "authselect", "libpwquality", "tar"], tools = ["authselect", "tar"]),
 )
 
 # What sshd is told at both levels. Its algorithms come from the system-wide policy of
@@ -143,7 +143,7 @@ def pam(h, level):
     Example:
       pam(h, 1)
     """
-    pkg.package(h, names = ["pam", "authselect", "libpwquality"])
+    pkg.package(h, names = ["pam", "authselect", "libpwquality", "tar"])  # tar: sudo_password keeps the old rules with it
     put(h, "/etc/security/pwquality.conf", conf("quality of passwords", [
         "minlen = 14",
         "minclass = 4",
