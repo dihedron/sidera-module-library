@@ -7,10 +7,12 @@ load("//firewall/firewall.star", "closed", "no_rules", "opened", "rules")
 
 def world(client = "10.1.2.3", port = 22, others = [], changed = False):
     """A host: where sidera comes from and to which port, what else filters, and whether
-    anything differs."""
+    anything differs, the rules that it has loaded included."""
     def query(c):
         if c.args.get("src") == "firewall/scripts/others.sh":
             return {"returns": {"stdout": "".join([o + "\n" for o in others])}}
+        if c.args.get("src") == "firewall/scripts/loaded.sh":
+            return {"returns": {"stdout": "" if changed else "yes\n"}}
         return {"returns": {"stdout": "%s 50000 10.1.2.4 %d" % (client, port) if client else ""}}
 
     mock.op("cmd.query", answer = query)
@@ -89,7 +91,11 @@ def test_rules(ctx):
     src, args = scripts()[0]
     assert.eq(src, "firewall/scripts/load.sh")
     assert.contains(c.args["data"], "chain version_%s {" % args[0])
-    assert.eq(mock.calls("cmd.sh"), [])
+    # they are tried first, and only when they differ
+    assert.eq([c.args["src"] for c in mock.calls("cmd.sh")], ["firewall/scripts/try.sh"])
+    world()
+    assert.true(not rules(a(), [SSH]))
+    assert.eq(len(mock.calls("cmd.sh")), 1)
 
 def test_versions(ctx):
     world()

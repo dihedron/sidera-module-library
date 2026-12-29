@@ -27,9 +27,9 @@ It has functions and no courses. Each checks first, so a second run changes noth
 
 == What it needs
 
-sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debian, Ubuntu or Enterprise Linux, with systemd.
+sidera 0.24.0, and root on the hosts: the functions take it with `_become`. Debian, Ubuntu or Enterprise Linux, with systemd.
 
-`opened` and `closed` need a firewall that runs: `firewall-cmd` of `firewalld`, or `ufw`. `rules` installs the package `nftables`, for `nft`. `firewall.star` declares these in `TOOLS`, and `systemctl`, `grep` and `tr`. It asks `docker` and `podman`, where they are, which ports they publish.
+`opened` and `closed` need a firewall that runs: `firewall-cmd` of `firewalld`, or `ufw`. `rules` installs the package `nftables`, for `nft`. `firewall.star` declares these in `TOOLS`, and `systemctl`, `systemd-run`, `grep` and `tr`. It asks `docker` and `podman`, where they are, which ports they publish.
 
 == Functions
 
@@ -47,7 +47,7 @@ sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debi
 load("@git//github.com/dihedron/sidera-module-library:firewall/firewall.star@v0.15.0",
      "rules")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(sidera = "[0.24.0,)")
 
 def main(ctx):
     for h in ctx.fleet.select("group:web"):
@@ -76,6 +76,8 @@ nftables checks the file first, and then replaces the old rules by the new ones 
 
 The module asks the host where sidera's own SSH connection comes from, and to which port. A list that would not accept a new connection like it is refused, before anything changes. With a jump host that is the address of the jump host.
 
+Then it tries the new rules. The host loads them for a minute, sidera logs in once more, and only after that do they stay. If sidera cannot, the run fails, and the host goes back to its old rules by itself, or to none if it had none. This also catches what no list shows, such as an address that changes on the way. The connection that sidera has open would say nothing, as a firewall lets it go on.
+
 It knows of nobody else. Think of your colleagues, the monitoring, the backup and the other members of a cluster.
 
 === Beside another firewall
@@ -97,6 +99,7 @@ The same holds for virtual machines and networks behind the host. What the host 
 |File |What it is
 
 |`/etc/sidera-firewall.nft` |The rules
+|`/etc/sidera-firewall.next` |The rules that the last run wanted; the same, unless they locked sidera out
 |`/etc/systemd/system/sidera-firewall.service` |Loads them
 |===
 
