@@ -34,7 +34,7 @@ root="$(dirname "$lab")"
 state="$lab/.state"
 SIDERA="${SIDERA:-sidera}"
 PROJECT=sidera-modules-lab
-LEG=10.245.0.51 # of freebsd, on the network of the other machines
+LEG=10.244.0.51 # of freebsd, on the network of the other machines
 SHARES=5 THRESHOLD=3
 LAB_GROUPS="${LAB_GROUPS:-db iam bao el}"
 OPENBAO="bao el bsd mix" # the groups with an OpenBao cluster
@@ -181,7 +181,7 @@ iam() {
 		-p postgres_password=env:PG_PASSWORD -p pg_replicator_password=env:REPL_PASSWORD
 	module "$@" -p ldap=group:identity -p keycloak=group:identity -p db=group:db -p keycloak_url=https://id.modules.lab:8443 \
 		-p realm=people -p realm_export=lab/files/people.json -p epel=true -p tls=lab/.state/pki -p domain=example.org \
-		-p "db_clients=$(if has bid; then echo '["10.245.0.1/32"]'; else echo '[]'; fi)" iam/install.star
+		-p "db_clients=$(if has bid; then echo '["10.244.0.1/32"]'; else echo '[]'; fi)" iam/install.star
 	! has iam || module "$@" -p ldap=host:iam4 -p keycloak=host:iam5 -p keycloak_url=https://id.modules.lab:8443 \
 		-p realm=people -p realm_export=lab/files/people.json -p tls=lab/.state/pki -p domain=example.org iam/install.star
 }
@@ -205,6 +205,8 @@ up)
 	for t in lxc jq openssl gpg ssh-agent ssh-keygen "$SIDERA"; do
 		command -v "$t" >/dev/null || die "$t not found"
 	done
+	! { has bao || has el; } || lxc --project default image info sidera-rocky10 </dev/null >/dev/null 2>&1 ||
+		die "no LXD image sidera-rocky10: make it with test/lab/rocky10.sh of sidera"
 	mkdir -p "$state"
 	chmod 700 "$state"
 	[ -f "$state/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C "$PROJECT" -f "$state/id_ed25519"

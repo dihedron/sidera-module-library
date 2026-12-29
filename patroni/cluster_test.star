@@ -295,6 +295,20 @@ def test_certificates_that_miss_their_ca(ctx):
     assert.fails(lambda: settings(etcd_certs = {"db1": "CERT"}), "without the CA")
     assert.fails(lambda: settings(etcd_endpoints = ["10.0.0.9:2379"]), "needs etcd_ca")
 
+def test_certificates_that_python_refuses(ctx):
+    installed()
+    old = query("", READY, "", False)
+
+    def answer(c):
+        if c.args["src"] == "patroni/scripts/strict.sh":
+            return {"returns": {"stdout": "CA cert does not include key usage extension\n" if c.host == "db2" else ""}}
+        return old(c)
+
+    mock.op("cmd.query", answer = answer)
+    hosts = nodes()
+    assert.fails(lambda: cluster(hosts, config(hosts)), "db2: Python 3.13 and later refuse the certificate, or its CA: CA cert does not include key usage extension")
+    assert.eq(mock.calls("file.content") + mock.calls("pkg.package"), [])
+
 def test_etcd_elsewhere(ctx):
     installed()
     hosts = nodes()

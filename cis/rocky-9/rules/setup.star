@@ -62,7 +62,7 @@ def block_modules(h, title, names):
     put(h, "/etc/modprobe.d/cis-%s.conf" % title, conf(title, lines))
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/setup_modules.sh",
+        src = "cis/scripts/setup_modules.sh",
         args = names,
         _name = "unload " + title + " modules",
     )
@@ -97,12 +97,22 @@ def filesystems(h, p, mounted):
         _name = "/dev/shm options",
     )
 
-    # A mount over a /tmp in use hides its files, so it waits for a restart.
-    if "/tmp" in mounted:
+    # The administrator's own /tmp, of /etc/fstab, stays as it is: findings() says
+    # when it lets programs start.
+    if cmd.query(h, script = "findmnt --fstab -n /tmp || true").out.stdout:
         return []
     put(h, "/etc/systemd/system/tmp.mount", TMP_MOUNT)
     service.service(h, name = "tmp.mount", enabled = True, daemon_reload = True)
-    return ["/tmp on tmpfs"]
+    if "/tmp" not in mounted:
+        # A mount over a /tmp in use hides its files, so it waits for a restart.
+        return ["/tmp on tmpfs"]
+    cmd.ensure(
+        h,
+        check = 'findmnt -no OPTIONS /tmp | grep -qw noexec',
+        script = "mount -o remount,nodev,nosuid,noexec /tmp",
+        _name = "/tmp options",
+    )
+    return []
 
 def selinux(h, level):
     """Keeps SELinux on, with the targeted policy; level 2 has it enforce (1.3).
@@ -153,7 +163,7 @@ def bootloader(h, p):
         return []
     changed = cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/setup_bootloader.sh",
+        src = "cis/scripts/setup_bootloader.sh",
         args = ["audit=1", "audit_backlog_limit=8192"],
         _name = "kernel command line",
     ).changed

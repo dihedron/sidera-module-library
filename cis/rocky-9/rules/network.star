@@ -100,13 +100,13 @@ def sysctl(h, p):
     put(h, path, conf("kernel parameters", settings(values, " = ")))
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/network_sysctl.sh",
+        src = "cis/scripts/network_sysctl.sh",
         args = [path],
         _name = "kernel parameters set elsewhere",
     )
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/network_sysctl_load.sh",
+        src = "cis/scripts/network_sysctl_load.sh",
         args = [path],
         _name = "load kernel parameters",
     )
@@ -134,7 +134,8 @@ def firewall(h, p):
     changed = put(h, "/etc/firewalld/zones/public.xml", template.render(ZONE, ports = ports), mode = "0600")
     changed = put(h, "/etc/firewalld/zones/trusted.xml", TRUSTED, mode = "0600") or changed
     file.line(h, path = "/etc/firewalld/firewalld.conf", line = "DefaultZone=public", match = "^DefaultZone=")
-    cmd.query(h, script = "firewall-offline-cmd --check-config", _name = "check the zones")
+    # a simulation on a host without firewalld has nothing to check
+    cmd.query(h, script = "! command -v firewall-offline-cmd >/dev/null || firewall-offline-cmd --check-config", _name = "check the zones")
     service.service(h, name = "nftables", state = "stopped", masked = True)
     service.service(h, name = "firewalld", state = "started", enabled = True)
     if changed:

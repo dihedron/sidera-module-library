@@ -51,7 +51,7 @@ def storage(h, disk, mounted):
     pkg.package(h, names = ["lvm2", "tar"])
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/storage_group.sh",
+        src = "cis/scripts/storage_group.sh",
         args = [disk],
         _name = "volume group",
     )
@@ -65,7 +65,7 @@ def storage(h, disk, mounted):
         )
     cmd.sh(
         h,
-        src = "cis/rocky-9/rules/storage_copy.sh",
+        src = "cis/scripts/storage_copy.sh",
         args = ["%s=%s" % (name, path) for path, (name, _, _) in VOLUMES.items()],
         _timeout = "1h",
         _name = "copy /home and /var",

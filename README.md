@@ -8,7 +8,9 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | --- | --- |
 | [`certs`](certs) | The certificates and passwords that a cluster makes for itself: loaded by `etcd` and `patroni` |
 | [`cis/ubuntu-24.04`](cis/ubuntu-24.04) | CIS hardening of Ubuntu 24.04, level 1 or 2, and its score with OpenSCAP |
+| [`cis/ubuntu-26.04`](cis/ubuntu-26.04) | CIS hardening of Ubuntu 26.04, level 1 or 2, and its score with OpenSCAP |
 | [`cis/rocky-9`](cis/rocky-9) | CIS hardening of Rocky Linux 9, level 1 or 2, and its score with OpenSCAP |
+| [`cis/rocky-10`](cis/rocky-10) | CIS hardening of Rocky Linux 10, level 1 or 2, and its score with OpenSCAP |
 | [`devstack`](devstack) | A small OpenStack cloud on one machine, with DevStack, to develop and test against |
 | [`etcd`](etcd) | An etcd cluster, over mutual TLS |
 | [`iam`](iam) | `openldap` and `keycloak` together, on one host each or as clusters: the people of the directory log in to a realm |
@@ -24,7 +26,23 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.12.0: needs sidera 0.18.0 or later for the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni` and `patroni-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.13.0: needs sidera 0.18.0 or later for `devstack` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni` and `patroni-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.13.0:
+
+- **[`devstack`](devstack)**, a new module: a small OpenStack cloud on one Ubuntu 24.04 machine, over TLS, to develop and test against. It comes back after a restart of the machine.
+- **[`cis/ubuntu-26.04`](cis/ubuntu-26.04) and [`cis/rocky-10`](cis/rocky-10)**, new modules. Ubuntu 26.04 passes every rule of both levels, of profiles that are still a draft; Rocky Linux 10 passes all but two, which are wrong in the profile.
+- **Tested on Ubuntu 26.04 and Rocky Linux 10**: `etcd`, `kafka`, `keycloak`, `openbao`, `openldap` and `patroni`, in clusters with other systems.
+- `patroni` refuses certificates of your own that Python 3.13 and later do not take, before it changes a host. Ubuntu 26.04 has Python 3.14, and Patroni waited there for an etcd that it did not trust.
+- `lxd-nodes/power.star` has the state `off`, which cuts the power. `stopped` and `restarted` now shut the machine down first, and so does `down.star` before it deletes a machine whose disks stay.
+- **Fixed** in the `cis` modules: a `/tmp` that the system mounts in memory by itself let programs start; Rocky Linux without `tar` needed two runs; and a simulation stopped on a host without firewalld or auditd.
+
+Before upgrading from 0.12.0:
+
+- `lxd-nodes` and `patroni-lxd` need version 0.8.0 of the [lxd plugin](https://github.com/dihedron/sidera-lxd-plugin/releases): install it from its release first.
+- `lxd-nodes/power.star -p state=stopped` cut the power until now. Give `state=off` where you want that.
+- `patroni` with a CA of your own: the CA needs the extension `keyUsage` with `keyCertSign` if a host has Python 3.13 or later. The CA that the module makes has it.
+- The `cis` modules remount a `/tmp` in memory with `noexec` at the next run, unless `/etc/fstab` has a line for it: the course then only says that `noexec` is missing. What starts programs from `/tmp` stops working.
 
 New in 0.12.0, courses for the whole life of a service:
 
@@ -140,7 +158,7 @@ Known limits:
 - arm64 is supported by the modules of services, but the lab has only tested x86-64.
 - On Alpine, FreeBSD and NetBSD, nothing rotates the services' logs.
 
-Tested on the library's lab on 2026-12-26 and 27, with SELinux enforcing on Rocky Linux and AlmaLinux: Kafka and OpenBao on five systems in one cluster and on three Rocky Linux hosts; OpenBao on FreeBSD 15.2, OpenBSD 8.0 and NetBSD 11.1, alone and with Linux; etcd and Kafka on three FreeBSD hosts, and on one with Rocky Linux and Alpine; Patroni on Ubuntu, Debian and Rocky Linux in one cluster and on three Rocky Linux hosts; OpenLDAP and Keycloak across Linux systems, and on Rocky Linux, FreeBSD and OpenBSD together. Each cluster failed over and came back after the restart of every host, Kafka was upgraded from 4.3.2 to 4.4.0 without losing a record, and a second run changed nothing. On 2026-12-27, all the clusters of Linux systems were made again with 0.11.0 on sidera 0.15.0, on machines that `lxd-nodes` makes, with the same result. The CIS modules were applied again with sidera 0.14.0, on current cloud images, and a second run changed nothing. On the night of 2026-12-28, every cluster of the lab was made again with 0.12.0 on sidera 0.18.0 and etcd 3.6.18, on Linux and on the BSDs: a second run changed nothing, and each failed over and came back after the restart of every host. The CIS modules were not applied again.
+Tested on the library's lab on 2026-12-26 and 27, with SELinux enforcing on Rocky Linux and AlmaLinux: Kafka and OpenBao on five systems in one cluster and on three Rocky Linux hosts; OpenBao on FreeBSD 15.2, OpenBSD 8.0 and NetBSD 11.1, alone and with Linux; etcd and Kafka on three FreeBSD hosts, and on one with Rocky Linux and Alpine; Patroni on Ubuntu, Debian and Rocky Linux in one cluster and on three Rocky Linux hosts; OpenLDAP and Keycloak across Linux systems, and on Rocky Linux, FreeBSD and OpenBSD together. Each cluster failed over and came back after the restart of every host, Kafka was upgraded from 4.3.2 to 4.4.0 without losing a record, and a second run changed nothing. On 2026-12-27, all the clusters of Linux systems were made again with 0.11.0 on sidera 0.15.0, on machines that `lxd-nodes` makes, with the same result. The CIS modules were applied again with sidera 0.14.0, on current cloud images, and a second run changed nothing. On the night of 2026-12-28, every cluster of the lab was made again with 0.12.0 on sidera 0.18.0 and etcd 3.6.18, on Linux and on the BSDs: a second run changed nothing, and each failed over and came back after the restart of every host. The CIS modules were not applied again. On the night of 2026-12-29, the clusters of Linux systems were made again on sidera 0.19.1, with Ubuntu 26.04 and Rocky Linux 10 among their hosts: the same result, but for OpenLDAP and Keycloak, whose hosts were not restarted: their services were stopped on one host and started again. The four CIS modules were applied and scored. The BSDs and AlmaLinux were not tried again.
 
 ## Using a module
 
@@ -153,11 +171,11 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/install.star
 From your own project:
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/install.star@v0.12.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/install.star@v0.13.0", "harden")
 
 REQUIRES = requires(
     sidera = "[0.14.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.12.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.13.0,)"},
 )
 ```
 

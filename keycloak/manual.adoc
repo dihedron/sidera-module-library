@@ -289,6 +289,8 @@ Applied on 2026-12-27 to the library's lab (`lab/README.md`), through the `iam` 
 
 On 2026-12-27 also as a cluster on Rocky Linux 9, FreeBSD 15.2 and OpenBSD 8.0, with 2 GiB of memory each: the same logins, with the FreeBSD host down and with the OpenBSD one, and a second run that changed nothing.
 
+On 2026-12-29 also as a cluster on Ubuntu 26.04, Rocky Linux 10 and Alpine 3.23: the same logins, with the services stopped on the Ubuntu host, and a second run that changed nothing.
+
 On 2026-12-27 also through the courses of this module, with sidera 0.18.0:
 
 * A cluster on Rocky Linux 9, Ubuntu 24.04 and Alpine 3.23, on a Patroni cluster, with the certificates and the password that the module makes. A second run changed nothing.

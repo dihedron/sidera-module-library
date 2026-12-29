@@ -6,10 +6,20 @@ findmnt -rno TARGET -t ext4,xfs,btrfs | while read -r fs; do
 	find "$fs" -xdev -type d -perm -0002 ! -perm -1000 -printf 'world-writable directory without sticky bit: %p\n'
 	find "$fs" -xdev \( -nouser -o -nogroup \) -printf 'no owner or group: %p\n'
 done
+case $(findmnt -no OPTIONS /tmp || true) in
+'' | *noexec*) ;;
+*) echo '/tmp lets programs start (1.1.2.1.4): add noexec to its line in /etc/fstab' ;;
+esac
 awk -F: '$3 == 0 && $1 != "root" { print "UID 0: " $1 }' /etc/passwd
 awk -F: '$2 == "" { print "no password needed: " $1 }' /etc/shadow
 cut -d : -f 3 /etc/passwd | sort | uniq -d | sed 's/^/UID used twice: /'
 cut -d : -f 1 /etc/passwd | sort | uniq -d | sed 's/^/user name used twice: /'
 cut -d : -f 3 /etc/group | sort | uniq -d | sed 's/^/GID used twice: /'
 grep -rlE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d | sed 's/^/sudo without a password (5.2.4): /'
-ps -eZ | awk '$1 ~ /:unconfined_service_t:/ { print "service without a policy of its own (1.3.1.6): " $NF }'
+if command -v aa-status >/dev/null; then
+	n=$(aa-status --json | grep -o '"unconfined"' | wc -l)
+	[ "$n" = 0 ] || echo "AppArmor profiles marked unconfined (1.3.1): $n"
+fi
+if [ -d /sys/fs/selinux ]; then
+	ps -eZ | awk '$1 ~ /:unconfined_service_t:/ { print "service without a policy of its own (1.3.1.6): " $NF }'
+fi

@@ -212,6 +212,8 @@ Applied on 2026-12-26 to the library's lab (`lab/README.md`), with etcd 3.6.5: a
 
 On 2026-12-27, on Ubuntu 24.04, Debian 12 and Rocky Linux 9, the cluster made its own certificates: a second run changed nothing, and one with another CA was refused.
 
+On 2026-12-29 the checks passed with newer systems and etcd 3.6.18: one cluster of Rocky Linux 9 and 10, Ubuntu 26.04, Alpine 3.23 and Debian 12, and one of two Rocky Linux 9 hosts and one Rocky Linux 10 under Patroni. SELinux was enforcing on Rocky Linux, with no denial for etcd.
+
 On 2026-12-27 the same on three FreeBSD 15.2 hosts, with etcd from FreeBSD's package, and on a cluster that mixes Rocky Linux 9, Alpine 3.23 and FreeBSD 15.2.
 
 The upgrade from 3.6 to 3.7, the removal, and the return on the data that stayed were tried on 2026-12-27 on three FreeBSD 15.2 hosts, on a cluster of Rocky Linux 9, AlmaLinux 9, Ubuntu 24.04, Debian 12 and Alpine 3.23, and under Patroni on Ubuntu 24.04, Debian 12 and Rocky Linux 9: see the manual of `patroni`.

@@ -290,6 +290,8 @@ Applied on 2026-12-26 to the library's lab (`lab/README.md`) of LXD virtual mach
 
 The five systems were Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9 and Debian 12, in one cluster. After the drill, every member was unsealed and a Raft voter, one was active, and a KV secret read back through sidera's `vault:` source. SELinux was enforcing on Rocky Linux and AlmaLinux, and denied nothing. On Alpine, the server ran as `openbao` with no capabilities, and `supervise-daemon` started it again after it was killed.
 
+On 2026-12-29 the same passed with newer systems: one cluster of Rocky Linux 9 and 10, Ubuntu 26.04, Alpine 3.23 and Debian 12, and one of two Rocky Linux 9 hosts and one Rocky Linux 10. SELinux was enforcing on Rocky Linux, and denied nothing.
+
 On the BSDs, with one cluster of three hosts for each system, and one of five that mixes them with Linux: FreeBSD 15.2, OpenBSD 8.0, NetBSD 11.1, Rocky Linux 9 and Alpine 3.23.
 
 [cols="3,1,1,1,1",options="header"]

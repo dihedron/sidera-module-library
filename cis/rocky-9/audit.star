@@ -59,7 +59,7 @@ def audit(h, level):
     # 2: some rules failed, which is an answer
     out = cmd.query(
         h,
-        src = "cis/rocky-9/audit_scan.sh",
+        src = "cis/scripts/audit_scan.sh",
         args = [DIR, PROFILES[level], CONTENT],
         _timeout = "20m",
     ).out.stdout

@@ -61,6 +61,7 @@ Certificates and passwords:: Nothing: the cluster makes them with the module `ce
 To give your own instead:
 
 TLS:: A CA, and a certificate and key for each member. A member's certificate names its address and `127.0.0.1`, and serves both as a server and as a client.
+A CA of your own needs the extension `keyUsage` with `keyCertSign`: Patroni runs on Python, which refuses any other from version 3.13 on, as in Ubuntu 26.04. The course says so before it changes a host. One that the module makes has it.
 A CA for etcd:: Whoever has a certificate of etcd's CA can change who leads. If the CA of the databases signs for others too, give etcd one of its own, with `etcd_ca`, `etcd_certs` and `etcd_keys`.
 Passwords:: Those of the superuser `postgres` and of the replication user, as secret references.
 
@@ -73,7 +74,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 [cols="2,3,2,3,2",options="header"]
 |===
 | File | Required on the hosts | Used when present | Packages it installs | Tools it installs
-| `cluster.star` | `gpg`, `grep` | `psql` | `postgresql*`, `patroni`, `patroni-etcd`, `python3-psycopg2` | `patronictl`
+| `cluster.star` | `gpg`, `grep` | `psql`, `python3`, `openssl`, `mktemp` | `postgresql*`, `patroni`, `patroni-etcd`, `python3-psycopg2` | `patronictl`
 | `ops.star` | - | `grep`, `patronictl`, `postgres` | `postgresql*`, `patroni`, `patroni-etcd` | -
 |===
 
@@ -167,6 +168,7 @@ A project that loads the module gives `cluster()` the result of `settings()`. It
 `settings(...)`:: What a cluster needs: see the table above.
 `cluster(hosts, s)`:: Installs and starts the cluster on `hosts`, with the settings `s`, and returns the name of its leader. It refuses a number of hosts other than 3 or 5, and a host without a certificate or key when a CA is given.
 `own_secrets(hosts, s)`:: The CAs and the passwords that the settings leave to the cluster. `cluster()` calls it.
+`strict(h, s)`:: Refuses certificates of your own that the Python on a host would not take, such as those of a CA without `keyUsage`. `cluster()` calls it before it changes anything.
 `packages(h, p, s, key)`:: PostgreSQL and Patroni on the platform `p`.
 `member(s, hosts, h, p, endpoints, own)`:: The certificates, the units and the configuration of one member, on the platform `p`. `cluster()` calls it for each host, and has Patroni read again what changed, such as a new certificate or CIDR, without a restart.
 `debian(h, p, s, key)`, `redhat(h, p, s, key)`:: The packages of each family, from PGDG. `packages()` calls them.
@@ -332,6 +334,8 @@ On both:
 On the mixed cluster, etcd's leader was stopped too: PostgreSQL's leader stayed.
 
 The same checks passed again on both clusters on the night of 2026-12-28, with etcd 3.6.18, the default since 0.12.0.
+
+On 2026-12-29 they passed with newer systems, with PostgreSQL 17.12, Patroni 5.0.0 and etcd 3.6.18: a cluster of Ubuntu 26.04, Debian 12 and Rocky Linux 9, and one of two Rocky Linux 9 hosts and one Rocky Linux 10. SELinux was enforcing on Rocky Linux, with no denial for these services. Ubuntu 26.04 has Python 3.14, which refuses a CA that does not say that it may sign (see the setting for the CA): Patroni then does not reach etcd. The module looks for that before it changes anything.
 
 A cluster made by version 0.6.0 was moved to the etcd over TLS while a client wrote ten rows a second: none of 519 writes failed or was lost, PostgreSQL did not restart, and the longest time between two writes was 2.8 s. In a second move, failover was paused and etcd stopped by hand, as a run that breaks off would leave them; 45 s later, PostgreSQL still answered on every member, and the course finished the move.
 
