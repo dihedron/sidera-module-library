@@ -1,0 +1,8 @@
+# Managed by sidera (sidera-module-library): changes made here are lost.
+[Unit]
+Description=Job {{.name}} of sidera
+
+[Service]
+Type=oneshot
+User={{.user}}
+ExecStart={{.command}}
