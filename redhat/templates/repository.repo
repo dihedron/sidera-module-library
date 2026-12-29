@@ -1,0 +1,19 @@
+# Managed by sidera (sidera-module-library): changes made here are lost.
+# Every package is checked against the key. The metadata is not, as in the
+# system's own repositories: dnf would ask to import the key for it again.
+[{{.name}}]
+name={{.title}}
+{{- if .baseurl}}
+baseurl={{.baseurl}}
+{{- end}}
+{{- if .metalink}}
+metalink={{.metalink}}
+{{- end}}
+enabled=1
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=file://{{.key}}
+{{- if .user}}
+username={{.user}}
+password={{.password}}
+{{- end}}

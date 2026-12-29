@@ -11,6 +11,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`cis/ubuntu-26.04`](cis/ubuntu-26.04) | CIS hardening of Ubuntu 26.04, level 1 or 2, and its score with OpenSCAP |
 | [`cis/rocky-9`](cis/rocky-9) | CIS hardening of Rocky Linux 9, level 1 or 2, and its score with OpenSCAP |
 | [`cis/rocky-10`](cis/rocky-10) | CIS hardening of Rocky Linux 10, level 1 or 2, and its score with OpenSCAP |
+| [`debian`](debian) | Repositories with their keys, held packages, answers for debconf and `.deb` files, on Debian and Ubuntu |
 | [`devstack`](devstack) | A small OpenStack cloud on one machine, with DevStack, to develop and test against |
 | [`etcd`](etcd) | An etcd cluster, over mutual TLS |
 | [`iam`](iam) | `openldap` and `keycloak` together, on one host each or as clusters: the people of the directory log in to a realm |
@@ -23,6 +24,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 | [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, upgrade it, take it away |
 | [`platform`](platform) | What differs between the systems, for the modules that install a service, and what the modules that make machines have in common |
+| [`redhat`](redhat) | Repositories with their keys, version locks and signed `.rpm` files, on Enterprise Linux |
 | [`spire`](spire) | A SPIRE server, its agents and the identities of workloads, on Debian and Ubuntu hosts |
 | [`spire-lxd`](spire-lxd) | `spire` on virtual machines of LXD, made by `lxd-nodes`: each agent proves through LXD which machine it runs in |
 
