@@ -237,6 +237,8 @@ Applied again on 2026-12-27, with sidera 0.14.0, to a cloud image with SELinux e
 
 Applied again on 2026-12-28, with sidera 0.19.1, to a new cloud image with SELinux enforcing, with every option, `disk` included: 279 of 279 rules of level 1 and 384 of 384 of level 2, and nothing left to people. The first run took 108 s and 109 operations changed something; a second run, with the same hashes of passwords, took 12.2 s and changed nothing.
 
+Measured again on 2026-12-29, after the scripts moved to `cis/scripts` and `/tmp` in memory got its options: the same scores, and a second run without changes.
+
 == Limits
 
 The course returns these for each host, under `left_to_people`, if they apply:

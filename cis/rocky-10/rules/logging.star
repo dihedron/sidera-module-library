@@ -150,11 +150,14 @@ def audit(h):
     rules = file.copy(h, src = "cis/rocky-10/files/audit.rules", dest = "/etc/audit/rules.d/50-cis.rules", mode = "0600").changed
     rules = put(h, "/etc/audit/rules.d/55-cis-watched.rules", conf("files watched", watches()), mode = "0600") or rules
     rules = put(h, "/etc/audit/rules.d/60-cis-privileged.rules", conf("setuid programs", [
-        "-a always,exit -F path=%s -F perm=x -F auid>=1000 -F auid!=unset -k privileged" % path
+        "-a always,exit -F arch=%s -F path=%s -F perm=x -F auid>=1000 -F auid!=unset -k privileged" % (arch, path)
         for path in found
+        for arch in ["b64", "b32"]
     ]), mode = "0600") or rules
     rules = put(h, "/etc/audit/rules.d/99-finalize.rules", conf("no change until the next start", ["-e 2"]), mode = "0600") or rules
-    for path in file.find(h, root = "/etc/audit/rules.d", glob = "*.rules").out.paths:
+    # a simulation does not know what the package will bring
+    paths = file.find(h, root = "/etc/audit/rules.d", glob = "*.rules").out.paths
+    for path in paths if is_known(paths) else []:
         file.attrs(h, path = path, mode = "0600")
     service.service(h, name = "auditd", state = "started", enabled = True)
     if changed:

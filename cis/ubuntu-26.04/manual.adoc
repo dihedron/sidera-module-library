@@ -217,7 +217,25 @@ A project calls `harden(h, p)` on its own hosts, with `p` holding the fields of 
 
 == Result
 
-RESULT
+Measured on 2026-12-29 on an LXD virtual machine from Canonical's cloud image (2 virtual CPUs, 2 GiB), with sidera 0.19.1, OpenSCAP 1.4.3 and the CIS profiles for Ubuntu 26.04 of ComplianceAsCode, at the commit that `content.sh` names. These profiles are a **draft**: a later one may ask for more.
+
+[cols="3,2,2"]
+|===
+| |Before |After, with all options
+
+|Level 1 rules passed |272 of 396 |**422 of 422**
+|Level 2 rules passed (they include level 1) |279 of 421 |**525 of 525**
+|===
+
+The course leaves nothing to people then. The totals differ because some rules apply only once a package, such as `auditd`, is installed.
+
+[cols="1,3"]
+|===
+|First run, all options |258 s: 108 operations changed something. The two restarts take part of it, the database of AIDE about 95 s.
+|Second run |12 s: 141 operations, 0 changes.
+|===
+
+`simulate` before the first run fails nowhere.
 
 == Limits
 

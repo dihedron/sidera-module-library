@@ -111,12 +111,22 @@ def filesystems(h, p, mounted):
         _name = "/dev/shm options",
     )
 
-    # A mount over a /tmp in use hides its files, so it waits for a restart.
-    if "/tmp" in mounted:
+    # The administrator's own /tmp, of /etc/fstab, stays as it is: findings() says
+    # when it lets programs start.
+    if cmd.query(h, script = "findmnt --fstab -n /tmp || true").out.stdout:
         return []
     put(h, "/etc/systemd/system/tmp.mount", TMP_MOUNT)
     service.service(h, name = "tmp.mount", enabled = True, daemon_reload = True)
-    return ["/tmp on tmpfs"]
+    if "/tmp" not in mounted:
+        # A mount over a /tmp in use hides its files, so it waits for a restart.
+        return ["/tmp on tmpfs"]
+    cmd.ensure(
+        h,
+        check = 'findmnt -no OPTIONS /tmp | grep -qw noexec',
+        script = "mount -o remount,nodev,nosuid,noexec /tmp",
+        _name = "/tmp options",
+    )
+    return []
 
 def repositories(h, p):
     """Has APT take only signed packages, over HTTPS (1.2.1).
@@ -239,6 +249,13 @@ def processes(h):
       processes(h)
     """
     put(h, "/etc/security/limits.d/cis.conf", conf("no core dumps", ["* hard core 0"]))
+    # systemd's own file lifts the limit
+    cmd.ensure(
+        h,
+        check = "! grep -qE '^[[:space:]]*[*][[:space:]]+(hard|-)[[:space:]]+core[[:space:]]+[^0[:space:]]' /etc/security/limits.d/*.conf",
+        script = "sed -i -E 's/^([[:space:]]*[*][[:space:]]+(hard|-)[[:space:]]+core[[:space:]]+)[^0[:space:]].*/\\10/' /etc/security/limits.d/*.conf",
+        _name = "core dumps allowed elsewhere",
+    )
     directory(h, "/etc/systemd/coredump.conf.d")
     put(h, "/etc/systemd/coredump.conf.d/cis.conf", conf("no core dumps", ["[Coredump]", "Storage=none", "ProcessSizeMax=0"]))
     pkg.package(h, names = ["prelink", "apport"], state = "absent")

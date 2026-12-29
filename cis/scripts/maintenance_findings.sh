@@ -6,6 +6,10 @@ findmnt -rno TARGET -t ext4,xfs,btrfs | while read -r fs; do
 	find "$fs" -xdev -type d -perm -0002 ! -perm -1000 -printf 'world-writable directory without sticky bit: %p\n'
 	find "$fs" -xdev \( -nouser -o -nogroup \) -printf 'no owner or group: %p\n'
 done
+case $(findmnt -no OPTIONS /tmp || true) in
+'' | *noexec*) ;;
+*) echo '/tmp lets programs start (1.1.2.1.4): add noexec to its line in /etc/fstab' ;;
+esac
 awk -F: '$3 == 0 && $1 != "root" { print "UID 0: " $1 }' /etc/passwd
 awk -F: '$2 == "" { print "no password needed: " $1 }' /etc/shadow
 cut -d : -f 3 /etc/passwd | sort | uniq -d | sed 's/^/UID used twice: /'

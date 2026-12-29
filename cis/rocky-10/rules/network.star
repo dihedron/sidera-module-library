@@ -144,7 +144,8 @@ def firewall(h, p):
     changed = put(h, "/etc/firewalld/zones/trusted.xml", TRUSTED, mode = "0600") or changed
     for k, v in {"DefaultZone": "public", "FirewallBackend": "nftables"}.items():
         file.line(h, path = "/etc/firewalld/firewalld.conf", line = "%s=%s" % (k, v), match = "^%s=" % k)
-    cmd.query(h, script = "firewall-offline-cmd --check-config", _name = "check the zones")
+    # a simulation on a host without firewalld has nothing to check
+    cmd.query(h, script = "! command -v firewall-offline-cmd >/dev/null || firewall-offline-cmd --check-config", _name = "check the zones")
     service.service(h, name = "nftables", state = "stopped", masked = True)
     service.service(h, name = "firewalld", state = "started", enabled = True)
     if changed:
