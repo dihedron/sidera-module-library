@@ -34,7 +34,7 @@ It uses what these systems have: `apt-get`, `apt-cache`, `apt-mark`, `dpkg` and 
 
 == The course
 
-`updates/update.star` updates the hosts in batches. It stops at the first batch with a host that fails or does not answer afterwards, so that a bad update does not reach the others.
+`updates/update.star` updates the hosts in batches; `main` returns, for each host, its updates and what restarted. It stops at the first batch with a host that fails or does not answer afterwards, so that a bad update does not reach the others.
 
 [source,sh]
 ----
