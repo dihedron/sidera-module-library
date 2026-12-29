@@ -1,0 +1,17 @@
+# A SPIRE Server and two machines with an agent: copy this file into your project,
+# and change it. What it may hold is in the manual of lxd-nodes. The machine in the
+# group spire-server has the server, and every other one an agent.
+project: spire
+pool: { name: default }
+network: { name: spirebr0, subnet: 10.31.0.0/24 }
+
+defaults:
+  image: ubuntu:26.04
+  cpus: 1
+  memory: 1GiB
+  disk: 10GiB
+
+nodes:
+  - { name: spire-1, address: 10.31.0.10, groups: [spire-server] }
+  - { name: web-1, address: 10.31.0.11 }
+  - { name: web-2, address: 10.31.0.12, image: "ubuntu:24.04" }
