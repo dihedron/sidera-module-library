@@ -113,6 +113,9 @@ def repository(h, name, title, key, baseurl = "", metalink = "", user = "", pass
     text = template.render(src = "redhat/templates/repository.repo", name = name, title = title, baseurl = baseurl, metalink = metalink, key = p.key, user = user, password = password if user else "")
     changed = [
         file.copy(h, src = key, dest = p.key, mode = "0644", owner = "root", group = "root", _become = True).changed,
+        # dnf takes a key that rpm has for the one in the file, also when its owner
+        # has extended it since
+        _trust(h, "update", key),
         file.content(h, path = p.repo, mode = "0600" if user else "0644", owner = "root", group = "root", _become = True, **({"secret_data": text} if user else {"data": text})).changed,
         cmd.ensure(h, src = "redhat/scripts/refresh.sh", args = [name], _become = True, _timeout = "10m").changed,
     ]
@@ -143,13 +146,14 @@ def no_repository(h, name):
     return any([file.absent(h, path = f, _become = True).changed for f in [p.repo, p.key]])
 
 def _trust(h, state, src):
-    """Has rpm trust a key or not, for key() and no_key()."""
+    """Has rpm trust a key or not, or update one that it trusts already."""
     return cmd.ensure(h, src = "redhat/scripts/key.sh", args = [state], env = {"KEY": _public_key(src)}, _become = True).changed
 
 def key(h, src):
     """Makes sure that rpm trusts a public key, for packages from anywhere.
 
-    A repository needs no key(), as repository() has its own. rpm() does.
+    A repository needs no key(), as repository() has its own. rpm() does. When the
+    owner has extended the life of a key, the new file takes the place of the old one.
 
     Args:
       h (host): the host.

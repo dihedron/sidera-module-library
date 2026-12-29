@@ -18,8 +18,8 @@ load("@op//local", "local")
 REQUIRES = requires(sidera = "[0.18.0,)")
 
 TOOLS = tools(
-    # of apt, dpkg and debconf, which every Debian and Ubuntu has
-    optional = ["apt-get", "apt-mark", "debconf-communicate", "debconf-set-selections", "dpkg", "dpkg-deb", "dpkg-query", "grep", "wc"],
+    # of apt, dpkg, debconf and coreutils, which every Debian and Ubuntu has
+    optional = ["apt-get", "apt-mark", "base64", "debconf-communicate", "debconf-set-selections", "dpkg", "dpkg-deb", "dpkg-query", "grep", "wc"],
 )
 
 # How each text must look, and the words that say so in an error. They go into the
@@ -36,6 +36,9 @@ _PATTERNS = {
     "question": (r"[A-Za-z0-9][A-Za-z0-9+._/-]*$", "the name of a question, such as postfix/mailname"),
     "user": (r"[!-~]+$", "characters of ASCII without blanks"),
 }
+
+# How many days before the end of a key repository() warns.
+_WARN_DAYS = 30
 
 def _check(kind, *values):
     """Refuses a value that does not look like its kind in _PATTERNS."""
@@ -61,13 +64,24 @@ def _public_key(src):
     if "-----BEGIN PGP PUBLIC KEY BLOCK-----" not in text:
         fail("%s is not a public key as text, which begins with BEGIN PGP PUBLIC KEY BLOCK. From a binary one: gpg --no-default-keyring --keyring ./FILE --export --armor" % src)
 
+def _warn_of_end(h, name, path):
+    """Warns when the key of a repository ends soon, or did: apt then refuses it."""
+    until, now = cmd.query(h, src = "debian/scripts/expiry.sh", args = [path]).out.stdout.split()
+    if until in ["never", "unknown"]:
+        return
+    days = (int(until) - int(now)) // 86400
+    if days < 0:
+        log.warn("%s: the key of the repository %s has expired: get the new one from its owner" % (h.name, name))
+    elif days < _WARN_DAYS:
+        log.warn("%s: the key of the repository %s expires in %d days: get the new one from its owner" % (h.name, name, days))
+
 def repository(h, name, uris, suites, key, components = ["main"], types = ["deb"], architectures = [], user = "", password = None):
     """Makes sure that apt knows a repository, and trusts it with one key.
 
     It writes /etc/apt/sources.list.d/NAME.sources, and the key to
     /etc/apt/keyrings/NAME.asc, which counts for this repository only. When
     anything changes, apt asks the repository for its lists. If that fails, the
-    next run tries it again.
+    next run tries it again. From 30 days before the key expires, each run warns.
 
     The signatures cannot be turned off. Whoever holds the key can become root on
     the host, as with any repository of packages: compare its fingerprint with the
@@ -136,6 +150,7 @@ def repository(h, name, uris, suites, key, components = ["main"], types = ["deb"
         changed.append(file.absent(h, path = p.auth, _become = True).changed)
     text = template.render(src = "debian/templates/repository.sources", types = types, uris = uris, suites = suites, components = components, architectures = architectures, key = p.key)
     changed.append(file.content(h, path = p.sources, data = text, mode = "0644", owner = "root", group = "root", _become = True).changed)
+    _warn_of_end(h, name, p.key)
     if any(changed):
         cmd.sh(h, src = "debian/scripts/forget.sh", args = [name], _become = True)
     return cmd.ensure(h, src = "debian/scripts/refresh.sh", args = [name], _become = True, _timeout = "10m").changed or any(changed)
