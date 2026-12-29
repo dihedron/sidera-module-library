@@ -13,7 +13,8 @@ chmod 700 "$dir"
 cd "$dir"
 if [ ! -f ca.key ]; then
 	openssl genpkey -quiet -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ca.key
-	openssl req -x509 -new -key ca.key -sha256 -days 30 -subj "/CN=sidera-modules-lab CA" -out ca.crt
+	openssl req -x509 -new -key ca.key -sha256 -days 30 -subj "/CN=sidera-modules-lab CA" \
+		-addext "keyUsage = critical, keyCertSign, cRLSign" -out ca.crt # Python 3.13 and later want keyUsage
 fi
 for pair in "$@"; do
 	name="${pair%%=*}" address="${pair#*=}"
