@@ -39,9 +39,23 @@ def _manager(h):
         fail("%s: updates are for hosts with apt, dnf or apk" % h.name)
     return name
 
-def _script(manager):
-    """The script for a package manager."""
-    return "updates/scripts/%s.sh" % {"apt-get": "apt"}.get(manager, manager)
+def _look(h, manager, args):
+    """Lets the script of a package manager tell its plan.
+
+    Each file is named in a call of its own, so that preflight can read what they run."""
+    if manager == "apk":
+        return cmd.query(h, src = "updates/scripts/apk.sh", args = args, _become = True, _timeout = "10m")
+    if manager == "dnf":
+        return cmd.query(h, src = "updates/scripts/dnf.sh", args = args, _become = True, _timeout = "10m")
+    return cmd.query(h, src = "updates/scripts/apt.sh", args = args, _become = True, _timeout = "10m")
+
+def _install(h, manager, args, timeout):
+    """Lets the script of a package manager install the updates."""
+    if manager == "apk":
+        return cmd.sh(h, src = "updates/scripts/apk.sh", args = args, _become = True, _timeout = timeout)
+    if manager == "dnf":
+        return cmd.sh(h, src = "updates/scripts/dnf.sh", args = args, _become = True, _timeout = timeout)
+    return cmd.sh(h, src = "updates/scripts/apt.sh", args = args, _become = True, _timeout = timeout)
 
 def _plan(h, manager, security, exclude, removals):
     """What the package manager would do.
@@ -51,7 +65,7 @@ def _plan(h, manager, security, exclude, removals):
     if security and manager == "apk":
         fail("%s: the repositories of Alpine do not say which updates are for security" % h.name)
     args = ["plan", "yes" if security else "", exclude, removals]
-    lines = [l.split() for l in cmd.query(h, src = _script(manager), args = args, _become = True, _timeout = "10m").out.stdout.split("\n") if l]
+    lines = [l.split() for l in _look(h, manager, args).out.stdout.split("\n") if l]
     safe = {l[1]: True for l in lines if l[0] == "security"}
     return struct(
         updates = [
@@ -110,8 +124,9 @@ def apply(h, security = False, exclude = [], removals = [], timeout = "1h"):
 
     Fails:
       When a repository does not answer. When a package would be removed that removals
-      does not name, before anything changes; apt keeps back what needs that instead. With exit_code when the package manager
-      fails; its last words are in the error.
+      does not name, before anything changes; apt keeps back what needs that
+      instead. With exit_code when the package manager fails; its last words are in
+      the error.
 
     Example:
       done = apply(h, security = True, exclude = ["postgresql-17"])
@@ -126,7 +141,7 @@ def apply(h, security = False, exclude = [], removals = [], timeout = "1h"):
     if not updates and not plan.new and not plan.repair:
         return []
     log.info("%s: %d updates, %d packages more, %d less" % (h.name, len(updates), len(plan.new), len(plan.removes)))
-    left = cmd.sh(h, src = _script(manager), args = ["install", "yes" if security else "", stays, may_go], _become = True, _timeout = timeout).out
+    left = _install(h, manager, ["install", "yes" if security else "", stays, may_go], timeout).out
     files = left.stdout.split() if is_known(left) and is_known(left.stdout) else []
     if files:
         log.warn("%s: packages left new configuration files beside those that somebody changed: %s" % (h.name, ", ".join(files)))
