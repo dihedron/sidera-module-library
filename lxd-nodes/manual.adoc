@@ -106,6 +106,37 @@ The whole file is checked before anything is made: an unknown field, a name or a
 |`secureboot` |`false` |Whether UEFI Secure Boot is on, for images that are signed.
 |===
 
+== An LXD on another machine
+
+Without more, the courses talk to the LXD of the machine that runs them, through its socket. For an LXD elsewhere, every course takes the address of its API:
+
+[cols="2,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`url` |none |The address, such as `https://10.0.0.5:8443`.
+|`tls` |`secrets/lxd` |The directory of the project with three files in PEM: `client.crt` and `client.key`, a certificate that this LXD trusts and its private key, and `server.crt`, the certificate of LXD itself. A server with another certificate is refused.
+|===
+
+An administrator of LXD prepares it once:
+
+[source,console]
+----
+$ mkdir -m 700 -p secrets/lxd
+$ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 \
+    -subj /CN=sidera -keyout secrets/lxd/client.key -out secrets/lxd/client.crt
+----
+
+On the host of LXD, which must listen on the network (`lxc config set core.https_address`), with `client.crt` copied there:
+
+[source,console]
+----
+$ lxc config trust add client.crt --name sidera
+$ lxc info | sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/s/^ *//p' > server.crt
+----
+
+`server.crt` goes to `secrets/lxd`. Copy it by a way that you trust, not from the port it protects. Whoever holds `client.key` administers LXD, and is root on its host: keep the directory out of Git, and end the trust with `lxc config trust remove` when no more machines are to come.
+
 == The course's parameters
 
 `lxd-nodes/setup.star` takes these parameters (`-p NAME=VALUE`):
@@ -176,11 +207,12 @@ A disk that holds anything is never formatted, and a disk is not mounted over a 
 
 `lxd-nodes/nodes.star` holds the module; `setup.star`, `down.star`, `power.star` and `teardown.star` are the courses that apply it as it is.
 
-`setup(there, reader, nodes, ...)`:: What `setup.star` does, for a course that goes on with the hosts in the same run: `there` is `ctx.fleet`, and `nodes` the YAML file. `reader` is a function of the course that gives the text of a file of the project, by its name: a module from Git reads the files of its own repository only. It takes `key`, `secrets`, `fleet_file`, `restart` and `parallel`, and returns the set of the hosts. Those that the fleet file has already are the hosts of the fleet.
+`setup(there, reader, nodes, ...)`:: What `setup.star` does, for a course that goes on with the hosts in the same run: `there` is `ctx.fleet`, and `nodes` the YAML file. `reader` is a function of the course that gives the text of a file of the project, by its name: a module from Git reads the files of its own repository only. It takes `key`, `secrets`, `fleet_file`, `restart`, `parallel` and `lxd_args`, what `remote()` returns, and returns the set of the hosts. Those that the fleet file has already are the hosts of the fleet.
 `unset(spec, reader, fleet_file)`:: Empties the fleet file that `setup()` wrote for this project.
 `read(text)`:: Checks the YAML text of a file of machines, and returns what the other functions take.
 `check(data)`:: The same for data that a course has made itself.
 `connect(spec, ...)`:: The LXD of the file and its project. More arguments reach a remote LXD, as those of `lxd.connect`: `url`, `client_cert`, `client_key` and `server_cert`.
+`remote(url, tls = "secrets/lxd")`:: Those arguments, from the parameters `url` and `tls` of the courses.
 `nodes(lx, spec, ...)`:: Makes or completes the machines, and returns the set of their hosts, in the order of the file. It takes `key`, the text of the public keys, `restart` and `parallel`.
 `machines(lx, spec, ...)`:: The same, but returns for each machine a dict of what `host()` takes.
 `fleet(made, project)`:: The text of a fleet file, from what `machines()` returned. With `project` it names the LXD project, for `unset()`.

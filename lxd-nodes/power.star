@@ -8,7 +8,7 @@ changes nothing. stopped and restarted shut the machine down; off cuts its power
 as when a server fails.
 """
 
-load("//lxd-nodes/nodes.star", "connect", "power", "states")
+load("//lxd-nodes/nodes.star", "connect", "power", "remote", "states")
 
 REQUIRES = requires(sidera = "[0.14.0,)")
 
@@ -16,6 +16,8 @@ PARAMS = params(
     project = param.string(doc = "the LXD project of the machines"),
     node = param.string(default = "", doc = "the machine; empty: change none"),
     state = param.string(enum = ["running", "stopped", "off", "restarted"], default = "running", doc = "what it becomes"),
+    url = param.string(default = "", doc = "the address of LXD's API, such as https://10.0.0.5:8443; empty: the LXD of this machine"),
+    tls = param.string(default = "secrets/lxd", doc = "with url: the directory with client.crt, client.key and server.crt"),
 )
 
 def main(ctx):
@@ -28,7 +30,7 @@ def main(ctx):
       When the project has no such machine.
     """
     p = ctx.params
-    lx = connect(struct(project = p.project))
+    lx = connect(struct(project = p.project), **remote(p.url, p.tls))
     if p.node:
         if p.state == "restarted":
             power(lx, p.node, "stopped")

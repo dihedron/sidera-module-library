@@ -6,7 +6,7 @@ sidera course test lxd-nodes
 load("@op//local", "local")
 load("//lxd-nodes/setup.star", "main")
 load("//lxd-nodes/teardown.star", take_down = "main")
-load("//lxd-nodes/nodes.star", "HEADER", "OWNER", "SEED", "check", "connect", "teardown", "fleet", "machines", "nodes", "power", "read", "remove", "setup", "states", "unset")
+load("//lxd-nodes/nodes.star", "HEADER", "OWNER", "SEED", "check", "connect", "teardown", "fleet", "machines", "nodes", "power", "read", "remote", "remove", "setup", "states", "unset")
 
 KEY = "ssh-ed25519 AAAAC3Nz admin@example.org"
 HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEbK4FUi6QfLPJnMBMDQHjEGpi0RCn1gs2rMl9JDK+Uw"
@@ -286,7 +286,7 @@ def test_fleet(ctx):
         assert.contains(text, want)
 
 def params_of(ctx, **p):
-    return struct(fleet = ctx.fleet, params = struct(**dict({"nodes": FILE, "key": "", "secrets": "secrets", "fleet": "", "restart": False, "parallel": 2}, **p)))
+    return struct(fleet = ctx.fleet, params = struct(**dict({"nodes": FILE, "key": "", "secrets": "secrets", "fleet": "", "restart": False, "parallel": 2, "url": "", "tls": "secrets/lxd"}, **p)))
 
 def files(texts, public = KEY):
     """The files of the project, and a key pair that is made."""
@@ -304,6 +304,15 @@ def reader(f):
 
 def written():
     return {c.args["dest"]: c.args["content"] for c in mock.calls("local.write")}
+
+def test_a_remote_lxd(ctx):
+    assert.eq(remote(""), {})
+    # a test cannot compare secrets
+    far = remote("https://10.0.0.5:8443", "secrets/far")
+    assert.eq((far["url"], sorted(far)), ("https://10.0.0.5:8443", ["client_cert", "client_key", "server_cert", "url"]))
+    lxd_mock()
+    files({FILE: TEXT})
+    assert.eq(main(params_of(ctx, url = "https://10.0.0.5:8443")), ["web-01", "db-01"])
 
 def test_course_keeps_other_files(ctx):
     lxd_mock()
@@ -358,7 +367,7 @@ def test_setup_and_a_fleet_that_is_there(ctx):
 
 def test_teardown_empties_the_fleet(ctx):
     about = HEADER + "# The machines of the LXD project %s.\n"
-    run = lambda: take_down(struct(params = struct(nodes = FILE, project = "shop", fleet = "fleet.star")))
+    run = lambda: take_down(struct(params = struct(nodes = FILE, project = "shop", fleet = "fleet.star", url = "", tls = "secrets/lxd")))
     for text, want in [(about % "shop" + "host(\"web-01\")\n", {"fleet.star": HEADER}), (about % "other", {}), ("host(\"mine\")\n", {}), (None, {})]:
         lxd_mock(project = False)
         files({FILE: TEXT, "fleet.star": text})
