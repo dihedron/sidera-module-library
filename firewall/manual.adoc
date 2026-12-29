@@ -1,0 +1,115 @@
+= The firewall Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The firewall module of sidera-module-library: what may come in to a host
+
+[preface]
+== About this manual
+
+It describes the `firewall` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It decides what may come in to a host. There are two ways, and a host has one of them:
+
+* `opened` and `closed` change one rule of the firewall that the host has already, `firewalld` or `ufw`, and leave the others as they are;
+* `rules` makes a firewall of its own with nftables. It drops all that comes in, but for a list.
+
+It has functions and no courses. Each checks first, so a second run changes nothing, and returns whether something changed. A simulation says what would, and refuses what a run would refuse.
+
+== What it needs
+
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debian, Ubuntu or Enterprise Linux, with systemd.
+
+`opened` and `closed` need a firewall that runs: `firewall-cmd` of `firewalld`, or `ufw`. `rules` installs the package `nftables`, for `nft`. `firewall.star` declares these in `TOOLS`, and `systemctl`, `grep` and `tr`. It asks `docker` and `podman`, where they are, which ports they publish.
+
+== Functions
+
+`firewall/firewall.star` holds the module.
+
+`opened(h, port, source = "", protocol = "tcp", zone = "")`:: The firewall that runs lets the port in, now and after a restart. `port` may be a range, such as `"8000-8010"`. `source` is a network or an address; empty for everybody. `zone` is for `firewalld` only.
+`closed(h, port, source = "", protocol = "tcp", zone = "")`:: That rule is not there. Another one may still let the port in.
+`rules(h, accept, replace = False, published = False)`:: The host has a firewall of its own, which accepts what is in the list. `replace` turns `firewalld` or `ufw` off once it is loaded. `published` allows containers that publish ports.
+`no_rules(h)`:: The host does not have the firewall of `rules`. Everything can come in then, unless it has another one.
+
+== A course
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:firewall/firewall.star@v0.15.0",
+     "rules")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+def main(ctx):
+    for h in ctx.fleet.select("group:web"):
+        rules(h, accept = [
+            {"port": 22, "source": "10.0.0.0/8"},
+            {"port": 80},
+            {"port": 443},
+            {"port": 9100, "source": "10.0.5.7"},
+        ])
+----
+
+An entry has a `port`, and may have a `source` and a `protocol`, `tcp` or `udp`. Without them it is TCP from everywhere.
+
+== The firewall of rules
+
+It is the table `inet sidera` of nftables, for IPv4 and IPv6. These are always accepted:
+
+* replies to what the host asked for;
+* what the host sends to itself;
+* the ICMP that networks need, and `ping`;
+* the answers of DHCP for IPv6.
+
+nftables checks the file first, and then replaces the old rules by the new ones in one step. The service `sidera-firewall` loads them at each start, before the network. It loads them again when `nftables.service` starts or reloads, as that removes all tables.
+
+=== It does not lock sidera out
+
+The module asks the host where sidera's own SSH connection comes from, and to which port. A list that would not accept a new connection like it is refused, before anything changes. With a jump host that is the address of the jump host.
+
+It knows of nobody else. Think of your colleagues, the monitoring, the backup and the other members of a cluster.
+
+=== Beside another firewall
+
+A packet must pass every firewall of a host, so a port that one of them drops stays closed, whatever the other says. `rules` therefore refuses a host where `firewalld` or `ufw` runs, unless `replace` is set, and always one where another table of nftables drops what comes in. The rules of the firewall that it replaces are not taken over: list what you need.
+
+=== What it does not cover
+
+IMPORTANT: Ports that Docker or Podman publishes are forwarded to a container, and never reach these rules. They stay open to everybody.
+
+`rules` therefore refuses a host where a container publishes a port to other machines, and names it. Publish it on the host's own address, as with `127.0.0.1:8080:80`, or set `published = True` and have a firewall in front of the host. Only containers of root that run are seen: not those that start later, nor the services of a Docker swarm or of Kubernetes.
+
+The same holds for virtual machines and networks behind the host. What the host sends is not filtered.
+
+== Files
+
+[cols="2,3"]
+|===
+|File |What it is
+
+|`/etc/sidera-firewall.nft` |The rules
+|`/etc/systemd/system/sidera-firewall.service` |Loads them
+|===
+
+`nft list table inet sidera` shows what is loaded.
+
+== Limits
+
+* `closed` removes only the rule with the same port, source and protocol. A service of `firewalld`, such as `ssh`, or a rule for a wider network may still let the port in.
+* TCP, UDP and ICMP only: a host that takes part in VRRP, as with `keepalived`, or in a tunnel needs more.
+* A change made by hand with `nft` in the table `inet sidera` is not noticed until the rules change or the host restarts.
+* Rules of the older `iptables-legacy` are not seen.
+* One firewall in the host is no reason to go without one in the network.
+
+== Tests
+
+`sidera course test firewall` runs `firewall/firewall_test.star` against mocked operations. The module was applied in containers to Debian 12 and Ubuntu 26.04 with `ufw`, and to AlmaLinux 9 and 10 with `firewalld`. Another machine tried the ports each time: opened and closed, refused, replaced, changed, after a restart of `nftables` and, but for AlmaLinux 9, of the host, and removed.

@@ -1,0 +1,26 @@
+# Managed by sidera (sidera-module-library): changes made here are lost.
+# The first two lines have nft replace the table in one step.
+table inet sidera
+delete table inet sidera
+
+table inet sidera {
+	# says which rules are loaded
+	chain version_{{.version}} {
+	}
+
+	chain input {
+		type filter hook input priority 0; policy drop;
+
+		ct state established,related accept
+		ct state invalid drop
+		iif lo accept
+
+		# without these, networks break: errors, neighbours, addresses
+		meta l4proto icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept
+		meta l4proto ipv6-icmp icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query } accept
+		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+{{range .rules}}
+		{{.}} accept
+{{- end}}
+	}
+}

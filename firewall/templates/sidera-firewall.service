@@ -1,0 +1,21 @@
+# Managed by sidera (sidera-module-library): changes made here are lost.
+[Unit]
+Description=The firewall of sidera
+# before there is a network
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+# the service of the system removes all tables when it starts: load ours again then
+After=local-fs.target nftables.service
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/sidera-firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/sidera-firewall.nft
+
+[Install]
+WantedBy=sysinit.target
