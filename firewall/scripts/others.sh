@@ -1,5 +1,21 @@
 # What else on this host decides about what comes in, a line each: firewalld, ufw,
-# or "table FAMILY NAME" for a table of nftables that drops unless told otherwise.
+# or "table FAMILY NAME" for a table of nftables that drops unless told otherwise;
+# and "container NAME PORTS" for each that publishes ports to other machines.
+{
+	if sr_have docker; then docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null || true; fi
+	if sr_have podman; then podman ps --format '{{.Names}} {{.Ports}}' 2>/dev/null || true; fi
+} | awk '{
+	name = $1
+	$1 = ""
+	n = split($0, ports, ",")
+	open = ""
+	for (i = 1; i <= n; i++) {
+		gsub(/ /, "", ports[i])
+		if (ports[i] ~ /->/ && ports[i] !~ /^(127\.|\[::1\]:|::1:)/) open = open " " ports[i]
+	}
+	# docker may be another name of podman
+	if (open != "" && !seen[name]++) print "container " name open
+}'
 if sr_have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then echo firewalld; fi
 ufw=no
 if sr_have ufw && ufw status | grep -qx "Status: active"; then

@@ -16,8 +16,8 @@ load("@op//pkg", "pkg")
 REQUIRES = requires(sidera = "[0.18.0,)")
 
 TOOLS = tools(
-    # of the firewall that a host has, and of systemd
-    optional = ["firewall-cmd", "grep", "systemctl", "tr", "ufw"],
+    # of the firewall that a host has, of systemd, and of the engines of containers
+    optional = ["docker", "firewall-cmd", "grep", "podman", "systemctl", "tr", "ufw"],
     # for rules()
     provides = provides(packages = ["nftables"], tools = ["nft"]),
 )
@@ -157,13 +157,15 @@ def _text(version, lines):
     """The file of nftables with some rules."""
     return template.render(src = "firewall/templates/rules.nft", version = version, rules = lines)
 
-def rules(h, accept, replace = False):
+def rules(h, accept, replace = False, published = False):
     """Gives a host a firewall that drops all that comes in, but for a list.
 
     It is the table "inet sidera" of nftables, which is replaced in one step and loaded
     again at each start, before the network. Replies, what the host sends to itself, and
     the ICMP that networks need are always accepted. It is for what comes in to the host
-    itself: ports that Docker publishes, and machines behind the host, pass by it.
+    itself: ports that containers publish, and machines behind the host, pass by it. So
+    it refuses a host where Docker or Podman publishes ports to other machines, unless
+    published says that this is known.
 
     sidera must be able to come back. So it asks the host where its own SSH connection
     comes from, and refuses a list that would not accept a new one, also in a
@@ -177,6 +179,7 @@ def rules(h, accept, replace = False):
         "protocol", "tcp" or "udp"; without them it is tcp from everywhere.
       replace (bool): turn firewalld or ufw off once the new rules are loaded, instead
         of refusing to work beside them. Their own rules are not taken over.
+      published (bool): containers may publish ports, which stay open to everybody.
 
     Returns:
       bool: whether something changed.
@@ -184,7 +187,8 @@ def rules(h, accept, replace = False):
     Fails:
       When the list would not accept sidera's own connection, or a value of it is not
       right. When firewalld or ufw runs and replace is not set, or another table of
-      nftables drops what comes in: a packet must pass all of them. With exit_code when
+      nftables drops what comes in: a packet must pass all of them. When a container
+      publishes ports to other machines and published is not set. With exit_code when
       nftables does not take the rules; those from before stay.
 
     Example:
@@ -200,8 +204,12 @@ def rules(h, accept, replace = False):
     own = _connection(h)
     if not any([_accepts(r, own.client, own.port) for r in wanted]):
         fail("%s: the rules would lock sidera out: accept port %d from %s" % (h.name, own.port, own.name))
-    others = [o for o in cmd.query(h, src = "firewall/scripts/others.sh", _become = True).out.stdout.split("\n") if o]
-    tables = [o for o in others if o not in ["firewalld", "ufw"]]
+    found = [o for o in cmd.query(h, src = "firewall/scripts/others.sh", _become = True).out.stdout.split("\n") if o]
+    containers = [o.removeprefix("container ") for o in found if o.startswith("container ")]
+    if containers and not published:
+        fail("%s: these rules do not filter the ports that containers publish: %s. Publish them on 127.0.0.1, or set published = True to leave them open" % (h.name, "; ".join(containers)))
+    tables = [o for o in found if o.startswith("table ")]
+    others = [o for o in found if o in ["firewalld", "ufw"]]
     if tables:
         fail("%s: nftables has a %s that drops what comes in, and a packet must pass both: remove it first" % (h.name, tables[0]))
     if others and not replace:

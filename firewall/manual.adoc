@@ -29,7 +29,7 @@ It has functions and no courses. Each checks first, so a second run changes noth
 
 sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debian, Ubuntu or Enterprise Linux, with systemd.
 
-`opened` and `closed` need a firewall that runs: `firewall-cmd` of `firewalld`, or `ufw`. `rules` installs the package `nftables`, for `nft`. `firewall.star` declares these in `TOOLS`, and `systemctl`, `grep` and `tr`.
+`opened` and `closed` need a firewall that runs: `firewall-cmd` of `firewalld`, or `ufw`. `rules` installs the package `nftables`, for `nft`. `firewall.star` declares these in `TOOLS`, and `systemctl`, `grep` and `tr`. It asks `docker` and `podman`, where they are, which ports they publish.
 
 == Functions
 
@@ -37,7 +37,7 @@ sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debi
 
 `opened(h, port, source = "", protocol = "tcp", zone = "")`:: The firewall that runs lets the port in, now and after a restart. `port` may be a range, such as `"8000-8010"`. `source` is a network or an address; empty for everybody. `zone` is for `firewalld` only.
 `closed(h, port, source = "", protocol = "tcp", zone = "")`:: That rule is not there. Another one may still let the port in.
-`rules(h, accept, replace = False)`:: The host has a firewall of its own, which accepts what is in the list. `replace` turns `firewalld` or `ufw` off once it is loaded.
+`rules(h, accept, replace = False, published = False)`:: The host has a firewall of its own, which accepts what is in the list. `replace` turns `firewalld` or `ufw` off once it is loaded. `published` allows containers that publish ports.
 `no_rules(h)`:: The host does not have the firewall of `rules`. Everything can come in then, unless it has another one.
 
 == A course
@@ -84,7 +84,9 @@ A packet must pass every firewall of a host, so a port that one of them drops st
 
 === What it does not cover
 
-IMPORTANT: Ports that Docker publishes are forwarded to a container, and never reach these rules. They stay open to everybody. Publish them on one address, such as `127.0.0.1:8080:80`, or have a firewall in front of the host.
+IMPORTANT: Ports that Docker or Podman publishes are forwarded to a container, and never reach these rules. They stay open to everybody.
+
+`rules` therefore refuses a host where a container publishes a port to other machines, and names it. Publish it on the host's own address, as with `127.0.0.1:8080:80`, or set `published = True` and have a firewall in front of the host. Only containers of root that run are seen: not those that start later, nor the services of a Docker swarm or of Kubernetes.
 
 The same holds for virtual machines and networks behind the host. What the host sends is not filtered.
 

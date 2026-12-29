@@ -144,6 +144,13 @@ def test_beside_others(ctx):
     # only the run with ufw wrote anything
     assert.eq(len(mock.calls("file.content")), 1)
 
+def test_containers(ctx):
+    world(others = ["container shop 0.0.0.0:8080->80/tcp"])
+    assert.fails(lambda: rules(a(), [SSH], replace = True), "publish: shop 0.0.0.0:8080->80/tcp")
+    assert.eq(mock.calls("file.content"), [])
+    assert.true(not rules(a(), [SSH], published = True))
+    assert.eq(mock.calls("cmd.sh"), [])
+
 def test_no_rules(ctx):
     world(changed = True)
     assert.true(no_rules(a()))
