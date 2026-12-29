@@ -216,6 +216,8 @@ Applied on 2026-12-27 to the library's lab (`lab/README.md`) of LXD virtual mach
 
 On 2026-12-27 also with OpenLDAP and Keycloak on Rocky Linux 9, FreeBSD 15.2 and OpenBSD 8.0, and the same PostgreSQL: a second run took 9 s and changed nothing, and a person logged in on the hosts left while each BSD in turn was down. The BSDs reached PostgreSQL through NAT, which `db_clients` let in.
 
+On 2026-12-29 with newer systems: OpenLDAP and Keycloak on Ubuntu 26.04, Rocky Linux 10 and Alpine 3.23, with PostgreSQL on Ubuntu 26.04, Debian 12 and Rocky Linux 9. A second run changed nothing; a person changed their password and logged in on the other hosts while both services were stopped on the Ubuntu one; and the account of Keycloak in the directory got another password, and the first one back. SELinux was enforcing, and denied nothing that slapd or Keycloak need.
+
 On the night of 2026-12-27 the courses of the life of the service ran on the same clusters, this time with nothing given: the courses made the certificates and the passwords.
 
 [cols="1,3"]
