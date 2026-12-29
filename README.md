@@ -19,6 +19,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`lxd-nodes`](lxd-nodes) | Virtual machines on LXD from a YAML file, with their hosts and a fleet file |
 | [`openbao`](openbao) | An OpenBao cluster on Raft, over TLS: init with PGP-encrypted shares, unseal, policies, secrets engines and auth methods |
 | [`openldap`](openldap) | OpenLDAP with a tree of people, groups and service accounts, over TLS, on one host or replicated |
+| [`openstack-nodes`](openstack-nodes) | Servers on OpenStack from a YAML file, with their network, their hosts and a fleet file |
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 | [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, upgrade it, take it away |
 | [`platform`](platform) | What differs between the systems, for the modules that install a service, and what the modules that make machines have in common |
