@@ -1,0 +1,19 @@
+# Managed by sidera (sidera-module-library).
+[Unit]
+Description=SPIRE Agent
+Wants=network-online.target{{range .after}} {{.}}.service{{end}}
+After=network-online.target{{range .after}} {{.}}.service{{end}}
+
+[Service]
+# As root: it reads who a workload is from /proc, and node attestors may need it.
+# /dev, /tmp and /home stay visible, as attestors look at them.
+ExecStart=/usr/local/bin/spire-agent run -config /etc/spire/agent/agent.conf
+RuntimeDirectory=spire/agent/public
+Restart=on-failure
+RestartSec=5
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

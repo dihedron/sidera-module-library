@@ -23,10 +23,21 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 | [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, upgrade it, take it away |
 | [`platform`](platform) | What differs between the systems, for the modules that install a service, and what the modules that make machines have in common |
+| [`spire`](spire) | A SPIRE server, its agents and the identities of workloads, on Debian and Ubuntu hosts |
+| [`spire-lxd`](spire-lxd) | `spire` on virtual machines of LXD, made by `lxd-nodes`: each agent proves through LXD which machine it runs in |
 
 ## Status
 
-0.13.0: needs sidera 0.18.0 or later for `devstack` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni` and `patroni-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.14.0: needs sidera 0.19.0 or later for `openstack-nodes`, 0.18.0 for `devstack` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.14.0:
+
+- **[`spire`](spire)**, a new module: a [SPIRE](https://spiffe.io) server, its agents and the identities of workloads, on Debian and Ubuntu hosts. An agent proves who it is with a certificate that the course makes.
+- **[`spire-lxd`](spire-lxd)**, a new module: the same on virtual machines of LXD, from one YAML file and the address of an LXD API. Each agent proves through LXD which machine it runs in, with the plugins of [lxd-spiffe](https://github.com/dihedron/lxd-spiffe).
+- **[`openstack-nodes`](openstack-nodes)**, a new module: servers on OpenStack from a YAML file, with their network, their hosts and a fleet file. It needs the [openstack plugin](https://github.com/dihedron/sidera-openstack-plugin/releases) 0.1.0, and sidera 0.19.0.
+- **The courses of `lxd-nodes` reach an LXD on another machine**, with `url` and `tls`. Only its functions could until now.
+
+Before upgrading from 0.13.0: nothing to do.
 
 New in 0.13.0:
 
@@ -171,11 +182,11 @@ sidera course apply -f fleet.star -p level=1 cis/ubuntu-24.04/install.star
 From your own project:
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/install.star@v0.13.0", "harden")
+load("@git//github.com/dihedron/sidera-module-library:cis/ubuntu-24.04/install.star@v0.14.0", "harden")
 
 REQUIRES = requires(
     sidera = "[0.14.0,)",
-    modules = {"github.com/dihedron/sidera-module-library": "[0.13.0,)"},
+    modules = {"github.com/dihedron/sidera-module-library": "[0.14.0,)"},
 )
 ```
 

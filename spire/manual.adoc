@@ -1,0 +1,217 @@
+= The spire Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The spire module of sidera-module-library: a SPIRE server, its agents and its entries
+
+[preface]
+== About this manual
+
+It describes the `spire` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+SPIRE gives programs an identity, a short-lived certificate with a name such as `spiffe://example.org/web`, without a password or a key that somebody has to hand out. The module installs a SPIRE Server on one host and a SPIRE Agent on others, and has the server know the workloads.
+
+* The programs come from SPIRE's release archive, checked against the hashes in the module.
+* The server runs as the user `spire`, with its data in `/var/lib/spire/server`: a SQLite database and its keys. The agent runs as root, which it needs to see who a workload is.
+* An agent proves which host it runs on to the server. How is up to a _node attestor_: `install.star` uses `x509pop`, a certificate for each host. Another module can give another one, as `spire-lxd` does.
+* Workloads get their certificates from the socket `/run/spire/agent/public/api.sock`.
+
+A second run changes nothing. A change restarts the server, and one agent after another; workloads keep their certificates meanwhile.
+
+== What it needs
+
+Hosts:: One for the server and at least one with an agent, each on Debian or Ubuntu, on x86-64 or arm64. Another system is refused before anything changes. Put nothing else on the server's host, and guard it as a CA: whoever is root there can issue any identity of the trust domain.
+Network:: The agents reach the server on port 8081. The controller reaches `github.com`, for the release.
+Clocks:: Certificates last an hour, so the clocks of the hosts have to agree.
+
+=== What it runs and installs
+
+[cols="2,3,3,3",options="header"]
+|===
+| File | Required on the hosts | Packages it installs | Tools it installs
+| `spire.star` | `readlink` | `tar` | `spire-agent`, `spire-server`, `tar`
+| `x509pop.star` | `openssl` | - | -
+| `ops.star` | `readlink`, `systemctl` | - | -
+|===
+
+== The courses' parameters
+
+All of them take `server` and `agents`:
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`server` |`group:spire-server` |The one host with the server.
+|`agents` |`group:spire-agent` |The hosts with an agent.
+|===
+
+`spire/install.star` takes these too:
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`trust_domain` |(required) |The name of the trust domain, such as `example.org`: the first part of every identity. It need not be a name in DNS, and it cannot change later.
+|`version` |`1.16.1` |The release of SPIRE. The module knows 1.15.5, 1.16.0, 1.16.1 and 1.17.0.
+|`entries` |(empty) |A YAML file of the project with the workloads.
+|`secrets` |`secrets` |The directory of the project for the CA of the hosts' certificates.
+|===
+
+`spire/upgrade.star` takes `version`, which is required, and `spire/uninstall.star`:
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`data` |`false` |Delete the configuration, the CA, the keys and the entries too, for good.
+|`confirm` |(empty) |With `data`: the name of the trust domain.
+|===
+
+== The workloads
+
+[source,yaml]
+----
+- path: /web
+  selectors: ["unix:user:www-data"]
+  dns: [web.example.org]
+  ttl: 600
+- path: /shop/worker
+  selectors: ["unix:user:shop", "unix:path:/srv/shop/bin/worker"]
+----
+
+[cols="2,2,5"]
+|===
+|Field |Default |What it is
+
+|`path` |(required) |The rest of the SPIFFE ID after the trust domain. One entry for each.
+|`selectors` |(required) |What has to be true of the process, all of it, as `TYPE:VALUE`. The agent has the attestor `unix`: `unix:user`, `unix:uid`, `unix:group`, `unix:gid`, `unix:path`.
+|`dns` |none |DNS names for the certificate.
+|`ttl` |the server's, an hour |How many seconds the certificate lasts.
+|===
+
+There is no `unix:sha256`: the agent would read the whole program at every request.
+
+A workload gets its identity on every host with an agent, if the selectors are true there. An entry that leaves the file stays on the server: delete it with `spire-server entry delete -socketPath /run/spire-server/api.sock -entryID ID`. The ID of an entry of this module is `sidera` and the path, with dots, such as `sidera.shop.worker`.
+
+An agent asks the server for its entries every few seconds, so a workload may have to wait about ten seconds for its first certificate.
+
+To see a certificate, as the user of the workload:
+
+[source,bash]
+----
+spire-agent api fetch x509 -socketPath /run/spire/agent/public/api.sock
+----
+
+== Settings
+
+`settings(trust_domain, ...)` collects what a trust domain needs:
+
+[cols="3,2,5"]
+|===
+|Field |Default |What it is
+
+|`trust_domain`, `version` | |As the parameters.
+|`entries` |`[]` |The workloads, as the YAML file has them.
+|`port` |`8081` |Where the agents reach the server.
+|`agent_ttl` |`1h` |How long the identity of an agent lasts. Whoever copies a machine with its disk has it for that long.
+|`ca_ttl` |`168h` |How long a CA of the server lasts. The server replaces it in time, and the agents that run follow. One that was off for longer needs `install.star` again.
+|`upstream` |`{}` |An `UpstreamAuthority` of SPIRE, by its name, with its `plugin_data`: a CA above the server's own. Name the file that has a secret; do not give the secret.
+|===
+
+== Functions
+
+`spire/spire.star` holds the module.
+
+`settings(...)`:: See above.
+`domain(server, agents, node, s)`:: Makes the trust domain, and returns the SPIFFE ID of each agent. It ends well only when the server knows every one of them.
+`attestor(name, server, agents, ids, selectors, ...)`:: Describes a node attestor, for `domain()`: its `plugin_data` on the server and on each agent, the path of the SPIFFE ID that each agent will have, and what is true of all agents and of no other. With `server_cmd` and `agent_cmd`, plugins that are programs of their own: SPIRE gets the SHA-256 of each. `after` names services to start before the agent.
+`entries_of(data)`:: Checks the list of workloads.
+`pick(fleet, server, agents)`:: The hosts of a course's two selections.
+`check(server, agents, version)`:: Refuses hosts that cannot have the release, and returns their platforms.
+`allowed(h, have, want)`:: Fails when a host cannot go from one release to another.
+`installed(h, program)`:: The release that a host uses.
+`prepared(h, p, program)`:: The directories, and the account of the server: for an attestor that keeps a key there.
+`software(h, p, program, version)`:: One program of a release.
+`ask(h, program, args)`:: What `spire-server` or `spire-agent` says through its socket.
+`healthy(h, program)`:: Fails unless the program is ready.
+`agents_of(server)`:: The agents that the server knows.
+`attested(server, ids)`:: Fails unless it knows all of these.
+`registered(server, trust_domain, selectors, entries)`:: Has the server keep the entries.
+
+`spire/x509pop.star` has the attestor of `install.star`.
+
+`x509pop(server, agents, trust_domain, secrets = "secrets")`:: A key on each host, which never leaves it, and a certificate of the CA in `secrets/spire-TRUST_DOMAIN`. Whoever has the key of that CA can pose as any agent. The SPIFFE ID of an agent ends in `/spire/agent/x509pop/HOST`. A certificate lasts a year, and a run in its last four months renews it.
+
+`spire/ops.star` holds what comes after.
+
+`status(server, agents)`:: How the server and each agent are, and what the server knows of its agents.
+`upgrade(server, agents, version)`:: Moves the trust domain to a newer release.
+`uninstall(server, agents, data = False, confirm = "")`:: Removes it.
+`config_of(h, program)`, `trust_domain_of(h, program)`:: The configuration of a program on its host, and the trust domain in it.
+`main(ctx)`:: The courses.
+
+== Upgrading and removing
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p version=1.17.0 spire/upgrade.star
+sidera course apply -f fleet.star spire/uninstall.star
+sidera course apply -f fleet.star -p data=true -p confirm=example.org spire/uninstall.star
+----
+
+The upgrade restarts the server, and then one agent after another, each once the last one is ready and runs the new release. If one does not come back it stops there; run it again to go on. SPIRE goes up by one minor version at a time, and an agent is never ahead of its server: a jump and a downgrade are refused before anything changes. Copy `/var/lib/spire/server` first, as an older release may not open the database again. Afterwards give the same `version` to `install.star`.
+
+`uninstall.star` removes the services, the programs of every release and the archives. The configuration, the CA and the entries stay, and `install.star` makes the same trust domain of them again. With `data=true` and the name in `confirm` they are deleted too: there is no way back, and every certificate that was issued is worth nothing once it ends.
+
+== A course
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:spire/spire.star@v0.14.0",
+     "domain", "settings")
+load("@git//github.com/dihedron/sidera-module-library:spire/x509pop.star@v0.14.0",
+     "x509pop")
+
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.14.0,)"},
+)
+
+def main(ctx):
+    server = ctx.fleet.host("spire")
+    agents = [h for h in ctx.fleet.select("group:web")]
+    s = settings("example.org", entries = [
+        {"path": "/web", "selectors": ["unix:user:www-data"]},
+    ])
+    return domain(server, agents, x509pop(server, agents, "example.org"), s)
+----
+
+== Tests
+
+`sidera course test spire` runs `spire/spire_test.star` against mocked operations, with no host: the hash of the archive, both configurations, the entries, a second run that changes nothing, a changed entry, an agent that does not attest, the refusals, the certificates of `x509pop`, an upgrade in order and one that goes on, the status, and the removal with the data and without.
+
+== On the lab
+
+On 2026-12-29, with SPIRE 1.16.1, on virtual machines of LXD: a server on Ubuntu 26.04, and an agent on Ubuntu 26.04 and one on 24.04.
+
+* `install.star` made the trust domain in 34 s, and a workload got its certificate on both machines. A second run changed nothing.
+* `status.star` had both agents, and `uninstall.star` with the data left nothing on the hosts.
+
+The restarts, the upgrade from 1.15.5 to 1.16.1 and the removal without the data were tried on the same machines with `spire-lxd`: see its manual. In the upgrade a workload that asked twice a second got no answer 2 times out of 60.
+
+== Limits
+
+* One server, with SQLite and its keys on disk. Several servers need a shared PostgreSQL, which the module does not set up.
+* No federation with other trust domains.
+* The agents attest workloads with `unix` only: none in containers, by their image or labels.
+* Debian and Ubuntu only. arm64 is supported, but the lab has only tested x86-64.

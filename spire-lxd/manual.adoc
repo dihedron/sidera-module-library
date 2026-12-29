@@ -1,0 +1,203 @@
+= The spire-lxd Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The spire-lxd module of sidera-module-library: SPIRE on virtual machines of LXD
+
+[preface]
+== About this manual
+
+It describes the `spire-lxd` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It makes a SPIRE trust domain on virtual machines of LXD, and the machines too: a server on one, and an agent on each of the others. It joins three things:
+
+* `lxd-nodes` makes the machines from a YAML file;
+* `spire` installs SPIRE on them;
+* the plugins `lxd_iid` of https://github.com/dihedron/lxd-spiffe[lxd-spiffe] let an agent prove through LXD which machine it runs in.
+
+For the proof the agent writes a file that only root of its machine can write, and the server reads it through LXD's API. LXD says which machine that is. So no token, no key and no certificate has to be put into a machine, and the SPIFFE ID of an agent is made of what LXD alone gives: `spiffe://TRUST_DOMAIN/spire/agent/lxd_iid/lxd/UUID`, where the last part is `volatile.uuid` of the machine.
+
+`install.star` ends well only when every agent has proved itself.
+
+== What it needs
+
+LXD:: LXD 5.21 or later, whose API listens on an address that the machine of the SPIRE Server reaches: `lxc config set core.https_address :8443`. One that listens on `127.0.0.1` only is not enough. The course checks this from that machine before it installs anything there.
+sidera:: The plugin `lxd` of sidera, 0.8.0 or later, with sidera 0.18.0 or later.
+Machines:: Virtual machines with Ubuntu 24.04 or 26.04, 1 GiB of memory each. Give them an LXD project of their own, and put nothing else in it.
+Network:: The controller reaches LXD, the machines and `github.com`; the agents reach the server on port 8081.
+
+=== What it runs and installs
+
+[cols="2,3,3,3",options="header"]
+|===
+| File | Required on the hosts | Packages it installs | Tools it installs
+| `lxd.star` | `dpkg`, `dpkg-query`, `openssl` | `lxd-agent-plugin`, `lxd-server-plugin` | `lxd-agent-plugin`, `lxd-server-plugin`
+|===
+
+== Two identities in LXD
+
+[cols="2,4,4"]
+|===
+|Who |What it may do |How it comes about
+
+|sidera
+|Everything: make the project and the machines, and the identity of the SPIRE Server.
+|You make a certificate, and an administrator of LXD trusts it once: see "An LXD on another machine" in the manual of `lxd-nodes`. End the trust after the installation if no machines are to come.
+
+|The SPIRE Server
+|See the machines of one project, and read and write files in those with an agent.
+|The course has the server's machine make a key, which never leaves it, and gives LXD the certificate, as the identity `tls/spire-TRUST_DOMAIN` in the group `spire-TRUST_DOMAIN`.
+|===
+
+LXD has no right to read files only. So whoever is root on the machine of the SPIRE Server **can read and write every file of the machines with an agent**, and issue any identity of the trust domain. Guard that machine as a CA.
+
+LXD gives a group 99 rights at most: for more than 90 machines the course makes further groups, `spire-TRUST_DOMAIN-2` and so on.
+
+If you may not make identities in LXD, give `identity=false`. The course then fails once, with the commands for an administrator of LXD and the certificate that they need. Run it again when they are done. sidera must be allowed to see identities and groups, to check them.
+
+== The courses' parameters
+
+`setup.star`, `install.star`, `status.star`, `uninstall.star` and `teardown.star` take these; `upgrade.star` does not talk to LXD:
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`url` |none |The address of LXD's API, such as `https://10.0.0.5:8443`. Without it sidera uses the LXD of its own machine.
+|`tls` |`secrets/lxd` |With `url`: the directory with `client.crt`, `client.key` and `server.crt`.
+|===
+
+`spire-lxd/setup.star` takes `nodes` too, the YAML file of `lxd-nodes`. `spire-lxd/install.star`:
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`nodes` |`nodes.yaml` |The YAML file that describes the machines. `spire-lxd/nodes.yaml` is an example.
+|`hosts` |none |Instead of `nodes`: machines of the fleet that LXD has already, such as `group:spire`. The name of each host must be that of its machine.
+|`project` |none |With `hosts`: their LXD project.
+|`server` |`spire-server` |The group of the one machine with the SPIRE Server. All the others get an agent.
+|`api` |`url` |The address of LXD's API as the SPIRE Server reaches it, if it is another one, or if sidera uses the socket.
+|`trust_domain` |(required) |The name of the trust domain, such as `example.org`. It cannot change later.
+|`version` |`1.16.1` |The release of SPIRE.
+|`plugin_version` |`0.4.3` |The release of lxd-spiffe.
+|`server_id` |`lxd` |A name for this LXD, part of the SPIFFE ID of every agent. Another one gives all of them other IDs.
+|`entries` |none |A YAML file with the workloads: see the manual of `spire`.
+|`identity` |`true` |Make the identity of the SPIRE Server in LXD.
+|===
+
+`status.star`, `upgrade.star` and `uninstall.star` work on the fleet file that `install.star` wrote, and take:
+
+[cols="3,2,5"]
+|===
+|Parameter |Default |What it is
+
+|`server` |`group:spire-server` |The machine with the server.
+|`agents` |`not group:spire-server` |The machines with an agent.
+|`version` |(required) |`upgrade.star`: the release of SPIRE to have.
+|`identity` |`true` |`uninstall.star` and `teardown.star`: delete the identity and the groups from LXD.
+|`data`, `confirm` |`false`, none |`uninstall.star`: delete the CA and the entries too, with the name of the trust domain in `confirm`.
+|===
+
+`spire-lxd/teardown.star` takes `nodes`, and `project`, the project of the file, to confirm.
+
+== The life of the trust domain
+
+`status.star` returns the state of the server, and for each agent its SPIFFE ID, whether the server knows it, its selectors and when its identity ends.
+
+A new machine:: Add it to the file and run `install.star` again. It gets its right in LXD, and the others stay as they are.
+A machine less:: Take it out of the file, run `install.star`, which takes its right away, and delete it with `lxd-nodes/down.star`.
+A copy of a machine:: A copy with its disk has the identity of the original until that ends, an hour at most. Empty `/var/lib/spire/agent` in the copy before it starts.
+An upgrade:: As in the manual of `spire`. A newer lxd-spiffe comes with `plugin_version` of `install.star`.
+LXD's certificate changes:: The server then refuses to talk to LXD, and agents cannot prove themselves. Put the new `server.crt` in `secrets/lxd`, and run `install.star`.
+
+`uninstall.star` removes SPIRE, the packages of lxd-spiffe, the server's key for LXD, and its identity and groups there. The CA and the entries stay on the server's machine. `teardown.star` deletes the machines, with the CA, the project and the network, and the identity too.
+
+== Functions
+
+`spire-lxd/lxd.star` holds the module.
+
+`reach(project, lxd_args = {})`:: The LXD of a project. `lxd_args` is what `remote()` of `lxd-nodes` returns.
+`lxd_iid(lx, server, agents, trust_domain, api, ...)`:: Prepares LXD and the packages, and returns the node attestor for `domain()` of `spire`. Its other arguments are those of `install.star`; `own_identity` is `identity`.
+`uuids(lx, hosts)`:: `volatile.uuid` of the machine of each host.
+`fingerprint(lx, server, api)`:: Checks that the server's machine reaches the right LXD, and returns the hash of LXD's certificate.
+`key(server, trust_domain)`:: The key of the SPIRE Server for LXD, on its machine, and the certificate.
+`groups_of(trust_domain, project, names)`:: The groups and the rights that the server needs.
+`identity(lx, trust_domain, names, k)`:: Makes them in LXD.
+`identity_there(lx, trust_domain, names, k)`:: Checks those that somebody else made, and says what is missing.
+`forget(lx)`:: Deletes the identity and the groups of the project.
+`plugin(h, p, name, version)`, `unplugged(h, name)`:: Installs and removes a package of lxd-spiffe.
+`lxd_of(config)`:: Which LXD the configuration of a server names.
+`main(ctx)`:: The courses.
+
+== A course
+
+[source,python]
+----
+load("@op//local", "local")
+load("@git//github.com/dihedron/sidera-module-library:lxd-nodes/nodes.star@v0.14.0",
+     "read", "remote", "setup")
+load("@git//github.com/dihedron/sidera-module-library:spire-lxd/lxd.star@v0.14.0",
+     "lxd_iid", "reach")
+load("@git//github.com/dihedron/sidera-module-library:spire/spire.star@v0.14.0",
+     "domain", "settings")
+
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.14.0,)"},
+)
+URL = "https://10.0.0.5:8443"
+
+def main(ctx):
+    reader = lambda f: local.read(src = f).out.content
+    hosts = setup(ctx.fleet, reader, nodes = "nodes.yaml", lxd_args = remote(URL))
+    server = [h for h in hosts if h.name == "spire-1"][0]
+    agents = [h for h in hosts if h.name != "spire-1"]
+    lx = reach(read(reader("nodes.yaml")).project, remote(URL))
+    node = lxd_iid(lx, server, agents, "example.org", api = URL)
+    return domain(server, agents, node, settings("example.org"))
+----
+
+== Security
+
+* The server trusts one certificate of LXD, whose hash comes from LXD itself, and no authority.
+* Without its right in LXD a machine cannot prove anything. One that somebody makes in the project gets no identity until `install.star` knows it.
+* The entry that stands for all agents asks for this LXD and this project. It does not use names, profiles or `user.*` keys, which whoever may edit machines can change.
+* Machines with `raw.apparmor`, `raw.idmap`, `raw.lxc` or `raw.qemu` are refused.
+* Root in a machine is that machine, and gets the certificates of all its workloads.
+* Groups that the module makes in LXD say so in their description. It changes and deletes no other, and it refuses an identity of the same name with another certificate.
+
+== Tests
+
+`sidera course test spire-lxd` runs `spire-lxd/lxd_test.star` against a mocked LXD: the attestor, the identity and its rights, more machines than a group takes, groups and identities of somebody else, the commands of `identity=false`, an LXD that the server does not reach and one that is another, the refusals before anything changes, and the removal.
+
+== On the lab
+
+Tried on 2026-12-29 against LXD 5.21.11 on another machine, by the address of its API, with SPIRE 1.15.5 and 1.16.1 and lxd-spiffe 0.4.3: the server and an agent on Ubuntu 26.04, and an agent on 24.04.
+
+* From nothing, one command made the machines and the trust domain in 6 min 41 s. A second run changed nothing. A third machine took 3 min, and the others stayed as they were.
+* A workload got its certificate on both machines, and another user got none.
+* The agents were back after a restart of an agent, of the server, of the machine of an agent and of that of the server.
+* An agent was refused without its right in LXD, when it claimed the name of another machine, and when it claimed another project. `install.star` put it right.
+* An upgrade from 1.15.5 to 1.16.1 took 29 s. A jump to 1.17.0 and a way back were refused.
+* With `identity=false` the course gave the commands, which worked as they were, and the next run went through.
+* `uninstall.star` and `teardown.star` left nothing on the machines and in LXD but what they say.
+
+Not tried: more than 90 machines, a cluster of LXD, and LXD 6.
+
+== Limits
+
+* Virtual machines only. lxd-spiffe works in containers too, but this module refuses them.
+* Ubuntu only, which is what the lab has tested.
+* One LXD server or cluster, and one project for each trust domain.
+* One SPIRE Server.
+* The proof is `file_pull` of lxd-spiffe. `config_push` and bearer tokens are not offered.

@@ -245,6 +245,27 @@ def connect(spec, **lxd_args):
         machines = lxd.connect(project = spec.project, owner = OWNER, **lxd_args),  # fails until the project is there
     )
 
+def remote(url, tls = "secrets/lxd"):
+    """How to reach an LXD by the address of its API, for connect() and setup().
+
+    Args:
+      url (string): the address, such as https://10.0.0.5:8443; empty: the LXD of
+        this machine, through its socket.
+      tls (string): a directory of the project with client.crt and client.key, the
+        certificate that LXD trusts and its private key, and server.crt, LXD's own
+        certificate: no other is accepted.
+
+    Returns:
+      dict: the arguments of lxd.connect; empty without a url.
+
+    Example:
+      lx = connect(spec, **remote("https://10.0.0.5:8443"))
+    """
+    if not url:
+        return {}
+    file = lambda name: secret("file:%s/%s" % (tls, name))
+    return {"url": url, "client_cert": file("client.crt"), "client_key": file("client.key"), "server_cert": file("server.crt")}
+
 def _query(lx, path):
     """Reads an object of LXD's API; None if it is not there."""
     # Reads only, so it runs in a simulation too.
@@ -590,7 +611,7 @@ def _address(lx, name, instance):
                     return a["address"]
     fail("%s: DHCP gave no IPv4 address" % name)
 
-def setup(there, reader, nodes, key = "", secrets = "secrets", fleet_file = "fleet.star", restart = False, parallel = 2):
+def setup(there, reader, nodes, key = "", secrets = "secrets", fleet_file = "fleet.star", restart = False, parallel = 2, lxd_args = {}):
     """Prepares a project: the SSH key, the machines and the fleet file.
 
     It makes everything that is missing, and a second run changes nothing. So a
@@ -615,6 +636,8 @@ def setup(there, reader, nodes, key = "", secrets = "secrets", fleet_file = "fle
       fleet_file (string): the fleet file to write; empty: none.
       restart (bool): as for machines().
       parallel (int): as for machines().
+      lxd_args (dict): how to reach an LXD that is not on this machine: what
+        remote() returns.
 
     Returns:
       hostset: the hosts, in the order of the file. In a simulation, those of
@@ -648,7 +671,7 @@ def setup(there, reader, nodes, key = "", secrets = "secrets", fleet_file = "fle
     mine = [n["name"] for n in spec.nodes if own and not n["keys"]]
     made = [
         dict(m, ssh_key = own) if m["name"] in mine else m
-        for m in machines(connect(spec), spec, key = public, restart = restart, parallel = parallel)
+        for m in machines(connect(spec, **lxd_args), spec, key = public, restart = restart, parallel = parallel)
     ]
     # simulate: a machine that is not there yet has no host key to write
     if fleet_file and all(["host_key" in m for m in made]):
