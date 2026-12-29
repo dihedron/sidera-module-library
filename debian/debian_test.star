@@ -10,16 +10,16 @@ def a():
 
 KEY = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n"
 
-def world(key = KEY, changed = False, stdout = ""):
+def world(key = KEY, changed = False, stdout = "", until = "never"):
     """A host: the text of the key in the project, whether files differ and the
-    lists are missing, and what the queries say."""
+    lists are missing, what the queries say, and until when the key is good."""
     mock.op("local.read", returns = {"content": key})
     for op in ["file.absent", "file.content", "file.copy", "file.directory"]:
         mock.op(op, changed = changed)
     mock.op("file.tempdir", returns = {"path": "/tmp/x"}, changed = True)
     mock.op("cmd.ensure", changed = changed)
     mock.op("cmd.sh", changed = True)
-    mock.op("cmd.query", returns = {"stdout": stdout})
+    mock.op("cmd.query", answer = lambda c: {"returns": {"stdout": "%s 1000000000\n" % until if c.args.get("src") == "debian/scripts/expiry.sh" else stdout}})
 
 def shop(**kw):
     given = dict(name = "shop", uris = ["https://apt.example.com/shop/"], suites = ["trixie", "trixie-updates"], key = "keys/shop.asc")
@@ -106,6 +106,13 @@ def test_keys(ctx):
         world(key = text)
         assert.fails(shop, message)
         assert.eq(mock.calls("file.copy"), [])
+
+def test_the_end_of_a_key(ctx):
+    for until in ["never", "unknown", "1000086400", "1002505600", "1002592000", "999999999"]:
+        world(until = until)
+        # it warns at most: apt decides
+        assert.true(not shop())
+    assert.eq(mock.calls("cmd.query")[0].args["args"], ["/etc/apt/keyrings/shop.asc"])
 
 def test_no_repository(ctx):
     world(changed = True)

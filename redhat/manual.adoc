@@ -71,6 +71,8 @@ A key is a file of the project, as text: it begins with `BEGIN PGP PUBLIC KEY BL
 
 `repository` puts the key on the host, and `dnf` gives it to `rpm` with the first package that it installs from there. From then on `rpm` trusts it for any package, not for that repository only. `no_repository` does not change that, and `no_key` does.
 
+When the owner of a key extends its life, put the new file in the project: `key` and `repository` replace the old one in `rpm`.
+
 The signature of every package is checked, and nothing turns that off. That of the repository's metadata is not, as in the system's own repositories.
 
 == Files
@@ -94,7 +96,6 @@ The signature of every package is checked, and nothing turns that off. That of t
 
 * With a password in a repository, other accounts than root cannot use `dnf`, not even to search: they cannot read the file.
 * `lock` also stops security updates of the package.
-* A key that its owner extended has the same name in `rpm`, so `key` takes it for the one that is there: call `no_key` first.
 * The `rpm` of Enterprise Linux 9 does not read every new kind of key, such as the post-quantum one that Rocky Linux 9 has beside its usual one.
 * A new password is used at once, but not tried while `dnf` still has the metadata of the repository.
 

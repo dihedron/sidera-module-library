@@ -46,7 +46,8 @@ def test_repository(ctx):
         "",
     ])
     assert.eq([c.args["dest"] for c in mock.calls("file.copy")], ["/etc/pki/rpm-gpg/RPM-GPG-KEY-shop"])
-    assert.eq(scripts(), [("redhat/scripts/refresh.sh", ["shop"])])
+    # a key that rpm has already may have been extended
+    assert.eq(scripts(), [("redhat/scripts/key.sh", ["update"]), ("redhat/scripts/refresh.sh", ["shop"])])
 
 def test_a_repository_that_is_there(ctx):
     world()

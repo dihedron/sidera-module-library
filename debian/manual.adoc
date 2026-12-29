@@ -30,7 +30,7 @@ It has functions and no courses. Each checks first, so a second run changes noth
 
 == What it needs
 
-sidera 0.18.0, and root on the hosts: the functions take it with `_become`, for an account that may have it. The tools are those that every Debian and Ubuntu has: `apt-get`, `apt-mark`, `dpkg`, `dpkg-deb`, `dpkg-query`, `debconf-communicate`, `debconf-set-selections`, `grep` and `wc`. `debian.star` declares them in `TOOLS`.
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`, for an account that may have it. The tools are those that every Debian and Ubuntu has: `apt-get`, `apt-mark`, `dpkg`, `dpkg-deb`, `dpkg-query`, `debconf-communicate`, `debconf-set-selections`, `base64`, `grep` and `wc`. `debian.star` declares them in `TOOLS`.
 
 == Functions
 
@@ -86,6 +86,8 @@ gpg --show-keys keys/shop.asc
 The second command shows the fingerprint. Compare it with the one that the owner publishes, then commit the file.
 
 The key counts for this repository only, through `Signed-By`. Nothing turns the signatures off.
+
+A key may have an end, after which `apt` refuses the repository. From 30 days before, each run warns: get the new file from the owner, and put it in the project.
 
 === When something goes wrong
 
