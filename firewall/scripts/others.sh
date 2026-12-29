@@ -16,7 +16,8 @@
 	# docker may be another name of podman
 	if (open != "" && !seen[name]++) print "container " name open
 }'
-if sr_have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then echo firewalld; fi
+# systemd first: firewall-cmd may wait ten seconds for a firewalld that is off
+if systemctl is-active firewalld.service >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then echo firewalld; fi
 ufw=no
 if sr_have ufw && ufw status | grep -qx "Status: active"; then
 	echo ufw
