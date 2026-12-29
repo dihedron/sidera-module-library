@@ -116,3 +116,5 @@ The same holds for virtual machines and networks behind the host. What the host 
 == Tests
 
 `sidera course test firewall` runs `firewall/firewall_test.star` against mocked operations. The module was applied in containers to Debian 12 and Ubuntu 26.04 with `ufw`, and to AlmaLinux 9 and 10 with `firewalld`. Another machine tried the ports each time: opened and closed, refused, replaced, changed, after a restart of `nftables` and, but for AlmaLinux 9, of the host, and removed.
+
+In all four, rules that locked sidera out were tried too: over no rules, and over earlier ones. Each time the run failed, and the host had its old state back a minute later.
