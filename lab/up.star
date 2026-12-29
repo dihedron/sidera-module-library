@@ -24,7 +24,7 @@ def main(ctx):
         "network": {"name": p.network, "subnet": p.subnet + ".0/24"},
         "defaults": {"cpus": p.cpus, "memory": p.memory, "disk": p.disk},
         "nodes": [
-            {"name": m["name"], "image": m["image"], "address": "%s.%d" % (p.subnet, m["host"]), "groups": m["groups"]}
+            {"name": m["name"], "image": m["image"], "address": "%s.%d" % (p.subnet, m["host"]), "disk": m.get("disk", p.disk), "groups": m["groups"]}
             for m in chosen(p.only)
         ],
     })

@@ -5,6 +5,7 @@ load("@op//file", "file")
 
 TOOLS = tools(
     required = ["find", "findmnt", "grep", "ps", "sort", "uniq"],
+    optional = ["aa-status", "wc"],
 )
 
 # The mode and the group of each file; its owner is root.
@@ -40,7 +41,7 @@ def maintenance(h):
     # 7.2.10: nobody else writes or reads the dot files of a user
     cmd.ensure(
         h,
-        src = "cis/rocky-9/rules/maintenance_dotfiles.sh",
+        src = "cis/scripts/maintenance_dotfiles.sh",
         _name = "modes of the dot files",
     )
 
@@ -71,4 +72,4 @@ def findings(h, p, mounted):
         left.append("no boot loader password (1.4.1): set grub_password_hash")
     if not p.root_password_hash:
         left.append("no password for root (5.4.2.4), if it has none yet: set root_password_hash")
-    return left + cmd.query(h, src = "cis/rocky-9/rules/maintenance_findings.sh", _timeout = "20m", _name = "look for what people must judge").out.stdout.splitlines()
+    return left + cmd.query(h, src = "cis/scripts/maintenance_findings.sh", _timeout = "20m", _name = "look for what people must judge").out.stdout.splitlines()

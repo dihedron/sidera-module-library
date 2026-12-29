@@ -51,7 +51,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 | `audit.star` | `mount`, `tr`, `unshare` | - | `openscap-scanner`, `scap-security-guide` | `oscap`
 | `rules/access.star` | `chage`, `grep`, `sshd`, `systemctl`, `systemd-run`, `visudo` | - | `pam`, `authselect`, `libpwquality`, `tar` | `authselect`, `tar`
 | `rules/logging.star` | `find`, `findmnt`, `grep`, `sort` | - | `aide`, `systemd-journal-remote`, `audit`, `audispd-plugins` | `aide`, `auditctl`, `augenrules`
-| `rules/maintenance.star` | `find`, `findmnt`, `grep`, `ps`, `sort`, `uniq` | - | - | -
+| `rules/maintenance.star` | `find`, `findmnt`, `grep`, `ps`, `sort`, `uniq` | `aa-status`, `wc` | - | -
 | `rules/network.star` | `grep`, `sysctl` | - | `nftables`, `firewalld` | `firewall-offline-cmd`
 | `rules/services.star` | - | - | `chrony`, `postfix` | -
 | `rules/setup.star` | `findmnt`, `getenforce`, `grep`, `grubby`, `mktemp`, `modprobe`, `mount`, `setenforce`, `systemctl`, `tr`, `update-crypto-policies` | - | `libselinux`, `selinux-policy-targeted` | -
@@ -236,6 +236,8 @@ The first column was measured before the lab turned SELinux on, which accounts f
 Applied again on 2026-12-27, with sidera 0.14.0, to a cloud image with SELinux enforcing, with every option but `disk`: 266 of 266 rules of level 1 and 366 of 371 of level 2; the five that fail are the file systems that `disk` makes. The second run changed nothing.
 
 Applied again on 2026-12-28, with sidera 0.19.1, to a new cloud image with SELinux enforcing, with every option, `disk` included: 279 of 279 rules of level 1 and 384 of 384 of level 2, and nothing left to people. The first run took 108 s and 109 operations changed something; a second run, with the same hashes of passwords, took 12.2 s and changed nothing.
+
+Measured again on 2026-12-29, after the scripts moved to `cis/scripts` and `/tmp` in memory got its options: the same scores, and a second run without changes.
 
 == Limits
 

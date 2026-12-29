@@ -46,7 +46,10 @@ for f in *; do
 	[ -f "$f" ] && grep -qE 'flags=.*unconfined' "$f" || continue
 	state=unused
 	while IFS= read -r p; do
-		p=${p//'@{bin}'/$bin} p=${p//'@{HOME}'/$home} p=${p//'@{multiarch}'/*} p=${p// /?}
+		p=${p//'@{bin}'/$bin} p=${p//'@{HOME}'/$home} p=${p//'@{multiarch}'/*}
+		# the file's own variables, those with one value
+		while read -r name _ value; do p=${p//"$name"/$value}; done < <(grep -E '^@\{[^}]+\} = [^ ]+$' "$f")
+		p=${p// /?}
 		case $p in
 		*[!A-Za-z0-9/_{}*,.+?-]* | [!/{]*) state=used ;;
 		*)

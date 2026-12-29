@@ -5,6 +5,7 @@ load("@op//file", "file")
 
 TOOLS = tools(
     required = ["aa-status", "find", "findmnt", "grep", "sort", "uniq", "wc"],
+    optional = ["ps"],
 )
 
 # The mode and the group of each file; its owner is root.
@@ -40,7 +41,7 @@ def maintenance(h):
     # 7.2.10: nobody else writes or reads the dot files of a user
     cmd.ensure(
         h,
-        src = "cis/ubuntu-24.04/rules/maintenance_dotfiles.sh",
+        src = "cis/scripts/maintenance_dotfiles.sh",
         _name = "modes of the dot files",
     )
 
@@ -69,4 +70,4 @@ def findings(h, p, mounted):
     left = ["no file system of its own (1.1.2): " + m for m in PARTITIONS if m not in mounted]
     if not p.grub_password_hash:
         left.append("no boot loader password (1.4.1): set grub_password_hash")
-    return left + cmd.query(h, src = "cis/ubuntu-24.04/rules/maintenance_findings.sh", _timeout = "20m", _name = "look for what people must judge").out.stdout.splitlines()
+    return left + cmd.query(h, src = "cis/scripts/maintenance_findings.sh", _timeout = "20m", _name = "look for what people must judge").out.stdout.splitlines()

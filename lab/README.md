@@ -4,19 +4,21 @@ LXD virtual machines that the modules of services (`etcd`, `iam`, `kafka`, `open
 
 | Machine | System | Address | Runs |
 | --- | --- | --- | --- |
-| `db1`, `db2`, `db3` | Ubuntu 24.04, Debian 12, Rocky Linux 9 | 10.245.0.11 to .13 | a Patroni cluster on three systems |
+| `db1`, `db2`, `db3` | Ubuntu 26.04, Debian 12, Rocky Linux 9 | 10.245.0.11 to .13 | a Patroni cluster on three systems |
 | `iam1`, `iam2`, `iam3` | Ubuntu 24.04, Rocky Linux 9, Alpine 3.23 | 10.245.0.14 to .16 | OpenLDAP and Keycloak, each a cluster on three systems, with the PostgreSQL of `db1` to `db3` |
 | `iam4`, `iam5` | Debian 12, Ubuntu 24.04 | 10.245.0.17 and .18 | one OpenLDAP and one Keycloak with its embedded database |
-| `bao1` to `bao5` | Rocky Linux 9, Ubuntu 24.04, Alpine 3.23, AlmaLinux 9, Debian 12 | 10.245.0.21 to .25 | an OpenBao, an etcd and a Kafka cluster on five systems |
-| `el1`, `el2`, `el3` | Rocky Linux 9 | 10.245.0.31 to .33 | a Patroni, an OpenBao and a Kafka cluster on Rocky Linux |
+| `bao1` to `bao5` | Rocky Linux 9, Ubuntu 26.04, Alpine 3.23, Rocky Linux 10, Debian 12 | 10.245.0.21 to .25 | an OpenBao, an etcd and a Kafka cluster on five systems |
+| `el1`, `el2`, `el3` | Rocky Linux 9, 9 and 10 | 10.245.0.31 to .33 | a Patroni, an OpenBao and a Kafka cluster on Rocky Linux |
 | `mix1`, `mix2` | Rocky Linux 9, Alpine 3.23 | 10.245.0.41 and .42 | an OpenBao cluster together with the three BSDs, and an etcd and a Kafka cluster with `freebsd` (`mix`); `mix1` alone, OpenLDAP and Keycloak with `freebsd` and `openbsd` (`bid`) |
 | `freebsd`, `openbsd`, `netbsd` | FreeBSD 15.2, OpenBSD 8.0, NetBSD 11.1 | 10.243.0.11 to .13 | an OpenBao cluster, of the three alone (`bsd`) or with `mix1` and `mix2` (`mix`) |
 
-`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="db"` is Patroni on three systems only; the groups are `db`, `iam` (which needs `db`), `bao` and `el`, and three that are built only when named, `bsd`, `mix` and `bid` (which needs `db`). Rocky Linux and AlmaLinux run SELinux enforcing, which `prepare.star` sets up, as the images come without it.
+`LAB_GROUPS` builds and tests a part of it: `LAB_GROUPS="db"` is Patroni on three systems only; the groups are `db`, `iam` (which needs `db`), `bao` and `el`, and three that are built only when named, `bsd`, `mix` and `bid` (which needs `db`). Rocky Linux runs SELinux enforcing, which `prepare.star` sets up, as the images of version 9 come without it.
 
-Each has 2 CPUs, 2 GiB and 8 GiB of disk, in the LXD project `sidera-modules-lab`, on the network `sr-modlab` (10.245.0.0/24) and the ZFS pool `sidera-modules-lab` (dataset `data/sidera-modules-lab`). The plugin removes only what carries the owner key `user.sidera-lxd-nodes`. The settings are the parameters of `machines.star`.
+Each has 2 CPUs, 2 GiB and 8 GiB of disk (12 GiB on Rocky Linux 10), in the LXD project `sidera-modules-lab`, on the network `sr-modlab` (10.245.0.0/24) and the ZFS pool `sidera-modules-lab` (dataset `data/sidera-modules-lab`). The plugin removes only what carries the owner key `user.sidera-lxd-nodes`. The settings are the parameters of `machines.star`.
 
 ## Running it
+
+`bao4` and `el3` come from the image `sidera-rocky10`, as LXD's image server has no virtual machine of Enterprise Linux 10. Make it once, with `test/lab/rocky10.sh` of the sidera repository; `up` says so if it is missing.
 
 ```bash
 SIDERA=sidera lab/run.sh up       # the machines, .state/fleet.star with their host keys, the CA, the PGP keys

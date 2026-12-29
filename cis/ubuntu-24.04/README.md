@@ -95,7 +95,7 @@ It sets up nftables and removes ufw: CIS wants one of them, and the profile that
 
 ## What it taught about sidera
 
-Added because of it: `cmd.query`, for a script that only looks, and `cmd.ensure`, for a script that a check makes idempotent. Without them, half of the second run would have counted as changes. Both, and `cmd.sh`, also take a file of the project: the longer scripts of this course are next to the program that uses them (`cis/setup_apparmor.sh` for `cis/setup.star`).
+Added because of it: `cmd.query`, for a script that only looks, and `cmd.ensure`, for a script that a check makes idempotent. Without them, half of the second run would have counted as changes. Both, and `cmd.sh`, also take a file of the project: the longer scripts of this course are next to the program that uses them (`cis/scripts/setup_apparmor.sh` for `rules/setup.star`).
 
 sidera 0.14.0 added what else it asked for: `h.as_user("root")`, instead of `_become = True` on 80 calls; `validate`, by which `visudo` accepts the file for sudo before it takes its place; `names` of `pkg.package`; and `masked` of `service.service`.
 

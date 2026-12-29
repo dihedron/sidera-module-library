@@ -76,8 +76,8 @@ def audit(h, level):
     # 2: some rules failed, which is an answer
     out = cmd.query(
         h,
-        src = "cis/ubuntu-24.04/audit_scan.sh",
-        args = [DIR, str(level), CONTENT],
+        src = "cis/scripts/audit_scan.sh",
+        args = [DIR, "cis_level%d_server" % level, CONTENT],
         _timeout = "20m",
     ).out.stdout
     # Into the record of the run, on the controller.

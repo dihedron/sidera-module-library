@@ -137,7 +137,7 @@ def audit(h):
     # every program that runs as somebody else
     found = cmd.query(
         h,
-        src = "cis/rocky-9/rules/logging_setuid.sh",
+        src = "cis/scripts/logging_setuid.sh",
         _timeout = "20m",
         _name = "find setuid programs",
     ).out.stdout.splitlines()
@@ -149,7 +149,9 @@ def audit(h):
         for path in found
     ]), mode = "0600") or rules
     rules = put(h, "/etc/audit/rules.d/99-finalize.rules", conf("no change until the next start", ["-e 2"]), mode = "0600") or rules
-    for path in file.find(h, root = "/etc/audit/rules.d", glob = "*.rules").out.paths:
+    # a simulation does not know what the package will bring
+    paths = file.find(h, root = "/etc/audit/rules.d", glob = "*.rules").out.paths
+    for path in paths if is_known(paths) else []:
         file.attrs(h, path = path, mode = "0600")
     service.service(h, name = "auditd", state = "started", enabled = True)
     if changed:

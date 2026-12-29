@@ -52,7 +52,7 @@ Each file declares in `TOOLS` the commands it runs beyond `sh` and the base tool
 | `audit.star` | `mount`, `tr`, `unshare` | - | `openscap-scanner`, `unzip` | `oscap`, `unzip`
 | `rules/access.star` | `chage`, `grep`, `sshd`, `systemctl`, `systemd-run`, `tar`, `visudo` | - | `libpam-runtime`, `libpam-modules`, `libpam-pwquality` | `pam-auth-update`
 | `rules/logging.star` | `find`, `findmnt`, `grep`, `sort` | - | `rsyslog`, `aide`, `aide-common`, `auditd`, `audispd-plugins` | `aideinit`, `auditctl`, `augenrules`
-| `rules/maintenance.star` | `aa-status`, `find`, `findmnt`, `grep`, `sort`, `uniq`, `wc` | - | - | -
+| `rules/maintenance.star` | `aa-status`, `find`, `findmnt`, `grep`, `sort`, `uniq`, `wc` | `ps` | - | -
 | `rules/network.star` | `grep`, `sysctl` | - | `nftables` | `nft`
 | `rules/services.star` | - | - | `postfix`, `systemd-timesyncd` | -
 | `rules/setup.star` | `bash`, `findmnt`, `grep`, `ln`, `modprobe`, `mount`, `tr`, `update-grub` | - | `apparmor`, `apparmor-utils` | `aa-enforce`, `aa-status`, `apparmor_parser`
@@ -230,6 +230,8 @@ The middle column was measured before the course learned to take out unused AppA
 Applied again on 2026-12-27, with sidera 0.14.0, to Canonical's current cloud image, with every option but `disk`: 355 of 355 rules of level 1 and 451 of 456 of level 2; the five that fail are the file systems that `disk` makes. The second run changed nothing.
 
 Applied again on 2026-12-28, with sidera 0.19.1, to Canonical's cloud image of 24.04.5, with every option, `disk` included: 368 of 368 rules of level 1 and 469 of 469 of level 2, and nothing left to people. The first run took 303 s and 103 operations changed something; a second run, with the same hashes of passwords, took 10.6 s and changed nothing.
+
+Measured again on 2026-12-29, after the scripts moved to `cis/scripts` and `/tmp` in memory got its options: the same scores, and a second run without changes.
 
 === Next to Ansible
 

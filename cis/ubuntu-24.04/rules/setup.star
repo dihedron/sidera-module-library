@@ -62,7 +62,7 @@ def block_modules(h, title, names):
     put(h, "/etc/modprobe.d/cis-%s.conf" % title, conf(title, lines))
     cmd.ensure(
         h,
-        src = "cis/ubuntu-24.04/rules/setup_modules.sh",
+        src = "cis/scripts/setup_modules.sh",
         args = names,
         _name = "unload " + title + " modules",
     )
@@ -101,12 +101,22 @@ def filesystems(h, p, mounted):
         _name = "/dev/shm options",
     )
 
-    # A mount over a /tmp in use hides its files, so it waits for a restart.
-    if "/tmp" in mounted:
+    # The administrator's own /tmp, of /etc/fstab, stays as it is: findings() says
+    # when it lets programs start.
+    if cmd.query(h, script = "findmnt --fstab -n /tmp || true").out.stdout:
         return []
     put(h, "/etc/systemd/system/tmp.mount", TMP_MOUNT)
     service.service(h, name = "tmp.mount", enabled = True, daemon_reload = True)
-    return ["/tmp on tmpfs"]
+    if "/tmp" not in mounted:
+        # A mount over a /tmp in use hides its files, so it waits for a restart.
+        return ["/tmp on tmpfs"]
+    cmd.ensure(
+        h,
+        check = 'findmnt -no OPTIONS /tmp | grep -qw noexec',
+        script = "mount -o remount,nodev,nosuid,noexec /tmp",
+        _name = "/tmp options",
+    )
+    return []
 
 def apparmor(h, level):
     """Keeps AppArmor on; level 2 has every profile enforce (1.3).
@@ -126,14 +136,14 @@ def apparmor(h, level):
     for what in ["disable", "enable"]:
         cmd.ensure(
             h,
-            src = "cis/ubuntu-24.04/rules/setup_apparmor.sh",
+            src = "cis/scripts/setup_apparmor.sh",
             args = [what],
             _name = "apparmor: %s unconfined profiles" % what,
         )
     if level > 1:
         cmd.ensure(
             h,
-            src = "cis/ubuntu-24.04/rules/setup_apparmor_enforce.sh",
+            src = "cis/scripts/setup_apparmor_enforce.sh",
             _name = "apparmor: enforce",
         )
 
