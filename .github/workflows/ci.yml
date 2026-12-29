@@ -53,6 +53,18 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           sidera plugin install "lxd@$VERSION" "$RUNNER_TEMP/sidera-lxd"
 
+      - name: Install the OpenStack plugin, whose operations the tests of openstack-nodes mock
+        env:
+          VERSION: 0.1.0
+          SHA256: d0af00e87b2304a87ea01c8165748b9fbba001eaa3d021d9dc10708794c126de
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo openstack.tar.gz "https://github.com/dihedron/sidera-openstack-plugin/releases/download/v${VERSION}/sidera-openstack-plugin_${VERSION}_Linux_x86_64.tar.gz"
+          echo "$SHA256  openstack.tar.gz" | sha256sum -c
+          tar xzf openstack.tar.gz sidera-openstack
+          cd "$GITHUB_WORKSPACE"
+          sidera plugin install "openstack@$VERSION" "$RUNNER_TEMP/sidera-openstack"
+
       - name: Check
         run: make check
 
