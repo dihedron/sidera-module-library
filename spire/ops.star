@@ -171,5 +171,6 @@ def uninstall(server, agents, data = False, confirm = ""):
     gone(server, "spire-server")
     # What the two share, once neither needs it. Those of earlier releases too.
     for h in hosts:
-        for path in cmd.query(h, src = "spire/scripts/releases.sh").out.stdout.split() + [CACHE]:
+        # /run/spire: where the agent's plugins keep what they need for a moment
+        for path in cmd.query(h, src = "spire/scripts/releases.sh").out.stdout.split() + [CACHE, "/run/spire"]:
             file.absent(h, path = path, recurse = True, _become = True)

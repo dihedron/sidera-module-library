@@ -6,6 +6,7 @@ sidera course test spire-lxd
 load("//lxd-nodes/nodes.star", "read")
 load("//spire-lxd/install.star", install = "main")
 load("//spire-lxd/lxd.star", "MARK", "PLUGINS", "fingerprint", "forget", "groups_of", "identity", "identity_there", "key", "lxd_iid", "lxd_of", "reach", "uuids")
+load("//spire-lxd/status.star", look = "main")
 load("//spire-lxd/teardown.star", take_down = "main")
 
 EXAMPLE = template.render(src = "spire-lxd/nodes.yaml")
@@ -182,6 +183,25 @@ def test_install_looks_before_it_makes(ctx):
     ]:
         assert.fails(lambda: install(params_of(**p)), want)
     assert.eq(mock.calls("lxd.query"), [])
+
+def test_status(ctx):
+    lab()
+    conf = {"server": {"trust_domain": "example.org"}, "plugins": {"NodeAttestor": [{"lxd_iid": {"plugin_data": {"servers": [{"far": [{"projects": ["shop"]}]}]}}}]}}
+    agent = {"id": {"path": "/spire/agent/lxd_iid/far/uuid-a1"}, "x509svid_expires_at": "99", "selectors": [{"type": "lxd_iid", "value": "server:far"}]}
+
+    def ask(c):
+        src = c.args.get("src") or ""
+        out = "1.16.1" if "installed.sh" in src else json.encode({"agents": [agent]}) if "api.sh" in src else json.encode(conf)
+        return {"returns": {"stdout": out, "exit_code": 0}}
+
+    mock.op("cmd.query", answer = ask)
+    server, agents = machines()
+    p = struct(server = "one", agents = "others", url = "", tls = "")
+    out = look(struct(params = p, fleet = struct(select = lambda s: [server] if s == "one" else agents)))
+    ok = {"version": "1.16.1", "ready": True}
+    assert.eq((out["trust_domain"], out["server"]), ("example.org", ok))
+    assert.eq(out["agents"]["a1"], dict(ok, id = "spiffe://example.org/spire/agent/lxd_iid/far/uuid-a1", attested = True, selectors = ["lxd_iid:server:far"], expires = 99, banned = False))
+    assert.eq(out["agents"]["a2"], dict(ok, id = "spiffe://example.org/spire/agent/lxd_iid/far/uuid-a2", attested = False))
 
 def test_teardown_wants_the_name(ctx):
     mock.op("local.read", returns = {"content": EXAMPLE})

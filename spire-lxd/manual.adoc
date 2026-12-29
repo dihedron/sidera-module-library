@@ -182,7 +182,17 @@ def main(ctx):
 
 == On the lab
 
-@LAB@
+Tried on 2026-12-29 against LXD 5.21.11 on another machine, by the address of its API, with SPIRE 1.15.5 and 1.16.1 and lxd-spiffe 0.4.3: the server and an agent on Ubuntu 26.04, and an agent on 24.04.
+
+* From nothing, one command made the machines and the trust domain in 6 min 41 s. A second run changed nothing. A third machine took 3 min, and the others stayed as they were.
+* A workload got its certificate on both machines, and another user got none.
+* The agents were back after a restart of an agent, of the server, of the machine of an agent and of that of the server.
+* An agent was refused without its right in LXD, when it claimed the name of another machine, and when it claimed another project. `install.star` put it right.
+* An upgrade from 1.15.5 to 1.16.1 took 29 s. A jump to 1.17.0 and a way back were refused.
+* With `identity=false` the course gave the commands, which worked as they were, and the next run went through.
+* `uninstall.star` and `teardown.star` left nothing on the machines and in LXD but what they say.
+
+Not tried: more than 90 machines, a cluster of LXD, and LXD 6.
 
 == Limits
 

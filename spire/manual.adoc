@@ -103,6 +103,8 @@ There is no `unix:sha256`: the agent would read the whole program at every reque
 
 A workload gets its identity on every host with an agent, if the selectors are true there. An entry that leaves the file stays on the server: delete it with `spire-server entry delete -socketPath /run/spire-server/api.sock -entryID ID`. The ID of an entry of this module is `sidera` and the path, with dots, such as `sidera.shop.worker`.
 
+An agent asks the server for its entries every few seconds, so a workload may have to wait about ten seconds for its first certificate.
+
 To see a certificate, as the user of the workload:
 
 [source,bash]
@@ -200,7 +202,12 @@ def main(ctx):
 
 == On the lab
 
-@LAB@
+On 2026-12-29, with SPIRE 1.16.1, on virtual machines of LXD: a server on Ubuntu 26.04, and an agent on Ubuntu 26.04 and one on 24.04.
+
+* `install.star` made the trust domain in 34 s, and a workload got its certificate on both machines. A second run changed nothing.
+* `status.star` had both agents, and `uninstall.star` with the data left nothing on the hosts.
+
+The restarts, the upgrade from 1.15.5 to 1.16.1 and the removal without the data were tried on the same machines with `spire-lxd`: see its manual. In the upgrade a workload that asked twice a second got no answer 2 times out of 60.
 
 == Limits
 

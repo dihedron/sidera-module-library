@@ -37,8 +37,8 @@ def main(ctx):
     if not at.project:
         fail("spire-lxd: %s has no SPIRE Server of this module" % server.name)
     ids = uuids(reach(at.project, remote(p.url, p.tls)), agents)
-    known = out.pop("attested")
+    known, said = out["attested"], {}
     for name in ids:
         id = "spiffe://%s/spire/agent/lxd_iid/%s/%s" % (out["trust_domain"], at.server_id, ids[name])
-        out["agents"][name].update({"id": id, "attested": id in known}, **known.get(id, {}))
-    return out
+        said[name] = dict(out["agents"][name], id = id, attested = id in known, **known.get(id, {}))
+    return {"trust_domain": out["trust_domain"], "server": out["server"], "agents": said}
