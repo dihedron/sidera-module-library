@@ -5,7 +5,7 @@ LXD virtual machines that the modules of services (`etcd`, `iam`, `kafka`, `open
 | Machine | System | Address | Runs |
 | --- | --- | --- | --- |
 | `db1`, `db2`, `db3` | Ubuntu 26.04, Debian 12, Rocky Linux 9 | 10.244.0.11 to .13 | a Patroni cluster on three systems |
-| `iam1`, `iam2`, `iam3` | Ubuntu 24.04, Rocky Linux 9, Alpine 3.23 | 10.244.0.14 to .16 | OpenLDAP and Keycloak, each a cluster on three systems, with the PostgreSQL of `db1` to `db3` |
+| `iam1`, `iam2`, `iam3` | Ubuntu 26.04, Rocky Linux 10, Alpine 3.23 | 10.244.0.14 to .16 | OpenLDAP and Keycloak, each a cluster on three systems, with the PostgreSQL of `db1` to `db3` |
 | `iam4`, `iam5` | Debian 12, Ubuntu 24.04 | 10.244.0.17 and .18 | one OpenLDAP and one Keycloak with its embedded database |
 | `bao1` to `bao5` | Rocky Linux 9, Ubuntu 26.04, Alpine 3.23, Rocky Linux 10, Debian 12 | 10.244.0.21 to .25 | an OpenBao, an etcd and a Kafka cluster on five systems |
 | `el1`, `el2`, `el3` | Rocky Linux 9, 9 and 10 | 10.244.0.31 to .33 | a Patroni, an OpenBao and a Kafka cluster on Rocky Linux |

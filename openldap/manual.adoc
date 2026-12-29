@@ -238,6 +238,8 @@ SELinux was enforcing on Rocky Linux, with slapd in its own domain, and AppArmor
 
 On 2026-12-27 also as a directory of three hosts on Rocky Linux 9, FreeBSD 15.2 and OpenBSD 8.0. A person changed their password while the FreeBSD host was down, and again while the OpenBSD one was: each knew the new one, and refused the old one, once it was back. A second run changed nothing.
 
+On 2026-12-29 also as a directory of three hosts on Ubuntu 26.04, Rocky Linux 10 and Alpine 3.23, with the server from EPEL on Rocky Linux 10. A person changed their password while the server was stopped on the Ubuntu host, which knew the new one once it ran again.
+
 The same day, on Rocky Linux 9, Ubuntu 24.04 and Alpine 3.23, with certificates and passwords that the directory made, while a client added entries without a pause:
 
 * `install.star` made the directory in 37 s, and a second run changed nothing;
