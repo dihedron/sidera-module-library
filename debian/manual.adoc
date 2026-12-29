@@ -1,0 +1,128 @@
+= The debian Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The debian module of sidera-module-library: repositories, held packages, answers and package files on Debian and Ubuntu
+
+[preface]
+== About this manual
+
+It describes the `debian` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+`pkg.package` of sidera installs packages on any system. This module has what comes around it on Debian and Ubuntu:
+
+* a repository with its own key, and with a user and a password if it asks for them;
+* packages that `apt` leaves as they are;
+* answers to the questions that a package asks when it is installed;
+* a `.deb` file of the project, with what it depends on;
+* the removal of packages that nothing needs any more.
+
+It has functions and no courses. Each checks first, so a second run changes nothing, and returns whether something changed. A simulation says what would.
+
+== What it needs
+
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`, for an account that may have it. The tools are those that every Debian and Ubuntu has: `apt-get`, `apt-mark`, `dpkg`, `dpkg-deb`, `dpkg-query`, `debconf-communicate`, `debconf-set-selections`, `grep` and `wc`. `debian.star` declares them in `TOOLS`.
+
+== Functions
+
+`debian/debian.star` holds the module.
+
+`repository(h, name, uris, suites, key, components = ["main"], types = ["deb"], architectures = [], user = "", password = None)`:: The repository, in `/etc/apt/sources.list.d/NAME.sources`. A `suites` that ends with `/`, such as `./`, is a directory without releases, and takes `components = []`. `password` is a secret, and goes with `user` and an https address.
+`no_repository(h, name)`:: Removes the file of the repository, its key and its password. Packages from it stay installed.
+`hold(h, names)`:: `apt` neither changes nor removes the packages, and does not install one that is not there.
+`unhold(h, names)`:: Lets `apt` change them again.
+`answers(h, package, values)`:: The answers by question: a string, `True` or `False`, or a secret. It does nothing once the package is installed.
+`deb(h, src, package, version)`:: Installs a file of the project, unless the host has that `version` of the `package`. It may go back to an older one.
+`autoremove(h)`:: Removes what came with packages that are gone, and returns the names.
+
+== A course
+
+[source,python]
+----
+load("@op//pkg", "pkg")
+load("@git//github.com/dihedron/sidera-module-library:debian/debian.star@v0.15.0",
+     "answers", "hold", "repository")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+TOOLS = tools(provides = provides(packages = ["postfix", "postgresql-17"]))
+
+def main(ctx):
+    for h in ctx.fleet.select("group:db"):
+        repository(h, name = "postgresql",
+            uris = ["https://apt.postgresql.org/pub/repos/apt"],
+            suites = ["trixie-pgdg"],
+            key = "keys/postgresql.asc")
+        pkg.package(h, name = "postgresql-17", _become = True)
+        hold(h, ["postgresql-17"])
+        answers(h, "postfix", {
+            "postfix/main_mailer_type": "Internet Site",
+            "postfix/mailname": h.name,
+        })
+        pkg.package(h, name = "postfix", _become = True)
+----
+
+== Repositories
+
+=== The key
+
+It is a file of the project, as text: it begins with `BEGIN PGP PUBLIC KEY BLOCK`. Many owners publish a binary file instead. This makes a text of one:
+
+[source,bash]
+----
+gpg --no-default-keyring --keyring ./shop.gpg --export --armor > keys/shop.asc
+gpg --show-keys keys/shop.asc
+----
+
+The second command shows the fingerprint. Compare it with the one that the owner publishes, then commit the file.
+
+The key counts for this repository only, through `Signed-By`. Nothing turns the signatures off.
+
+=== When something goes wrong
+
+After a change, `apt` asks this repository, and no other, for its lists. If that fails, the function fails, and the next run asks again: it does not rest on lists from before the change.
+
+If another file of the host has the same repository with another key, `apt` would refuse to do anything at all. The function then removes its own file again and names the conflict. Remove the other file, often one that a vendor's script or package left, with `file.absent`.
+
+== Answers for debconf
+
+`debconf-show PACKAGE`, on a host that has the package, lists its questions. A secret is kept in a file that only root can read; anybody on the host can read the other answers.
+
+Many packages ask nothing when nobody gave an answer, and take a default. Look at the result once.
+
+== Files
+
+[cols="2,3"]
+|===
+|File |What it is
+
+|`/etc/apt/sources.list.d/NAME.sources` |The repository, in the format deb822
+|`/etc/apt/keyrings/NAME.asc` |Its key
+|`/etc/apt/auth.conf.d/NAME.conf` |The user and the password, for root only
+|===
+
+== Security
+
+* Whoever holds the key of a repository can become root on its hosts, with a package.
+* A `.deb` of the project has no signature that `apt` checks: it is as trusted as the project.
+* A password is never in an address, in an argument or in the logbook.
+
+== Limits
+
+* `hold` also stops security updates of the package.
+* A hold also stops its removal: call `unhold` first.
+* `apt` cannot know what a program outside its packages uses, so simulate `autoremove` first.
+* A repository without signatures cannot be used.
+
+== Tests
+
+`sidera course test debian` runs `debian/debian_test.star` against mocked operations. The module was applied to Debian 13 and Ubuntu 24.04 in containers, with the repository of PostgreSQL and a signed one that asks for a password: applied twice, with a wrong password, a wrong key and a conflict, upgraded, and removed.

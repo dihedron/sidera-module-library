@@ -1,0 +1,11 @@
+# Managed by sidera (sidera-module-library): changes made here are lost.
+Types: {{join " " .types}}
+URIs: {{join " " .uris}}
+Suites: {{join " " .suites}}
+{{- if .components}}
+Components: {{join " " .components}}
+{{- end}}
+{{- if .architectures}}
+Architectures: {{join " " .architectures}}
+{{- end}}
+Signed-By: {{.key}}

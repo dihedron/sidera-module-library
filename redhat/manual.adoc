@@ -1,0 +1,103 @@
+= The redhat Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The redhat module of sidera-module-library: repositories, keys, version locks and package files on Enterprise Linux
+
+[preface]
+== About this manual
+
+It describes the `redhat` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+`pkg.package` of sidera installs packages on any system. This module has what comes around it on Enterprise Linux, such as AlmaLinux, Rocky Linux and Red Hat Enterprise Linux:
+
+* a repository with its key, and with a user and a password if it asks for them;
+* the public keys that `rpm` trusts;
+* packages that `dnf` leaves at their version;
+* a signed `.rpm` file of the project, with what it depends on.
+
+It has functions and no courses. Each checks first, so a second run changes nothing, and returns whether something changed. A simulation says what would.
+
+== What it needs
+
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`, for an account that may have it. The hosts have `dnf`, `rpm`, `grep` and `sort`. `lock` installs the package `python3-dnf-plugin-versionlock`. `redhat.star` declares them in `TOOLS`.
+
+== Functions
+
+`redhat/redhat.star` holds the module.
+
+`repository(h, name, title, key, baseurl = "", metalink = "", user = "", password = None)`:: The repository, in `/etc/yum.repos.d/NAME.repo`. Give `baseurl`, in which `dnf` fills in `$releasever` and `$basearch`, or `metalink`, a list of mirrors. `password` is a secret, and goes with `user` and an https address.
+`no_repository(h, name)`:: Removes the file of the repository and that of its key. Packages from it stay installed.
+`key(h, src)`:: `rpm` trusts the public key in `src`, for packages from anywhere.
+`no_key(h, src)`:: `rpm` does not trust it any more.
+`lock(h, names)`:: `dnf` leaves the packages at the version that they have now. They must be installed.
+`unlock(h, names)`:: Lets `dnf` change them again.
+`rpm(h, src, package, version)`:: Installs a file of the project, unless the host has that `version` of the `package`. It may go back to an older one. `rpm` must trust the key that signed it.
+
+== A course
+
+[source,python]
+----
+load("@op//pkg", "pkg")
+load("@git//github.com/dihedron/sidera-module-library:redhat/redhat.star@v0.15.0",
+     "key", "lock", "repository", "rpm")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+TOOLS = tools(provides = provides(packages = ["grafana"]))
+
+def main(ctx):
+    for h in ctx.fleet.select("group:web"):
+        repository(h, name = "grafana", title = "Grafana",
+            baseurl = "https://rpm.grafana.com", key = "keys/grafana.asc")
+        pkg.package(h, name = "grafana", _become = True)
+        lock(h, ["grafana"])
+        key(h, "keys/shop.asc")
+        rpm(h, "dist/shop-1.4.2-1.x86_64.rpm", "shop", "1.4.2-1")
+----
+
+== Keys
+
+A key is a file of the project, as text: it begins with `BEGIN PGP PUBLIC KEY BLOCK`. `gpg --show-keys FILE` shows its fingerprint. Compare it with the one that the owner publishes, then commit the file.
+
+`repository` puts the key on the host, and `dnf` gives it to `rpm` with the first package that it installs from there. From then on `rpm` trusts it for any package, not for that repository only. `no_repository` does not change that, and `no_key` does.
+
+The signature of every package is checked, and nothing turns that off. That of the repository's metadata is not, as in the system's own repositories.
+
+== Files
+
+[cols="2,3"]
+|===
+|File |What it is
+
+|`/etc/yum.repos.d/NAME.repo` |The repository. With a password, only root can read it
+|`/etc/pki/rpm-gpg/RPM-GPG-KEY-NAME` |Its key
+|`/etc/dnf/plugins/versionlock.list` |The locks, of `dnf`'s plugin
+|===
+
+== Security
+
+* Whoever holds a key that `rpm` trusts can become root on the host, with a package.
+* `dnf` by itself does not check the signature of a file. `rpm` of this module has it do so, and refuses a file without one.
+* A password is never in an address, in an argument or in the logbook.
+
+== Limits
+
+* With a password in a repository, other accounts than root cannot use `dnf`, not even to search: they cannot read the file.
+* `lock` also stops security updates of the package.
+* A key that its owner extended has the same name in `rpm`, so `key` takes it for the one that is there: call `no_key` first.
+* The `rpm` of Enterprise Linux 9 does not read every new kind of key, such as the post-quantum one that Rocky Linux 9 has beside its usual one.
+* A new password is used at once, but not tried while `dnf` still has the metadata of the repository.
+
+== Tests
+
+`sidera course test redhat` runs `redhat/redhat_test.star` against mocked operations. The module was applied to AlmaLinux 9 and 10 in containers, with a repository that asks for a password: applied twice, with files without a signature and with one of an unknown key, upgraded, taken back to an older version, and removed.
