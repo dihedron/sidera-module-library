@@ -28,7 +28,7 @@ REQUIRES = requires(sidera = "[0.18.0,)")
 
 TOOLS = tools(
     required = ["gpg", "grep"],
-    optional = ["psql"],
+    optional = ["psql", "python3", "openssl", "mktemp"],
     provides = provides(packages = ["postgresql*", "patroni", "patroni-etcd", "python3-psycopg2"], tools = ["patronictl"]),
 )
 
@@ -210,6 +210,7 @@ def cluster(hosts, s):
         if (s.ca and (h.name not in s.certs or h.name not in s.keys)) or (s.etcd_ca and (h.name not in s.etcd_certs or h.name not in s.etcd_keys)):
             fail("patroni: no certificate or key for %s" % h.name)
     ps = platforms(hosts, sorted(LAYOUTS), "patroni")
+    join([spawn(strict, h, s) for h in hosts])
     told = same_sorting(hosts, ps, s)
     own = own_secrets(hosts, s)
     keys = {}  # the keys of the packages, before any host changes
@@ -250,6 +251,29 @@ def cluster(hosts, s):
     # The others copy the database of the leader, or go on from what they have.
     join([spawn(up, h, changed[i]) for i, h in enumerate(hosts)])
     return retry(lambda: ready(s, first, len(hosts)), attempts = 80, delay = "3s")
+
+def strict(h, s):
+    """Refuses a certificate that Python on a host would not take from a member.
+
+    Patroni is written in Python, whose version 3.13 began to refuse certificates that
+    older ones took: those of a CA without the extension keyUsage, for one. Without
+    this, Patroni would wait for an etcd that it does not trust. It changes nothing.
+
+    Args:
+      h (host): the host.
+      s (struct): what settings() returned. Certificates that the cluster makes are right.
+
+    Fails:
+      With what is wrong, when Patroni on this host would refuse a certificate.
+
+    Example:
+      strict(h, s)
+    """
+    for ca, certs in [(s.ca, s.certs), (s.etcd_ca, s.etcd_certs)]:
+        if ca:
+            wrong = cmd.query(h, src = "patroni/scripts/strict.sh", args = [ca, certs[h.name]]).out.stdout.strip()
+            if wrong:
+                fail("patroni: %s: Python 3.13 and later refuse the certificate, or its CA: %s. Make the CA again, with basicConstraints = CA:TRUE and keyUsage = keyCertSign, and the certificates from it" % (h.name, wrong))
 
 def _etcd(s):
     """The settings of the etcd of a cluster, which has its name."""

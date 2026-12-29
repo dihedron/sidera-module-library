@@ -35,7 +35,7 @@ def lab_params(**more):
     return params(
         project = param.string(default = "sidera-modules-lab"),
         network = param.string(default = "sr-modlab"),
-        subnet = param.string(default = "10.245.0"),  # the first three parts of a /24
+        subnet = param.string(default = "10.244.0"),  # the first three parts of a /24
         pool = param.string(default = "sidera-modules-lab"),
         pool_driver = param.string(default = "zfs"),
         storage = param.string(default = "data/sidera-modules-lab"),  # zfs: a dataset LXD makes; dir: an empty directory
