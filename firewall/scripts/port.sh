@@ -3,7 +3,8 @@
 
 # find: which firewall runs. If none does, a rule would only seem to protect.
 find_firewall() {
-	if sr_have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
+	# systemd first: firewall-cmd may wait ten seconds for a firewalld that is off
+	if systemctl is-active firewalld.service >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
 		firewall=firewalld
 	elif sr_have ufw && ufw status | grep -qx "Status: active"; then
 		firewall=ufw
