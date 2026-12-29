@@ -1,0 +1,17 @@
+# Managed by sidera (sidera-module-library): changes made here are lost.
+[Unit]
+Description=Times of the job {{.name}} of sidera
+
+[Timer]
+OnCalendar={{.calendar}}
+# systemd alone would start it up to a minute later
+AccuracySec=1s
+{{- if .catch_up}}
+Persistent=true
+{{- end}}
+{{- if .jitter}}
+RandomizedDelaySec={{.jitter}}
+{{- end}}
+
+[Install]
+WantedBy=timers.target
