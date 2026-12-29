@@ -29,6 +29,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`redhat`](redhat) | Repositories with their keys, version locks and signed `.rpm` files, on Enterprise Linux |
 | [`spire`](spire) | A SPIRE server, its agents and the identities of workloads, on Debian and Ubuntu hosts |
 | [`spire-lxd`](spire-lxd) | `spire` on virtual machines of LXD, made by `lxd-nodes`: each agent proves through LXD which machine it runs in |
+| [`updates`](updates) | Updates of the operating system, all or only for security, and the restart that some of them need |
 
 ## Status
 

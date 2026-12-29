@@ -1,0 +1,129 @@
+= The updates Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The updates module of sidera-module-library: updates of the operating system
+
+[preface]
+== About this manual
+
+It describes the `updates` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It installs the updates of the operating system, all or only those for security, and restarts what needs it: the host, if there is a reason, or else the services that still run with old files.
+
+* Nothing is removed that the course does not name.
+* Held packages stay as they are, and are listed when a newer version waits. So are those that `apt` keeps back by itself.
+* A repository that does not answer is an error. Going on with old lists would say "nothing to do" when there is something.
+
+It does not take a host to the next release of its distribution.
+
+== What it needs
+
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debian, Ubuntu, Enterprise Linux or Alpine.
+
+It uses what these systems have: `apt-get`, `apt-cache`, `apt-mark`, `dpkg` and `dpkg-query`; `dnf` and `rpm`; `apk` and `rc-service`; `systemctl`, `systemd-run`, `systemd-detect-virt` and `journalctl`; and `find`, `getconf`, `grep`, `sleep`, `sort`, `stat`, `tail`, `tr` and `uname`. `updates.star` declares them in `TOOLS`.
+
+== The course
+
+`updates/update.star` updates the hosts in batches. It stops at the first batch with a host that fails or does not answer afterwards, so that a bad update does not reach the others.
+
+[source,sh]
+----
+sidera course simulate -f fleet.star -p hosts=group:web updates/update.star
+sidera course apply -f fleet.star -p hosts=group:web -p port=443 updates/update.star
+----
+
+[cols="1,1,3"]
+|===
+|Setting |Default |What it is
+
+|`hosts` | |The hosts, such as `group:web`
+|`batch` |1 |How many hosts at a time
+|`security` |false |Only updates for security; not on Alpine
+|`exclude` |none |Packages that stay as they are
+|`restarts` |true |Restart a host, or its services, if there is a reason
+|`port` |0 |A TCP port on the host that must answer before the next hosts; 0 for none
+|===
+
+To patch a fleet each week, tie this course to it as a voyage of `sidera serve`, and give the voyage a schedule.
+
+== Functions
+
+`updates/updates.star` holds the module.
+
+`pending(h, security = False)`:: Lists the packages with a newer version: `name`, `old`, `new`, `security` and `held`. It refreshes the lists of the repositories, and changes no package.
+`apply(h, security = False, exclude = [], removals = [], timeout = "1h")`:: Installs the updates and returns them, as `pending` does. `exclude` keeps packages back this time. `removals` names the packages that may go if the others need it. If anything else would be removed, it fails before it changes anything. `apt` rather keeps back the package that needs the removal: `pending` lists it with `held`.
+`restart_reasons(h)`:: Why the host should restart; empty if it need not.
+`stale(h)`:: The services with a process that still uses a program or a library which an update replaced.
+`restart(h, services = True, timeout = "10m")`:: Restarts the host if there is a reason, or else the stale services. It returns `"host"`, `"services"` or `""`.
+
+`KEPT` holds the services that `restart` leaves alone, as they hold the sessions of people or do not survive it well, such as `dbus`. They are named in the log.
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:updates/updates.star@v0.15.0",
+     "apply", "restart")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+def one(h):
+    apply(h, security = True, exclude = ["postgresql-17"])
+    restart(h)
+    wait_for(h, condition = "port", port = 5432)
+
+def main(ctx):
+    serial(ctx.fleet.group("db"), one, batch = 1)
+----
+
+== Installing
+
+Configuration files that somebody changed stay. What a package leaves beside them, such as `.dpkg-dist` or `.rpmnew`, is named in the log.
+
+With systemd, the package manager runs as a unit of its own, `sidera-updates`. If the run is cancelled or loses its connection, the update goes on to its end, as one that stops halfway is worse. The next call waits for it. On Debian and Ubuntu it also finishes packages that were left half installed, after a power failure for example.
+
+`needrestart`, which Ubuntu Server has, does not restart services meanwhile: that is for `restart`.
+
+=== Only for security
+
+[cols="1,3"]
+|===
+|System |How
+
+|Debian, Ubuntu |For this one call, `apt` may choose only from the repositories of security. It offers what they hold, also when the others have a newer version
+|Enterprise Linux |`dnf --security`, which goes by the notices in the repositories
+|Alpine |Refused, as its repositories do not say it
+|===
+
+IMPORTANT: Repositories of third parties, such as those of Docker or PostgreSQL, seldom say which updates are for security. `pending(h)` shows what `security = True` leaves out.
+
+== When a host should restart
+
+No system answers this in the same way, so the module looks itself:
+
+* a newer kernel of the same kind is installed than the one that runs; this does not count in a container;
+* the C library, systemd, D-Bus or firmware was updated after the host started. On Alpine, the first process still uses files that were replaced;
+* the file `/run/reboot-required` is there.
+
+In a simulation `restart` goes by what is there now, as nobody knows yet what the updates bring.
+
+== Limits
+
+* Hosts that are updated on different days get different versions. Only a mirror with snapshots prevents that.
+* On Ubuntu, `apt` holds some updates back for a few days on part of the hosts (phased updates). They appear when their time has come.
+* A package that the host's own preferences of `apt` tie to a repository of a third party is updated with `security = True` too.
+* An update of `dnf` that a power failure cut off may leave two versions of a package: `dnf remove --duplicates` puts that right.
+* Where `sshd` runs without PAM, it counts as stale while an old session is open.
+* Nothing goes back by itself after a bad update.
+
+== Tests
+
+`sidera course test updates` runs `updates/updates_test.star` against mocked operations. The module was applied in containers of Ubuntu 24.04 and 26.04, AlmaLinux 9 and 10, and Alpine, with their own repositories and one made for the purpose: all updates and only those for security, an exclusion, held packages, a removal refused and allowed, a changed configuration file, a repository that does not answer, and a course killed in the middle of an update.
