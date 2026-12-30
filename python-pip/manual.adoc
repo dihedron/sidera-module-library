@@ -22,7 +22,7 @@ It makes a virtual environment of Python, a directory with a Python of its own, 
 
 The Python of the system is left alone. Debian, Ubuntu and Alpine refuse `pip` there, and on other systems it can break tools such as `dnf`. Install packages for the system with `pkg.package`.
 
-The module has one function and no courses. It checks first, so a second run changes nothing, and returns whether something changed. A simulation says whether something would.
+The module has functions and no courses. It checks first, so a second run changes nothing, and returns whether something changed. A simulation says whether something would.
 
 == What it needs
 
@@ -32,11 +32,12 @@ The packages are `python3`, and `python3-venv` on Debian and Ubuntu. `pip.star` 
 
 The host needs a way to the index, usually PyPI, when something changes.
 
-== The function
+== Functions
 
 `python-pip/pip.star` holds the module.
 
 `environment(h, path, user, requirements = "", packages = [], hashes = True, build = False, index = "", index_user = "", index_password = None, timeout = "30m")`:: The environment in `path` has the packages, and belongs to `user`. Give `requirements`, a file of the project, or `packages`, a list.
+`exact(where, text, hashes)`:: For other modules, such as `python-uv`: checks the text of a file of requirements, and gives it without its comments.
 
 == A course
 
@@ -101,7 +102,7 @@ After an installation the environment holds a file, `.sidera`, with the checksum
 
 The environment is made again, with everything that is in the directory, when it does not start any more or when the system has another Python, such as 3.13 in place of 3.12. Keep files of your own elsewhere.
 
-If something cannot be downloaded or has the wrong hash, `pip` installs nothing, and the environment stays as it was.
+If something cannot be downloaded or has the wrong hash, `pip` installs nothing, and the environment stays as it was. The hash is that of a download: a package that is there already, in the right version, is not checked again.
 
 == An index of your own
 
@@ -135,7 +136,7 @@ context(h, "/srv/shop-venv/bin(/.*)?", "bin_t")
 
 == Limits
 
-* Other versions of Python than that of the system are not part of it.
+* Other versions of Python than that of the system are not part of it: the module `python-uv` has them, and its `environment` takes the same arguments.
 * `pip` sends a password with characters beyond ASCII in a way that many servers do not understand.
 * A wheel is for one kind of system. On Alpine, packages with compiled parts need one for `musllinux`, or `build = True`.
 

@@ -1,0 +1,191 @@
+= The python-uv Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The python-uv module of sidera-module-library: Python with uv: projects with a uv.lock, environments and tools
+
+[preface]
+== About this manual
+
+It describes the `python-uv` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+https://docs.astral.sh/uv/[uv] installs the packages of Python programs, and Python itself, and is one program without needs of its own. This module puts it on a host, and with it:
+
+* makes the environment of a project what its `uv.lock` says;
+* makes virtual environments from a file of requirements or a list;
+* installs programs written in Python for all accounts.
+
+It has functions and no courses. Each checks first, so a second run changes nothing and asks nothing of the network, and returns whether something changed. A simulation says whether something would.
+
+== python-uv or python-pip
+
+[cols="3,1,1"]
+|===
+| |`python-pip` |`python-uv`
+
+|An environment from requirements or a list |Yes |Yes
+|A project with `uv.lock` |Through `uv export` |Yes
+|Another version of Python than that of the host |No |Yes
+|A program for all accounts |No |Yes
+|What it installs besides |`python3` of the system |uv, from its release on GitHub
+|===
+
+`environment` takes the same arguments in both: a course changes from one to the other with its `load` line, and `python-uv` takes over the environments that `python-pip` made.
+
+== What it needs
+
+sidera 0.18.0. uv runs as `user`, so the account of sidera must be able to become that account, or be it. The functions take root with `_become` to install uv, to make a directory where the account may not, and for `tool`.
+
+The host is a Linux on x86_64 or arm64. `uv.star` declares `find`, `grep` and `uname` in `TOOLS`, with `uv`, `python`, which is the one of an environment, and the package `tar`, which some hosts lack. The controller fetches uv, so the host needs no way to GitHub. It needs one to the index, usually PyPI, when something changes.
+
+== Functions
+
+`python-uv/uv.star` holds the module.
+
+`project(h, path, user, src = "", python = "", groups = [], extras = [], build = False, index = "", index_user = "", index_password = None, timeout = "30m")`:: The environment `PATH/.venv` is what `PATH/uv.lock` says.
+`environment(h, path, user, requirements = "", packages = [], python = "", hashes = True, build = False, index = "", index_user = "", index_password = None, timeout = "30m")`:: The environment in `path` has these packages. Give `requirements`, a file of the project, or `packages`, a list.
+`tool(h, name, version, python = "", timeout = "30m")`:: The commands of a package are in `/usr/local/bin`.
+`no_tool(h, name)`:: They are not.
+`uv(h, version = "", sha256 = {})`:: The host has uv. The others call it themselves.
+
+`UV` is the version of uv that the module installs, and `UV_SHA256` its checksums.
+
+== A course
+
+[source,python]
+----
+load("@op//service", "service")
+load("@git//github.com/dihedron/sidera-module-library:git/git.star@v0.18.0", "checkout")
+load("@git//github.com/dihedron/sidera-module-library:python-uv/uv.star@v0.18.0", "project", "tool")
+
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.18.0,)"},
+)
+
+def main(ctx):
+    for h in ctx.fleet.select("group:web"):
+        code = checkout(h, url = "https://github.com/example/shop.git",
+            dest = "/srv/shop", ref = "v2.4.1", user = "shop")
+        packages = project(h, path = "/srv/shop", user = "shop", python = "3.13")
+        if code.changed or packages:
+            service.restart(h, name = "shop", _become = True)
+        tool(h, "httpie", "3.2.4")
+----
+
+A service starts `/srv/shop/.venv/bin/PROGRAM` by its full path, and needs neither `uv run` nor `activate`.
+
+== Projects
+
+The project has `pyproject.toml` and `uv.lock`. They are on the host already, as after `checkout` of the module `git`, or come from the sidera project: `src = "shop"` sends `shop/pyproject.toml` and `shop/uv.lock`.
+
+* `uv.lock` is never made or changed on a host. If it does not fit `pyproject.toml`, the run fails: call `uv lock` where you develop, and commit the file.
+* Each package has its hashes in `uv.lock`, and uv checks what it downloads.
+* Packages that the lock does not name are removed, also those that somebody installed by hand.
+* The group `dev` is left out, unless `groups` names it.
+* A package without a wheel for the host is refused, as building it runs its code. `build = True` allows it. The project itself is always built, if it says how.
+
+Keep `.venv` in `.gitignore`, as `uv init` does.
+
+== Environments
+
+They work as in the module `python-pip`, whose manual says how to write the file of requirements. Every package has an exact version, and in a file its hashes too. What is there already in the right version is not downloaded, and so its hash is not checked again.
+
+== Tools
+
+A tool has an environment of its own in `/opt/uv/tools`, and links to its commands in `/usr/local/bin`. uv installs it as root, so only from wheels. The version of the tool is exact; what it needs itself comes in the versions of the day, and stays until the tool changes.
+
+If a command of that name is there already, uv refuses to replace it.
+
+== Versions of Python
+
+Without `python`, an environment gets the Python of the host, and none is downloaded. If the host has none, or one that the project does not allow, the run fails.
+
+With `python = "3.13"`, uv takes one of that version that the host has, or downloads it: a build of https://github.com/astral-sh/python-build-standalone[python-build-standalone], whose checksum uv knows. It goes to `~/.local/share/uv/python` of the account, and for tools to `/opt/uv/python`.
+
+IMPORTANT: The updates of the operating system do not reach a downloaded Python. When a hole in Python is closed, install a newer uv with `uv()`, or a newer release of this library, and name the full version, such as `python = "3.13.18"`.
+
+== Which uv
+
+If the host has a uv that is new enough, it stays, wherever it is from. Otherwise the module installs the version `UV`, a static program, in `/opt/uv`, with a link in `/usr/local/bin`. Its checksum is in the module; the installation script of uv is not used.
+
+If the host has an older uv that this module did not install, it fails: update that one, or have it replaced with `uv(h, version = ...)`.
+
+For another version give its checksums, from the files that end in `.sha256` in the release:
+
+[source,python]
+----
+uv(h, version = "0.14.1", sha256 = {
+    "x86_64": "0000000000000000000000000000000000000000000000000000000000000000",
+})
+----
+
+== An index of your own
+
+For an environment, `index` is the address of an index that takes the place of PyPI.
+
+For a project, the index is in `pyproject.toml`, and its address in `uv.lock`. `index` is then the name that it has there, and is needed only if it asks for a user:
+
+[source,toml]
+----
+[[tool.uv.index]]
+name = "internal"
+url = "https://pypi.example.org/simple"
+default = true
+----
+
+[source,python]
+----
+project(h, path = "/srv/shop", user = "shop", index = "internal",
+    index_user = "ci", index_password = ctx.params.pypi_token)
+----
+
+The password is in the environment of uv only: not in a file, an argument or the logbook. uv trusts the certificate authorities of the host.
+
+== SELinux
+
+On Enterprise Linux, systemd may not start a program from `/srv` or from a home: the service fails with `203/EXEC`. The module `selinux` allows it, for the environment and, if `python` was downloaded, for that:
+
+[source,python]
+----
+context(h, "/srv/shop/[.]venv/bin(/.*)?", "bin_t")
+context(h, "/home/shop/[.]local/share/uv/python/[^/]+/bin(/.*)?", "bin_t")
+----
+
+Tools need nothing.
+
+== Files
+
+[cols="2,3"]
+|===
+|File |What it is
+
+|`/opt/uv/VERSION/uv` |uv
+|`/usr/local/bin/uv` |A link to it
+|`/opt/uv/tools`, `/opt/uv/python` |The tools, and the Python that was downloaded for them
+|`PATH/.venv` |The environment of a project
+|`PATH/.sidera` |In an environment: the checksum of the requirements, and what was installed then
+|===
+
+uv keeps no cache, so nothing else is left in a home.
+
+== Limits
+
+* The BSDs are not supported.
+* Projects of several packages, the workspaces of uv, were not tried.
+* A project runs from its checkout: it is installed so that changes to its files count at once.
+* `no_tool` leaves uv and a downloaded Python where they are.
+* On Alpine, packages with compiled parts need a wheel for `musllinux`, or `build = True`.
+
+== Tests
+
+`sidera course test python-uv` runs `python-uv/uv_test.star` against mocked operations. The module was applied to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23, with PyPI and with an index that asks for a password: applied twice, before and after a restart, changed, with packages added by hand, a lock that does not fit, wrong hashes, a wrong password, Python 3.13 on hosts that have another one, a host without Python, and a uv that was too old. systemd started the programs with SELinux enforcing. On arm64 only the checksum of uv was checked, and the module was not run.
