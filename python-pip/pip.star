@@ -21,8 +21,25 @@ TOOLS = tools(provides = provides(packages = ["python3", "python3-venv"], tools 
 # a line of a file of requirements, once its parts are on one line
 _LINE = r"([A-Za-z0-9][A-Za-z0-9._-]*)(\[[A-Za-z0-9._, -]+\])? *== *([A-Za-z0-9][A-Za-z0-9.!+_-]*)( *;[^#\\]*?)?(( +--hash=sha(256:[0-9a-f]{64}|384:[0-9a-f]{96}|512:[0-9a-f]{128}))*)$"
 
-def _requirements(where, text, hashes):
-    """Refuses what is no exact version, and gives the lines without comments."""
+def exact(where, text, hashes):
+    """Checks the text of a file of requirements, and leaves the comments out.
+
+    For modules that install packages, such as python-uv.
+
+    Args:
+      where (string): the name of the file, for the messages.
+      text (string): what is in it.
+      hashes (bool): whether each package must have a hash.
+
+    Returns:
+      string: the packages, each on one line with its hashes.
+
+    Fails:
+      When a line is anything else than a package with an exact version, or has no hash.
+
+    Example:
+      exact("requirements.txt", "gunicorn==23.0.0  # the server", False)
+    """
     lines = []
     for line in re.sub(r"\\\r?\n", " ", text).split("\n"):
         line = re.sub(r"(^|\s)#.*$", "", line).strip()
@@ -87,12 +104,12 @@ def environment(h, path, user, requirements = "", packages = [], hashes = True, 
     if bool(index_user) != (index_password != None) or (index_user and not index):
         fail("index_user and index_password go together, and with index")
     if requirements:
-        text = _requirements(requirements, local.read(src = requirements).out.content, hashes)
+        text = exact(requirements, local.read(src = requirements).out.content, hashes)
         if not text:
             fail("%s: names no package" % requirements)
     else:
         hashes = False
-        text = "\n".join([_requirements("packages", p, False) for p in packages])
+        text = "\n".join([exact("packages", p, False) for p in packages])
 
     become = False if user == h.user else user
     look = cmd.query(h, src = "python-pip/scripts/look.sh", args = [path], _become = become).out.stdout.split()

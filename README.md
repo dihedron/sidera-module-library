@@ -29,6 +29,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, upgrade it, take it away |
 | [`platform`](platform) | What differs between the systems, for the modules that install a service, and what the modules that make machines have in common |
 | [`python-pip`](python-pip) | Virtual environments of Python, made with `pip`, with packages of exact versions |
+| [`python-uv`](python-uv) | Python with `uv`: projects with a `uv.lock`, environments, tools, and other versions of Python |
 | [`redhat`](redhat) | Repositories with their keys, version locks, signed `.rpm` files and streams, on Enterprise Linux |
 | [`selinux`](selinux) | What SELinux lets a service do on Enterprise Linux: booleans, the types of files and of ports |
 | [`spire`](spire) | A SPIRE server, its agents and the identities of workloads, on Debian and Ubuntu hosts |
@@ -39,7 +40,15 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.17.1: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python-pip`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.18.0: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python-pip`, `python-uv`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.18.0:
+
+- **[`python-uv`](python-uv)**, a new module: Python with `uv`, which it installs where it is missing. It makes the environment of a project what its `uv.lock` says, installs programs for all accounts, and brings another version of Python where a course asks for one. Its `environment` takes the same arguments as that of `python-pip`.
+
+Tested on 2026-12-30 on virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23. It was not run on arm64.
+
+Before upgrading from 0.17.1: nothing to do.
 
 New in 0.17.1:
 
