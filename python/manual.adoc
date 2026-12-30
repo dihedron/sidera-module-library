@@ -1,0 +1,141 @@
+= The python Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The python module of sidera-module-library: virtual environments of Python with the packages of an application
+
+[preface]
+== About this manual
+
+It describes the `python` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It makes a virtual environment of Python, a directory with a Python of its own, and installs the packages of an application there. What the course does not ask for, and what no package needs, is removed.
+
+The Python of the system is left alone. Debian, Ubuntu and Alpine refuse `pip` there, and on other systems it can break tools such as `dnf`. Install packages for the system with `pkg.package`.
+
+The module has one function and no courses. It checks first, so a second run changes nothing, and returns whether something changed. A simulation says whether something would.
+
+== What it needs
+
+sidera 0.18.0. `pip` runs as `user`, so the account of sidera must be able to become that account, or be it. The function takes root with `_become` for two things only: to install Python where it is missing, and to make the directory where the account may not.
+
+The packages are `python3`, and `python3-venv` on Debian and Ubuntu. `python.star` declares them in `TOOLS`, with `python3`, and with `python`, which is the one of the environment. The environment gets the Python that the system has.
+
+The host needs a way to the index, usually PyPI, when something changes.
+
+== The function
+
+`python/python.star` holds the module.
+
+`environment(h, path, user, requirements = "", packages = [], hashes = True, build = False, index = "", index_user = "", index_password = None, timeout = "30m")`:: The environment in `path` has the packages, and belongs to `user`. Give `requirements`, a file of the project, or `packages`, a list.
+
+== A course
+
+[source,python]
+----
+load("@op//service", "service")
+load("@git//github.com/dihedron/sidera-module-library:git/git.star@v0.17.0", "checkout")
+load("@git//github.com/dihedron/sidera-module-library:python/python.star@v0.17.0", "environment")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+def main(ctx):
+    for h in ctx.fleet.select("group:web"):
+        code = checkout(h, url = "https://github.com/example/shop.git",
+            dest = "/srv/shop", ref = "v2.4.1", user = "shop")
+        packages = environment(h, path = "/srv/shop-venv", user = "shop",
+            requirements = "shop/requirements.txt")
+        if code.changed or packages:
+            service.restart(h, name = "shop", _become = True)
+----
+
+The programs of the packages are in `/srv/shop-venv/bin`. A service starts them by their full path, and needs no `activate`.
+
+== The packages
+
+Write what the application needs in a file, `requirements.in`, and have the versions and hashes of everything worked out:
+
+----
+pip-compile --generate-hashes requirements.in
+uv pip compile --generate-hashes requirements.in -o requirements.txt
+----
+
+Do that with the version of Python that the hosts have, or name it: `uv pip compile --python-version 3.12`. With `--universal`, `uv` writes one file for several versions and systems. Commit both files.
+
+For a project that `uv` manages, with a `uv.lock`, this writes the file:
+
+----
+uv export --no-emit-project -o requirements.txt
+----
+
+The module installs with `pip`. The hosts do not need `uv`, and the module does not read `uv.lock` itself.
+
+* Each package has an exact version, `NAME==VERSION`. Extras and conditions are allowed: `uvicorn[standard]==0.34.0 ; python_version >= "3.9"`.
+* Each has its hashes. What is downloaded must have one of them, so nobody can put another file in the place of the one that you tested. `hashes = False` does without.
+* Options in the file are refused, such as `-r other.txt` and `--index-url`.
+
+A list is shorter, for a tool with few packages:
+
+[source,python]
+----
+environment(h, path = "/opt/httpie", user = "tools", packages = ["httpie==3.2.4"])
+----
+
+It has no hashes, and the versions of what `httpie` itself needs depend on the day of the installation. They stay as they are until the list changes.
+
+== When it changes something
+
+After an installation the environment holds a file, `.sidera`, with the checksum of the requirements and the list of what is installed. If both still hold, nothing is done and the index is not asked. So the module finds a package that somebody added, removed or changed by hand, but no change to the files of a package.
+
+The environment is made again, with everything that is in the directory, when it does not start any more or when the system has another Python, such as 3.13 in place of 3.12. Keep files of your own elsewhere.
+
+If something cannot be downloaded or has the wrong hash, `pip` installs nothing, and the environment stays as it was.
+
+== An index of your own
+
+`index` takes the place of PyPI for this environment, and `index_user` and `index_password` are for one that asks for them. The password is in the environment of `pip` only: not in a file, an argument or the logbook. `pip` then trusts the certificate authorities of the host, so your own has to be among them.
+
+Without `index`, the settings of the host hold, such as those in `/etc/pip.conf`.
+
+If the index refuses the user or the password, `pip` says that it found no versions of the package.
+
+== SELinux
+
+On Enterprise Linux, systemd may not start a program from a directory such as `/srv`: the service fails with `203/EXEC`. The module `selinux` allows it:
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:selinux/selinux.star@v0.17.0", "context")
+
+context(h, "/srv/shop-venv/bin(/.*)?", "bin_t")
+----
+
+== What it refuses
+
+* `root` as the user.
+* A directory that is not empty and is no environment.
+* A package that has no wheel for the host. Building one runs its code, and may need a compiler and more: `build = True` allows it.
+
+== Security
+
+* What is installed runs with the rights of whoever starts it. Hashes say that it is the file that you tested, not that it is harmless.
+* If the application needs no change to its packages, let the environment belong to another account than the one that it runs as.
+
+== Limits
+
+* Other versions of Python than that of the system are not part of it.
+* `pip` sends a password with characters beyond ASCII in a way that many servers do not understand.
+* A wheel is for one kind of system. On Alpine, packages with compiled parts need one for `musllinux`, or `build = True`.
+
+== Tests
+
+`sidera course test python` runs `python/python_test.star` against mocked operations. The module was applied to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23, with an index of its own and with PyPI, and with files that `uv` 0.14.0 wrote: applied twice, before and after a restart, changed, with a wrong hash, a wrong password, a package added by hand, an environment that no longer starts, and one of another version of Python. On AlmaLinux and Rocky Linux systemd started a program from it, with SELinux enforcing.

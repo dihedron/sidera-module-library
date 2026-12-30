@@ -89,6 +89,8 @@ The pattern is a regular expression for whole paths: `/srv/shop(/.*)?` is the di
 
 After a change, and whenever files have another type than they should, the module runs `restorecon` below the part of the pattern in front of its first special character. That part must have two directories at least, such as `/srv/shop`. `/var(/.*)?` is refused, as it would go through half the system.
 
+A service that systemd starts from a directory in `/srv` fails with `203/EXEC`, as its program has the type of data. Give the directory of the programs the type `bin_t`: `context(h, "/srv/shop/bin(/.*)?", "bin_t")`.
+
 A file that is moved into the directory keeps the type that it had. The next run of the course corrects it.
 
 == Ports
