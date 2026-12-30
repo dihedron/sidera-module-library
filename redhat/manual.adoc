@@ -7,7 +7,7 @@ sidera-module-library
 :sectnums:
 :title-page:
 :title-logo-image: image:logo.png[width=150pt]
-:description: The redhat module of sidera-module-library: repositories, keys, version locks and package files on Enterprise Linux
+:description: The redhat module of sidera-module-library: repositories, keys, version locks, package files and streams on Enterprise Linux
 
 [preface]
 == About this manual
@@ -23,7 +23,8 @@ sidera's own manual covers the engine: courses, the fleet, parameters, secrets a
 * a repository with its key, and with a user and a password if it asks for them;
 * the public keys that `rpm` trusts;
 * packages that `dnf` leaves at their version;
-* a signed `.rpm` file of the project, with what it depends on.
+* a signed `.rpm` file of the project, with what it depends on;
+* the streams of `dnf` modules, on Enterprise Linux 9.
 
 It has functions and no courses. Each checks first, so a second run changes nothing, and returns whether something changed. A simulation says what would.
 
@@ -42,6 +43,8 @@ sidera 0.18.0, and root on the hosts: the functions take it with `_become`, for 
 `lock(h, names)`:: `dnf` leaves the packages at the version that they have now. They must be installed.
 `unlock(h, names)`:: Lets `dnf` change them again.
 `rpm(h, src, package, version)`:: Installs a file of the project, unless the host has that `version` of the `package`. It may go back to an older one. `rpm` must trust the key that signed it.
+`stream(h, name, stream, switch = False)`:: The packages of the `dnf` module `name` come from that stream. It installs none. With `switch`, also if another stream is on.
+`no_stream(h, name)`:: No stream is chosen, as on a new system. Packages stay installed.
 
 == A course
 
@@ -75,6 +78,20 @@ When the owner of a key extends its life, put the new file in the project: `key`
 
 The signature of every package is checked, and nothing turns that off. That of the repository's metadata is not, as in the system's own repositories.
 
+== Streams
+
+Enterprise Linux 9 has some software in several versions, each a stream of a module: `dnf module list` shows them. Choose the stream first, then install:
+
+[source,python]
+----
+stream(h, "postgresql", "16")
+pkg.package(h, name = "postgresql-server", _become = True)
+----
+
+If another stream is on, the module refuses and says which. With `switch = True`, `dnf` goes to the new one and upgrades, or downgrades, what is installed. The data of a program may need more than that: PostgreSQL does not start on the data of another major version.
+
+Enterprise Linux 10 has no streams. There, `stream` and `no_stream` fail.
+
 == Files
 
 [cols="2,3"]
@@ -84,6 +101,7 @@ The signature of every package is checked, and nothing turns that off. That of t
 |`/etc/yum.repos.d/NAME.repo` |The repository. With a password, only root can read it
 |`/etc/pki/rpm-gpg/RPM-GPG-KEY-NAME` |Its key
 |`/etc/dnf/plugins/versionlock.list` |The locks, of `dnf`'s plugin
+|`/etc/dnf/modules.d/NAME.module` |The stream of a module, written by `dnf`
 |===
 
 == Security
@@ -101,4 +119,4 @@ The signature of every package is checked, and nothing turns that off. That of t
 
 == Tests
 
-`sidera course test redhat` runs `redhat/redhat_test.star` against mocked operations. The module was applied to AlmaLinux 9 and 10 in containers, with a repository that asks for a password: applied twice, with files without a signature and with one of an unknown key, upgraded, taken back to an older version, and removed.
+`sidera course test redhat` runs `redhat/redhat_test.star` against mocked operations. The module was applied to AlmaLinux 9 and 10 in containers, with a repository that asks for a password: applied twice, with files without a signature and with one of an unknown key, upgraded, taken back to an older version, and removed. The streams were tried on a virtual machine of AlmaLinux 9: chosen twice, switched and taken away.

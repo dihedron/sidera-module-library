@@ -1,0 +1,89 @@
+= The ssh Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The ssh module of sidera-module-library: the keys of other hosts that the programs of a host trust
+
+[preface]
+== About this manual
+
+It describes the `ssh` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+A program that connects with SSH, such as Git or `rsync`, checks the key of the other side. If it does not know the key and nobody is there to answer, it gives up. This module puts the keys on the host beforehand.
+
+The keys are in the course. Nothing asks the other side for its key: whoever sits between the two would give their own, and it would be trusted from then on.
+
+It is for the programs on a host. The keys of the hosts that sidera itself signs in to are in the fleet.
+
+It has functions and no courses. Each checks first, so a second run changes nothing, and returns whether something changed. A simulation says what would.
+
+== What it needs
+
+sidera 0.18.0, and `ssh-keygen` on the hosts, which comes with the server of OpenSSH. Without `user`, the functions take root with `_become`; with it, they run as that account. `ssh.star` declares `ssh-keygen` and `sort` in `TOOLS`, and `getent` and `restorecon` for the systems that have them.
+
+== Functions
+
+`ssh/ssh.star` holds the module.
+
+`known_host(h, name, keys, port = 22, user = "")`:: The programs of the host trust `keys` for the host `name`, and no others. `keys` is a list, or a secret with one key on each line. With `user` it holds for that account only.
+`no_known_host(h, name, port = 22, user = "")`:: The host has no key for `name`.
+
+== A course
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:ssh/ssh.star@v0.17.0",
+     "known_host", "no_known_host")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+GIT = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINB9DezyqV6JoP48fXtKIfXLYz2q2GTrQYxw8ptXFJwx"]
+
+def main(ctx):
+    for h in ctx.fleet.select("group:web"):
+        known_host(h, "git.example.org", GIT)
+        known_host(h, "backup.example.org", GIT, port = 2222, user = "backup")
+        no_known_host(h, "old-git.example.org")
+----
+
+== The keys
+
+`ssh-keyscan git.example.org` prints the keys of a host, each with the name in front, which you leave out. Get them over a network that you trust, or compare them with what the owner publishes: `ssh-keygen -l -f FILE` shows the fingerprints of the keys in a file.
+
+`name` is what the program connects to. For ssh, a name and its address are two hosts: call `known_host` for both if both are used.
+
+Give all the keys of a host. Others that the file has for the name are removed, so that a key that was replaced no longer counts. This is also how a key is changed: put the new one in the course.
+
+== Files
+
+[cols="2,3"]
+|===
+|File |What it is
+
+|`/etc/ssh/ssh_known_hosts` |The keys for all accounts
+|`~/.ssh/known_hosts` |Those of one account, with `user`. The module makes the directory if it is not there
+|===
+
+ssh trusts what either file says. A key that an account accepted by itself stays in its own file, until a call with `user` changes that.
+
+Lines for other hosts stay as they are. In a line for several hosts only the name is taken out. A name that is stored as a hash is found too. Lines with `@cert-authority` or `@revoked` are never changed.
+
+== What it refuses
+
+* A name with a pattern, such as `*.example.org`, or a list of names.
+* A key without its type, or with the name of the host in front, as `ssh-keyscan` prints it.
+* A file that has a line with a pattern, such as `*.example.org`, that gives the host other keys. It says so and changes nothing: change that line by hand.
+* A file that is a symbolic link.
+
+== Tests
+
+`sidera course test ssh` runs `ssh/ssh_test.star` against mocked operations. The module was applied to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23: twice, changed and removed, to files with hashed names, lists of names and patterns. `ssh` then connected with the keys, without a question.

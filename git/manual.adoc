@@ -1,0 +1,121 @@
+= The git Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The git module of sidera-module-library: a checkout of a Git repository on a host
+
+[preface]
+== About this manual
+
+It describes the `git` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It makes a directory on a host a checkout of a Git repository, at a tag, a commit or a branch: the code of an application, a site, or a set of configuration files.
+
+It has one function and no courses. It checks first, so a second run changes nothing as long as the repository has nothing new, and returns the commit before and after.
+
+== Is it the right way?
+
+`file.tree` of sidera sends a directory of your project to the host. The host then needs neither Git nor a way to the repository, and no secret for it, and gets the files without their history. Take it for what is in the project already.
+
+Take this module when the code has a repository of its own, or is large, or when the program on the host needs its history.
+
+== What it needs
+
+sidera 0.18.0. The function runs Git as `user`, so the account of sidera must be able to become that account, or be it. It takes root with `_become` for two things only: to install Git, and the client of SSH for an ssh address, where they are missing, and to make the directory where the account may not.
+
+The packages are `git`, and `openssh-client` or `openssh-clients`. `git.star` declares them in `TOOLS`, with `git`, `ssh` and `grep`.
+
+== The function
+
+`git/git.star` holds the module.
+
+`checkout(h, url, dest, ref, user, token = None, token_user = "git", ssh_key = None, host_keys = [], discard = False, submodules = False, timeout = "30m")`:: The directory `dest` is a checkout of `ref`, and belongs to `user`. It returns a `Checkout` with `changed`, `before` and `after`.
+
+== A course
+
+[source,python]
+----
+load("@op//service", "service")
+load("@git//github.com/dihedron/sidera-module-library:git/git.star@v0.17.0", "checkout")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+PARAMS = params(
+    version = param.string(doc = "the tag of the shop to put on the hosts"),
+    token = param.secret(doc = "a token that may read the repository"),
+)
+
+def main(ctx):
+    for h in ctx.fleet.select("group:web"):
+        c = checkout(h, url = "https://git.example.org/shop.git", dest = "/srv/shop",
+            ref = ctx.params.version, user = "shop", token = ctx.params.token)
+        if c.changed:
+            print("%s: from %s to %s" % (h.name, c.before, c.after))
+            service.restart(h, name = "shop", _become = True)
+----
+
+== Tag, commit or branch
+
+* A commit is always the same code. Give all its 40 characters.
+* A tag usually is, but whoever may push can move it. The module then follows.
+* With a branch, each run takes its newest commit. What a run does depends on the day, and two hosts can get different commits if somebody pushes in between.
+
+If a tag and a branch have the same name, the module asks for `refs/tags/NAME` or `refs/heads/NAME`.
+
+The commit is checked out without a branch: `git status` says "HEAD detached".
+
+== Private repositories
+
+[cols="1,2,2"]
+|===
+|Address |What to give |Notes
+
+|`https://git.example.org/shop.git` |`token`, and `token_user` if the server wants a certain one |GitHub, GitLab and Gitea take any user with a personal token. A deploy token of GitLab has its own
+|`ssh://git@git.example.org/shop.git` |`ssh_key`, and `host_keys` |`git@git.example.org:shop.git` is written this way too. Without `ssh_key`, ssh uses what the account has
+|===
+
+Give a token or a key that may only read, and only this repository: a deploy key or a deploy token.
+
+`host_keys` are the public keys of the server, as in the module `ssh`. They are always needed with ssh, and never fetched: whoever sits in between would give theirs.
+
+The token goes to the server in `url` only, also if that one sends Git to another. It is in the environment of Git while the call lasts. The key is in a private file that the call removes. Neither gets into `.git/config`, an argument or the logbook.
+
+== Changes on the host
+
+If somebody changed a file on the host that Git tracks, the module fails and names the files. It also fails if somebody made a commit there. `discard = True` throws the changes away, and leaves the commits behind.
+
+Files that Git does not track always stay, such as uploads, logs and local settings, also those that `.gitignore` names. If a new commit brings a file of the same name, the run fails rather than replace it.
+
+A run that is stopped in the middle can leave files behind that look like changes. Look at them, then run once with `discard = True`.
+
+== What it refuses
+
+* `http://`, `git://`, `file://` and the `ext::` of Git, for the repository and for its submodules.
+* `root` as the user. A repository can name programs that Git starts, and Git itself refuses to work in the directories of another account.
+* A directory that is not empty and is no checkout, or that is one of another address. Move it away first.
+
+== Security
+
+* Hooks are off. Filters, such as those of Git LFS, run if the host has them set up.
+* Who may push to the repository decides what the host runs. With a commit, only your project does.
+* If the application only reads its code, let the checkout belong to another account than the one that it runs as. A hole in the application then cannot change it.
+* Do not let a web server give out `.git`.
+
+== Limits
+
+* The whole history of the tag or branch is fetched.
+* `submodules = True` takes all of them. The token, the key and the host keys are for the server in `url`; a submodule elsewhere has to be public, and over https. A commit made on the host inside a submodule is left behind.
+* In a simulation `after` is still the old commit. The log of the run names both.
+
+== Tests
+
+`sidera course test git` runs `git/git_test.star` against mocked operations. The module was applied to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23, with a server of Git over https with a token and over ssh with a key: applied twice, moved forwards and back, with changed files and commits made on the host, submodules, a wrong token, a wrong host key, a server that sends Git elsewhere, and a hook that must not run.

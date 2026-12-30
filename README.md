@@ -16,6 +16,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`devstack`](devstack) | A small OpenStack cloud on one machine, with DevStack, to develop and test against |
 | [`etcd`](etcd) | An etcd cluster, over mutual TLS |
 | [`firewall`](firewall) | What may come in: rules of `firewalld` or `ufw`, or a firewall of its own that does not lock sidera out |
+| [`git`](git) | A checkout of a Git repository on a host, at a tag, a commit or a branch |
 | [`iam`](iam) | `openldap` and `keycloak` together, on one host each or as clusters: the people of the directory log in to a realm |
 | [`jobs`](jobs) | Commands that a host runs at set times, with systemd or cron |
 | [`kafka`](kafka) | A Kafka cluster in KRaft mode, over mutual TLS |
@@ -27,15 +28,30 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 | [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, upgrade it, take it away |
 | [`platform`](platform) | What differs between the systems, for the modules that install a service, and what the modules that make machines have in common |
-| [`redhat`](redhat) | Repositories with their keys, version locks and signed `.rpm` files, on Enterprise Linux |
+| [`python-pip`](python-pip) | Virtual environments of Python, made with `pip`, with packages of exact versions |
+| [`redhat`](redhat) | Repositories with their keys, version locks, signed `.rpm` files and streams, on Enterprise Linux |
+| [`selinux`](selinux) | What SELinux lets a service do on Enterprise Linux: booleans, the types of files and of ports |
 | [`spire`](spire) | A SPIRE server, its agents and the identities of workloads, on Debian and Ubuntu hosts |
 | [`spire-lxd`](spire-lxd) | `spire` on virtual machines of LXD, made by `lxd-nodes`: each agent proves through LXD which machine it runs in |
+| [`ssh`](ssh) | The keys of other hosts that the programs of a host trust |
 | [`sudo`](sudo) | Who may run what as another user, with `sudo` or `doas`, without locking sidera out |
 | [`updates`](updates) | Updates of the operating system, all or only for security, and the restart that some of them need |
 
 ## Status
 
-0.16.0: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `jobs`, `redhat`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.17.0: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python-pip`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.17.0:
+
+- **[`git`](git)**, a new module: a checkout of a repository at a tag, a commit or a branch, as the account that the files belong to. Changes made on the host are not lost unless the course says so. Private repositories take a token or an SSH key, and neither stays on the host.
+- **[`python-pip`](python-pip)**, a new module: virtual environments with packages of exact versions, and with their hashes from a file of requirements, as `pip-compile` and `uv` write it.
+- **[`ssh`](ssh)**, a new module: the keys of other hosts that the programs of a host trust.
+- **[`selinux`](selinux)**, a new module: booleans, and the types of files and ports, on Enterprise Linux 9 and 10.
+- **[`redhat`](redhat)**: `stream` and `no_stream`, for the streams of `dnf` modules on Enterprise Linux 9.
+
+Tested on 2026-12-30 on virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23; `selinux` on AlmaLinux 9 and Rocky Linux 10, and the streams on AlmaLinux 9. None of them was tried on the BSDs.
+
+Before upgrading from 0.16.0: nothing to do.
 
 New in 0.16.0:
 

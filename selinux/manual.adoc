@@ -1,0 +1,108 @@
+= The selinux Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The selinux module of sidera-module-library: what SELinux lets a service do on Enterprise Linux
+
+[preface]
+== About this manual
+
+It describes the `selinux` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+SELinux lets a service do what it usually does, and no more. A web server that keeps its files in another directory, listens on another port or calls a database needs to be told so. This module does that, in three ways:
+
+* booleans, the switches of the policy;
+* the types of files, which say what a service may do with them;
+* the types of ports, which say where a service may listen.
+
+Each change holds now and after the next start.
+
+It has functions and no courses. Each checks first, so a second run changes nothing, and returns whether something changed. A simulation says what would.
+
+== What it needs
+
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`. The hosts have Enterprise Linux 9 or 10, such as AlmaLinux, Rocky Linux and Red Hat Enterprise Linux, with SELinux on. `permissive` is enough. The module installs `policycoreutils-python-utils`, which has `semanage`. `selinux.star` declares it in `TOOLS`, with `restorecon`, `selinuxenabled` and `setsebool`, which every such host has.
+
+== Functions
+
+`selinux/selinux.star` holds the module.
+
+`boolean(h, name, value)`:: Turns a boolean on or off.
+`context(h, pattern, type)`:: Files that fit `pattern` get the type, those that are there and those that come.
+`no_context(h, pattern)`:: Takes that rule away, and gives the files their usual types.
+`port(h, port, type, protocol = "tcp", replace = False)`:: Services of the type may listen on the port. With `replace`, also if the policy gives it to another type.
+`no_port(h, port, protocol = "tcp")`:: Takes that away.
+
+== A course
+
+[source,python]
+----
+load("@op//file", "file")
+load("@op//pkg", "pkg")
+load("@op//service", "service")
+load("@git//github.com/dihedron/sidera-module-library:selinux/selinux.star@v0.17.0",
+     "boolean", "context", "port")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+TOOLS = tools(provides = provides(packages = ["httpd"]))
+
+def main(ctx):
+    for h in ctx.fleet.select("group:web"):
+        pkg.package(h, name = "httpd", _become = True)
+        file.directory(h, path = "/srv/shop", _become = True)
+        context(h, "/srv/shop(/.*)?", "httpd_sys_content_t")
+        port(h, 8444, "http_port_t")
+        boolean(h, "httpd_can_network_connect", True)
+        service.enabled(h, name = "httpd", _become = True)
+----
+
+== Finding out what a service needs
+
+On a host where it does not work yet:
+
+[cols="2,3"]
+|===
+|Command |What it shows
+
+|`ausearch -m avc -ts recent` |What SELinux refused, with the types
+|`getsebool -a` |The booleans and their values
+|`semanage boolean -l` |What each boolean does
+|`semanage fcontext -l` |The types of files that the policy knows
+|`semanage port -l` |The types of ports, with their numbers
+|===
+
+IMPORTANT: A message of the log can be the sign of an attack. The module makes no rules from the log, and has nothing to turn SELinux off.
+
+== Files
+
+The pattern is a regular expression for whole paths: `/srv/shop(/.*)?` is the directory and all that is in it.
+
+After a change, and whenever files have another type than they should, the module runs `restorecon` below the part of the pattern in front of its first special character. That part must have two directories at least, such as `/srv/shop`. `/var(/.*)?` is refused, as it would go through half the system.
+
+A service that systemd starts from a directory in `/srv` fails with `203/EXEC`, as its program has the type of data. Give the directory of the programs the type `bin_t`: `context(h, "/srv/shop/bin(/.*)?", "bin_t")`.
+
+A file that is moved into the directory keeps the type that it had. The next run of the course corrects it.
+
+== Ports
+
+A port has one type. If the policy gives it to another service already, the module refuses, and says which type it is. With `replace = True` it goes to the new type, and the service that had it can no longer listen there.
+
+== Limits
+
+* `no_context` and `no_port` take away what was added on the host. A rule of the policy itself stays.
+* Ranges of ports, users of SELinux and modules of the policy are not part of it.
+* On a host without SELinux, or where it is off, every function fails.
+
+== Tests
+
+`sidera course test selinux` runs `selinux/selinux_test.star` against mocked operations. The module was applied to virtual machines of AlmaLinux 9 and Rocky Linux 10 with SELinux enforcing: twice, changed and removed. A web server could neither listen on port 8444 nor read its directory in `/srv` before, and did both afterwards, also after a restart of the host.

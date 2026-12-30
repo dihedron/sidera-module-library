@@ -8,6 +8,7 @@ What `dnf` and `rpm` can do on Enterprise Linux beyond installing packages, for 
 | `key`, `no_key` | A public key that `rpm` trusts |
 | `lock`, `unlock` | Packages that stay at their version |
 | `rpm` | A signed `.rpm` file of the project, with what it depends on |
+| `stream`, `no_stream` | The stream of a `dnf` module, such as PostgreSQL 16, on Enterprise Linux 9 |
 
 ```python
 load("@op//pkg", "pkg")
