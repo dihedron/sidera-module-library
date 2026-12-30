@@ -27,9 +27,11 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 | [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, upgrade it, take it away |
 | [`platform`](platform) | What differs between the systems, for the modules that install a service, and what the modules that make machines have in common |
-| [`redhat`](redhat) | Repositories with their keys, version locks and signed `.rpm` files, on Enterprise Linux |
+| [`redhat`](redhat) | Repositories with their keys, version locks, signed `.rpm` files and streams, on Enterprise Linux |
+| [`selinux`](selinux) | What SELinux lets a service do on Enterprise Linux: booleans, the types of files and of ports |
 | [`spire`](spire) | A SPIRE server, its agents and the identities of workloads, on Debian and Ubuntu hosts |
 | [`spire-lxd`](spire-lxd) | `spire` on virtual machines of LXD, made by `lxd-nodes`: each agent proves through LXD which machine it runs in |
+| [`ssh`](ssh) | The keys of other hosts that the programs of a host trust |
 | [`sudo`](sudo) | Who may run what as another user, with `sudo` or `doas`, without locking sidera out |
 | [`updates`](updates) | Updates of the operating system, all or only for security, and the restart that some of them need |
 

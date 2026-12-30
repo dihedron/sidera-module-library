@@ -3,7 +3,7 @@
 sidera course test redhat
 """
 
-load("//redhat/redhat.star", "key", "lock", "no_key", "no_repository", "repository", "rpm", "unlock")
+load("//redhat/redhat.star", "key", "lock", "no_key", "no_repository", "no_stream", "repository", "rpm", "stream", "unlock")
 
 def a():
     return host("a", address = "10.0.0.1")
@@ -129,3 +129,18 @@ def test_an_rpm_that_is_there(ctx):
     world()
     assert.true(rpm(a(), "dist/shop.rpm", "shop", "1.4.2"), "none is installed")
     assert.fails(lambda: rpm(a(), "dist/shop.rpm", "shop", "1 2"), "version")
+
+def test_stream(ctx):
+    world(changed = True, versions = ["9"])
+    assert.true(stream(a(), "postgresql", "16"))
+    assert.true(stream(a(), "postgresql", "18", switch = True))
+    assert.true(no_stream(a(), "postgresql"))
+    script = "redhat/scripts/stream.sh"
+    assert.eq(scripts(), [(script, ["postgresql", "16", "no"]), (script, ["postgresql", "18", "yes"]), (script, ["postgresql", "", "no"])])
+    assert.fails(lambda: stream(a(), "postgresql", "16 --all"), "stream")
+    assert.fails(lambda: stream(a(), "postgresql", ""), "stream")
+    assert.fails(lambda: stream(a(), "a:b", "16"), "name")
+    for major in ["10", ""]:
+        world(versions = [major])
+        assert.fails(lambda: stream(a(), "postgresql", "16"), "have streams")
+        assert.fails(lambda: no_stream(a(), "postgresql"), "have streams")

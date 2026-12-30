@@ -1,13 +1,14 @@
 """What dnf and rpm can do on Enterprise Linux beyond installing packages.
 
 A repository with its key, the keys that rpm trusts, packages that stay at their
-version, and a .rpm file of the project. pkg.package installs the packages
-themselves, and works on other systems too. All functions need root: they take it,
-for a host whose user may become root.
+version, a .rpm file of the project, and the streams of dnf modules. pkg.package
+installs the packages themselves, and works on other systems too. All functions need
+root: they take it, for a host whose user may become root.
 
   repository(h, name = "grafana", title = "Grafana", baseurl = "https://rpm.grafana.com", key = "keys/grafana.asc")
   pkg.package(h, name = "grafana", _become = True)
   lock(h, ["grafana"])
+  stream(h, "postgresql", "16")
 """
 
 load("@op//cmd", "cmd")
@@ -32,6 +33,7 @@ _PATTERNS = {
     "address": (r"https?://[A-Za-z0-9._:\[\]-]+(/[A-Za-z0-9._~%+/=:,?&$-]*)?$", "an http or https address without a user, a password or blanks"),
     "package": (r"[A-Za-z0-9_][A-Za-z0-9_+.-]*$", "the name of a package"),
     "version": (r"[A-Za-z0-9][A-Za-z0-9.+~^:_-]*$", "a version as rpm writes it, such as 2.3 or 2.3-4.el9"),
+    "stream": (r"[A-Za-z0-9][A-Za-z0-9._+-]*$", "a stream, such as 16 or rhel9"),
     "user": (r"[!-~]+$", "characters of ASCII without blanks"),
 }
 
@@ -272,3 +274,60 @@ def rpm(h, src, package, version):
     cmd.ensure(h, src = "redhat/scripts/rpm.sh", args = [at, package, version], _become = True, _timeout = "10m")
     # a simulation does not get as far as asking
     return True
+
+def stream(h, name, stream, switch = False):
+    """Chooses the stream of a dnf module, from which its packages come.
+
+    It installs nothing: pkg.package does, afterwards. dnf module list shows the
+    modules and their streams. Enterprise Linux 9 has them, 10 does not.
+
+    Args:
+      h (host): the host.
+      name (string): the module, such as postgresql.
+      stream (string): the stream, such as "16".
+      switch (bool): go from another stream to this one. dnf then upgrades or
+        downgrades the packages that are installed; the data of the application may
+        need more than that.
+
+    Returns:
+      bool: whether something changed.
+
+    Fails:
+      On a system without streams. With precondition when another stream is on, without
+      switch, and with exit_code when there is no such stream.
+
+    Example:
+      stream(h, "postgresql", "16")
+      pkg.package(h, name = "postgresql-server", _become = True)
+    """
+    _check("name", name)
+    _check("stream", stream)
+    return _stream(h, [name, stream, "yes" if switch else "no"])
+
+def no_stream(h, name):
+    """Chooses no stream of a dnf module, as on a new system.
+
+    Packages that are installed stay.
+
+    Args:
+      h (host): the host.
+      name (string): the module.
+
+    Returns:
+      bool: whether something changed.
+
+    Fails:
+      On a system without streams.
+
+    Example:
+      no_stream(h, "postgresql")
+    """
+    _check("name", name)
+    return _stream(h, [name, "", "no"])
+
+def _stream(h, args):
+    """Runs the script for streams, on a system that has them."""
+    major = cmd.query(h, script = "rpm -E '%{?rhel}'").out.stdout.strip()
+    if major not in ("8", "9"):
+        fail("%s: Enterprise Linux 8 and 9 have streams of dnf, and this is %s" % (h.name, major or "another system"))
+    return cmd.ensure(h, src = "redhat/scripts/stream.sh", args = args, _become = True, _timeout = "10m").changed
