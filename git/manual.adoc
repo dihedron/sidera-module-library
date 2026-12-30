@@ -47,7 +47,10 @@ The packages are `git`, and `openssh-client` or `openssh-clients`. `git.star` de
 load("@op//service", "service")
 load("@git//github.com/dihedron/sidera-module-library:git/git.star@v0.17.0", "checkout")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.17.0,)"},
+)
 
 PARAMS = params(
     version = param.string(doc = "the tag of the shop to put on the hosts"),

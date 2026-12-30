@@ -45,7 +45,10 @@ sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debi
 load("@git//github.com/dihedron/sidera-module-library:base/base.star@v0.16.0",
      "locale", "time_servers", "timezone")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.16.0,)"},
+)
 
 def main(ctx):
     for h in ctx.fleet.select("group:web"):

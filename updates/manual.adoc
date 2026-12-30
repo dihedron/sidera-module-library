@@ -73,7 +73,10 @@ To patch a fleet each week, tie this course to it as a voyage of `sidera serve`,
 load("@git//github.com/dihedron/sidera-module-library:updates/updates.star@v0.15.0",
      "apply", "restart")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.15.0,)"},
+)
 
 def one(h):
     apply(h, security = True, exclude = ["postgresql-17"])

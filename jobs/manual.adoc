@@ -42,7 +42,10 @@ sidera 0.18.0, and root on the hosts: the functions take it with `_become`. The 
 load("@op//file", "file")
 load("@git//github.com/dihedron/sidera-module-library:jobs/jobs.star@v0.15.0", "job")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.15.0,)"},
+)
 
 def main(ctx):
     for h in ctx.fleet.select("group:db"):

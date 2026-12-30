@@ -54,7 +54,10 @@ load("@op//pkg", "pkg")
 load("@git//github.com/dihedron/sidera-module-library:redhat/redhat.star@v0.15.0",
      "key", "lock", "repository", "rpm")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.15.0,)"},
+)
 
 TOOLS = tools(provides = provides(packages = ["grafana"]))
 

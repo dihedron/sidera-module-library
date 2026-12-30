@@ -49,10 +49,13 @@ sidera 0.18.0, and root on the hosts: the functions take it with `_become`. The 
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 load("@op//service", "service")
-load("@git//github.com/dihedron/sidera-module-library:selinux/selinux.star@v0.17.0",
+load("@git//github.com/dihedron/sidera-module-library:selinux/selinux.star@v0.17.1",
      "boolean", "context", "port")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.17.1,)"},
+)
 
 TOOLS = tools(provides = provides(packages = ["httpd"]))
 
@@ -63,7 +66,7 @@ def main(ctx):
         context(h, "/srv/shop(/.*)?", "httpd_sys_content_t")
         port(h, 8444, "http_port_t")
         boolean(h, "httpd_can_network_connect", True)
-        service.enabled(h, name = "httpd", _become = True)
+        service.service(h, name = "httpd", state = "started", enabled = True, _become = True)
 ----
 
 == Finding out what a service needs

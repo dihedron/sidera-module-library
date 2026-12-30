@@ -44,7 +44,10 @@ sidera 0.18.0, and `ssh-keygen` on the hosts, which comes with the server of Ope
 load("@git//github.com/dihedron/sidera-module-library:ssh/ssh.star@v0.17.0",
      "known_host", "no_known_host")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.17.0,)"},
+)
 
 GIT = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINB9DezyqV6JoP48fXtKIfXLYz2q2GTrQYxw8ptXFJwx"]
 

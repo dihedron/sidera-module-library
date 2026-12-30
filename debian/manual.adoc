@@ -52,7 +52,10 @@ load("@op//pkg", "pkg")
 load("@git//github.com/dihedron/sidera-module-library:debian/debian.star@v0.15.0",
      "answers", "hold", "repository")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.15.0,)"},
+)
 
 TOOLS = tools(provides = provides(packages = ["postfix", "postgresql-17"]))
 

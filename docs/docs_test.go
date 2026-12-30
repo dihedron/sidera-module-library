@@ -228,3 +228,18 @@ func TestLabelsPinned(t *testing.T) {
 		t.Error("no manual or README loads a module from Git")
 	}
 }
+
+// TestExamplesNameTheLibrary checks that a course in a manual that loads the
+// library from Git says which versions of it it works with: sidera refuses one
+// that does not.
+func TestExamplesNameTheLibrary(t *testing.T) {
+	block := regexp.MustCompile(`(?ms)^----\n(.*?)\n----$`)
+	for dir := range modules(t) {
+		name := filepath.Join(root, dir, "manual.adoc")
+		for _, m := range block.FindAllStringSubmatch(read(t, name), -1) {
+			if strings.Contains(m[1], "@git//") && strings.Contains(m[1], "REQUIRES = ") && !strings.Contains(m[1], "modules = {") {
+				t.Errorf("%s: a course loads the library, and its REQUIRES has no modules:\n%s", name, m[1])
+			}
+		}
+	}
+}
