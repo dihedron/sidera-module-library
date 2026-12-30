@@ -16,6 +16,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`devstack`](devstack) | A small OpenStack cloud on one machine, with DevStack, to develop and test against |
 | [`etcd`](etcd) | An etcd cluster, over mutual TLS |
 | [`firewall`](firewall) | What may come in: rules of `firewalld` or `ufw`, or a firewall of its own that does not lock sidera out |
+| [`git`](git) | A checkout of a Git repository on a host, at a tag, a commit or a branch |
 | [`iam`](iam) | `openldap` and `keycloak` together, on one host each or as clusters: the people of the directory log in to a realm |
 | [`jobs`](jobs) | Commands that a host runs at set times, with systemd or cron |
 | [`kafka`](kafka) | A Kafka cluster in KRaft mode, over mutual TLS |
