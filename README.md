@@ -6,6 +6,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 | Module | What it does |
 | --- | --- |
+| [`base`](base) | The time zone, the locales and the time servers of a host |
 | [`certs`](certs) | The certificates and passwords that a cluster makes for itself: loaded by `etcd` and `patroni` |
 | [`cis/ubuntu-24.04`](cis/ubuntu-24.04) | CIS hardening of Ubuntu 24.04, level 1 or 2, and its score with OpenSCAP |
 | [`cis/ubuntu-26.04`](cis/ubuntu-26.04) | CIS hardening of Ubuntu 26.04, level 1 or 2, and its score with OpenSCAP |
@@ -29,6 +30,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`redhat`](redhat) | Repositories with their keys, version locks and signed `.rpm` files, on Enterprise Linux |
 | [`spire`](spire) | A SPIRE server, its agents and the identities of workloads, on Debian and Ubuntu hosts |
 | [`spire-lxd`](spire-lxd) | `spire` on virtual machines of LXD, made by `lxd-nodes`: each agent proves through LXD which machine it runs in |
+| [`sudo`](sudo) | Who may run what as another user, with `sudo` or `doas`, without locking sidera out |
 | [`updates`](updates) | Updates of the operating system, all or only for security, and the restart that some of them need |
 
 ## Status

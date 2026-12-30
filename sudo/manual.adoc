@@ -1,0 +1,107 @@
+= The sudo Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The sudo module of sidera-module-library: who may run what as another user
+
+[preface]
+== About this manual
+
+It describes the `sudo` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It says who may run what as another user, usually root. A rule is a file of its own: `/etc/sudoers.d/sidera-NAME` for `sudo`, or `/etc/doas.d/sidera-NAME.conf` where `doas` is installed and `sudo` is not, as on Alpine. `sudo-rs`, which Ubuntu 26.04 has, reads the same files as `sudo`.
+
+A rule allows what it says and no more. The module refuses a rule that gives away more than it seems to, and undoes a change after which sidera could no longer become root.
+
+It has functions and no courses. Each checks first, so a second run changes nothing, and returns whether something changed. A simulation says what would.
+
+== What it needs
+
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`. The host is a Linux with `sudo` and `/etc/sudoers.d`, or with `doas` and `/etc/doas.d`. `sudo.star` declares `cp`, `grep`, `sleep` and `visudo` in `TOOLS`.
+
+== Functions
+
+`sudo/sudo.star` holds the module.
+
+`rule(h, name, commands, users = [], groups = [], as_user = "root", password = True, setenv = False, noexec = False, wildcards = False)`:: The accounts of `users`, and the members of `groups`, may run `commands` as `as_user`. They are asked for their own password, unless `password` is `False`.
+`no_rule(h, name)`:: The host does not have that rule.
+
+== A course
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:sudo/sudo.star@v0.16.0",
+     "no_rule", "rule")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+def main(ctx):
+    for h in ctx.fleet.select("group:web"):
+        rule(h, name = "deploy", users = ["deploy"], password = False, commands = [
+            "/usr/bin/systemctl restart shop",
+            "/usr/bin/systemctl status shop",
+        ])
+        rule(h, name = "ops", groups = ["ops"], commands = ["ALL"], as_user = "ALL")
+        no_rule(h, name = "old-deploy")
+----
+
+== Commands
+
+* A command begins with the full path of a program. Its arguments follow, with one blank between them.
+* It is allowed with these arguments and with no others. `/usr/bin/id` alone allows no arguments, although `sudo` itself would take that for any.
+* `["ALL"]` allows everything. It has to be written out.
+* An argument may have letters, digits and `_ @ % + . : = , / -`. For others, put a script that belongs to root on the host, and allow that.
+* With `wildcards = True` an argument may have a `*`. It fits blanks and slashes too: `/bin/cat /var/log/*` reads any file, as in `/var/log/../../etc/shadow`. A `*` alone after the program allows any arguments, and none.
+
+[cols="3,1,1,1"]
+|===
+| |sudo |sudo-rs |doas
+
+|`/usr/bin/id *` |Yes |Yes |Yes
+|`/bin/cat a *`, with the `*` last and alone |Yes |Yes |Refused
+|`/bin/cat a*`, with the `*` in an argument |Yes |Refused |Refused
+|`noexec` |Yes |Yes |Refused
+|===
+
+`setenv` lets the account set variables of the environment for the command, which can make most programs do something else. `noexec` keeps a command from starting others, but does not hold for a program that is linked statically.
+
+== How it keeps sidera from being locked out
+
+If several rules fit a command, the last one counts, by the names of the files. So a new rule that asks for a password can take away the right of an older one that did not, also from the account that sidera signs in with.
+
+. The host keeps the old rule, and sets itself to bring it back in a minute.
+. The new rule takes its place, and `visudo` judges all the rules together.
+. sidera becomes root once more, as it always does. Only if that succeeds does the change stay.
+
+If it fails, the run fails and says so, and the host goes back within a minute. It does so by itself, also if sidera is stopped or the network is cut. A restart of the host in that minute ends the undo: the new rule then stays.
+
+This looks at the account of sidera only. Whether other people can still do their work is for the rules to say.
+
+== What it refuses
+
+* A command that somebody else than root can change, or a directory above it, or what a symbolic link leads through: whoever can, becomes root with the rule. A program that is not there yet is allowed, if nobody else can put it there.
+* A path that is not full, or has `..` or a `*` in it.
+* A list of what is forbidden, such as `!/bin/sh`: it never holds, as a copy of the program has another name. Aliases and `Defaults` are not part of the module either.
+* A host whose rules have a mistake already.
+
+IMPORTANT: Many programs can start a shell or write any file: `vi`, `less`, `find`, `tar`, `systemctl edit`, and more than any list has. Whoever may run one as root is root. The module does not know them.
+
+== Limits
+
+* Rules for one host among many (`ALL` is the host in each rule) and for a group as the target are not part of it.
+* With `doas`, only what the module writes is known to be right: `doas` cannot judge all its files at once.
+* The BSDs are not supported.
+* Two changes of the same rule within a minute can meet the undo of the first. The run then fails, and works when repeated.
+
+== Tests
+
+`sidera course test sudo` runs `sudo/sudo_test.star` against mocked operations. The module was applied to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23, there with `sudo` and with `doas`: twice, changed and removed. An account tried what the rules allow and what they do not. A rule that locks sidera out was undone by each host after 60 seconds.
