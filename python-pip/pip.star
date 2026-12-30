@@ -95,7 +95,7 @@ def environment(h, path, user, requirements = "", packages = [], hashes = True, 
         text = "\n".join([_requirements("packages", p, False) for p in packages])
 
     become = False if user == h.user else user
-    look = cmd.query(h, src = "python/scripts/look.sh", args = [path], _become = become).out.stdout.split()
+    look = cmd.query(h, src = "python-pip/scripts/look.sh", args = [path], _become = become).out.stdout.split()
     changed = False
     if "missing" in look:
         apt = "debian" in cmd.query(h, script = "sed -n 's/^ID\\(_LIKE\\)*=//p' /etc/os-release").out.stdout
@@ -105,7 +105,7 @@ def environment(h, path, user, requirements = "", packages = [], hashes = True, 
         changed = file.directory(h, path = path, owner = user, _become = True).changed or changed
     return cmd.ensure(
         h,
-        src = "python/scripts/environment.sh",
+        src = "python-pip/scripts/environment.sh",
         args = [path, text, "yes" if hashes else "no", "yes" if build else "no", index, index_user],
         secret_env = {"PASSWORD": index_password} if index_user else {},
         _become = become,

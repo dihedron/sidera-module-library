@@ -28,7 +28,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`patroni`](patroni) | A Patroni cluster: PostgreSQL from PGDG on `etcd`, over TLS, on Debian, Ubuntu, Rocky Linux and AlmaLinux hosts |
 | [`patroni-lxd`](patroni-lxd) | A `patroni` cluster on machines of `lxd-nodes`, from one YAML file: make it, upgrade it, take it away |
 | [`platform`](platform) | What differs between the systems, for the modules that install a service, and what the modules that make machines have in common |
-| [`python`](python) | Virtual environments of Python, with packages of exact versions |
+| [`python-pip`](python-pip) | Virtual environments of Python, made with `pip`, with packages of exact versions |
 | [`redhat`](redhat) | Repositories with their keys, version locks, signed `.rpm` files and streams, on Enterprise Linux |
 | [`selinux`](selinux) | What SELinux lets a service do on Enterprise Linux: booleans, the types of files and of ports |
 | [`spire`](spire) | A SPIRE server, its agents and the identities of workloads, on Debian and Ubuntu hosts |
@@ -39,12 +39,12 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.17.0: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.17.0: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python-pip`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
 
 New in 0.17.0:
 
 - **[`git`](git)**, a new module: a checkout of a repository at a tag, a commit or a branch, as the account that the files belong to. Changes made on the host are not lost unless the course says so. Private repositories take a token or an SSH key, and neither stays on the host.
-- **[`python`](python)**, a new module: virtual environments with packages of exact versions, and with their hashes from a file of requirements, as `pip-compile` and `uv` write it.
+- **[`python-pip`](python-pip)**, a new module: virtual environments with packages of exact versions, and with their hashes from a file of requirements, as `pip-compile` and `uv` write it.
 - **[`ssh`](ssh)**, a new module: the keys of other hosts that the programs of a host trust.
 - **[`selinux`](selinux)**, a new module: booleans, and the types of files and ports, on Enterprise Linux 9 and 10.
 - **[`redhat`](redhat)**: `stream` and `no_stream`, for the streams of `dnf` modules on Enterprise Linux 9.

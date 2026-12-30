@@ -1,9 +1,9 @@
-"""Tests of python/python.star against mocked operations.
+"""Tests of python-pip/pip.star against mocked operations.
 
-sidera course test python
+sidera course test python-pip
 """
 
-load("//python/python.star", "environment")
+load("//python-pip/pip.star", "environment")
 
 A, B = "a" * 64, "b" * 64
 FILE = """#

@@ -1,9 +1,9 @@
-# Python
+# Python with pip
 
-Virtual environments of Python with the packages of an application, for your own courses: [`python.star`](python.star).
+Virtual environments of Python with the packages of an application, for your own courses: [`pip.star`](pip.star).
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:python/python.star@v0.17.0", "environment")
+load("@git//github.com/dihedron/sidera-module-library:python-pip/pip.star@v0.17.0", "environment")
 
 environment(h, path = "/srv/shop/venv", user = "shop", requirements = "shop/requirements.txt")
 ```
@@ -12,7 +12,7 @@ Every package has an exact version, and in a file of requirements its hash. `pip
 
 ## Tests
 
-`sidera course test python`
+`sidera course test python-pip`
 
 ## Manual
 

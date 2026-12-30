@@ -1,4 +1,4 @@
-= The python Module
+= The python-pip Module
 sidera-module-library
 :doctype: article
 :lang: en
@@ -7,12 +7,12 @@ sidera-module-library
 :sectnums:
 :title-page:
 :title-logo-image: image:logo.png[width=150pt]
-:description: The python module of sidera-module-library: virtual environments of Python with the packages of an application
+:description: The python-pip module of sidera-module-library: virtual environments of Python with the packages of an application
 
 [preface]
 == About this manual
 
-It describes the `python` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+It describes the `python-pip` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
 
 sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
 
@@ -28,13 +28,13 @@ The module has one function and no courses. It checks first, so a second run cha
 
 sidera 0.18.0. `pip` runs as `user`, so the account of sidera must be able to become that account, or be it. The function takes root with `_become` for two things only: to install Python where it is missing, and to make the directory where the account may not.
 
-The packages are `python3`, and `python3-venv` on Debian and Ubuntu. `python.star` declares them in `TOOLS`, with `python3`, and with `python`, which is the one of the environment. The environment gets the Python that the system has.
+The packages are `python3`, and `python3-venv` on Debian and Ubuntu. `pip.star` declares them in `TOOLS`, with `python3`, and with `python`, which is the one of the environment. The environment gets the Python that the system has.
 
 The host needs a way to the index, usually PyPI, when something changes.
 
 == The function
 
-`python/python.star` holds the module.
+`python-pip/pip.star` holds the module.
 
 `environment(h, path, user, requirements = "", packages = [], hashes = True, build = False, index = "", index_user = "", index_password = None, timeout = "30m")`:: The environment in `path` has the packages, and belongs to `user`. Give `requirements`, a file of the project, or `packages`, a list.
 
@@ -44,7 +44,7 @@ The host needs a way to the index, usually PyPI, when something changes.
 ----
 load("@op//service", "service")
 load("@git//github.com/dihedron/sidera-module-library:git/git.star@v0.17.0", "checkout")
-load("@git//github.com/dihedron/sidera-module-library:python/python.star@v0.17.0", "environment")
+load("@git//github.com/dihedron/sidera-module-library:python-pip/pip.star@v0.17.0", "environment")
 
 REQUIRES = requires(sidera = "[0.18.0,)")
 
@@ -138,4 +138,4 @@ context(h, "/srv/shop-venv/bin(/.*)?", "bin_t")
 
 == Tests
 
-`sidera course test python` runs `python/python_test.star` against mocked operations. The module was applied to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23, with an index of its own and with PyPI, and with files that `uv` 0.14.0 wrote: applied twice, before and after a restart, changed, with a wrong hash, a wrong password, a package added by hand, an environment that no longer starts, and one of another version of Python. On AlmaLinux and Rocky Linux systemd started a program from it, with SELinux enforcing.
+`sidera course test python-pip` runs `python-pip/pip_test.star` against mocked operations. The module was applied to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23, with an index of its own and with PyPI, and with files that `uv` 0.14.0 wrote: applied twice, before and after a restart, changed, with a wrong hash, a wrong password, a package added by hand, an environment that no longer starts, and one of another version of Python. On AlmaLinux and Rocky Linux systemd started a program from it, with SELinux enforcing.
