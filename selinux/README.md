@@ -9,7 +9,7 @@ What SELinux lets a service do on Enterprise Linux, for your own courses: [`seli
 | `port`, `no_port` | The type of a port, for a service that listens elsewhere than usual |
 
 ```python
-load("@git//github.com/dihedron/sidera-module-library:selinux/selinux.star@v0.17.0", "boolean", "context", "port")
+load("@git//github.com/dihedron/sidera-module-library:selinux/selinux.star@v0.17.1", "boolean", "context", "port")
 
 context(h, "/srv/shop(/.*)?", "httpd_sys_content_t")
 port(h, 8444, "http_port_t")

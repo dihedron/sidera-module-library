@@ -46,7 +46,10 @@ load("@op//service", "service")
 load("@git//github.com/dihedron/sidera-module-library:git/git.star@v0.17.0", "checkout")
 load("@git//github.com/dihedron/sidera-module-library:python-pip/pip.star@v0.17.0", "environment")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(
+    sidera = "[0.18.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.17.0,)"},
+)
 
 def main(ctx):
     for h in ctx.fleet.select("group:web"):
@@ -114,7 +117,7 @@ On Enterprise Linux, systemd may not start a program from a directory such as `/
 
 [source,python]
 ----
-load("@git//github.com/dihedron/sidera-module-library:selinux/selinux.star@v0.17.0", "context")
+load("@git//github.com/dihedron/sidera-module-library:selinux/selinux.star@v0.17.1", "context")
 
 context(h, "/srv/shop-venv/bin(/.*)?", "bin_t")
 ----

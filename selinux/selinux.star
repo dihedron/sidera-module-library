@@ -30,14 +30,23 @@ def _type(type_):
     """Refuses what is not the name of a type."""
     _check("type", type_, r"[a-z][a-z0-9_]*_t$", "the name of a type, such as httpd_sys_content_t")
 
-def _ensure(h, script, args):
-    """Runs a script that needs semanage, and installs that first."""
+def _tool(h):
+    """Installs semanage, on a host where SELinux is on."""
     # a host without SELinux says so before anything is installed
     on = cmd.query(h, script = "selinuxenabled", ok_codes = [0, 1, 127]).out
     if on.exit_code != 0:
         fail("%s: SELinux is off on this host, or it has none" % h.name)
-    tool = pkg.package(h, name = "policycoreutils-python-utils", _become = True, _timeout = "10m").changed
-    return cmd.ensure(h, src = script, args = args, _become = True, _timeout = "10m").changed or tool
+    return pkg.package(h, name = "policycoreutils-python-utils", _become = True, _timeout = "10m").changed
+
+def _files(h, args):
+    """Runs the script for the types of files."""
+    tool = _tool(h)
+    return cmd.ensure(h, src = "selinux/scripts/context.sh", args = args, _become = True, _timeout = "10m").changed or tool
+
+def _ports(h, args):
+    """Runs the script for the types of ports."""
+    tool = _tool(h)
+    return cmd.ensure(h, src = "selinux/scripts/port.sh", args = args, _become = True, _timeout = "10m").changed or tool
 
 def boolean(h, name, value):
     """Turns a switch of the policy on or off, now and after the next start.
@@ -61,7 +70,8 @@ def boolean(h, name, value):
     _check("boolean", name, r"[a-z][a-z0-9_]*$", "lower-case letters, digits and _")
     if type(value) != "bool":
         fail("%s: want True or False, not %r" % (name, value))
-    return _ensure(h, "selinux/scripts/boolean.sh", [name, "on" if value else "off"])
+    tool = _tool(h)
+    return cmd.ensure(h, src = "selinux/scripts/boolean.sh", args = [name, "on" if value else "off"], _become = True, _timeout = "10m").changed or tool
 
 def _base(pattern):
     """Gives the directory or file that a pattern begins with, where restorecon looks."""
@@ -101,7 +111,7 @@ def context(h, pattern, type):
       context(h, "/srv/www/uploads(/.*)?", "httpd_sys_rw_content_t")
     """
     _type(type)
-    return _ensure(h, "selinux/scripts/context.sh", [pattern, type, _base(pattern)])
+    return _files(h, [pattern, type, _base(pattern)])
 
 def no_context(h, pattern):
     """Takes a rule of context() away, and gives files their usual labels.
@@ -121,7 +131,7 @@ def no_context(h, pattern):
     Example:
       no_context(h, "/srv/www(/.*)?")
     """
-    return _ensure(h, "selinux/scripts/context.sh", [pattern, "", _base(pattern)])
+    return _files(h, [pattern, "", _base(pattern)])
 
 def _port(port, protocol):
     """Refuses what is not a port or a protocol."""
@@ -156,7 +166,7 @@ def port(h, port, type, protocol = "tcp", replace = False):
       port(h, 8444, "http_port_t")
     """
     _type(type)
-    return _ensure(h, "selinux/scripts/port.sh", _port(port, protocol) + [type, "yes" if replace else "no"])
+    return _ports(h, _port(port, protocol) + [type, "yes" if replace else "no"])
 
 def no_port(h, port, protocol = "tcp"):
     """Takes a port of port() away again.
@@ -177,4 +187,4 @@ def no_port(h, port, protocol = "tcp"):
     Example:
       no_port(h, 8444)
     """
-    return _ensure(h, "selinux/scripts/port.sh", _port(port, protocol) + ["", "no"])
+    return _ports(h, _port(port, protocol) + ["", "no"])

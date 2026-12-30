@@ -20,9 +20,10 @@ help: ## list the targets
 check: preflight strict test shellcheck docs-test ## everything CI checks
 
 .PHONY: preflight
-preflight: ## course preflight of every course
+preflight: ## course preflight of every course, and of every module that has none
 	@for c in $(COURSES); do $(SIDERA) course preflight "$$c" >/dev/null || { echo "preflight failed: $$c"; exit 1; }; done
 	@echo "preflight: $(words $(COURSES)) courses ok"
+	@sh docs/preflight-modules.sh "$(SIDERA)" $(filter-out $(COURSES),$(MODULES))
 
 .PHONY: strict
 strict: ## every module documents its functions, settings and constants (sidera 0.17.0)
