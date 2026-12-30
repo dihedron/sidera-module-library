@@ -35,7 +35,16 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.15.0: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `debian`, `devstack`, `jobs`, `redhat`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.16.0: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `jobs`, `redhat`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.16.0:
+
+- **[`sudo`](sudo)**, a new module: who may run what as another user, with `sudo`, `sudo-rs` or `doas`. A command is allowed with the arguments that it names, and with no others. If sidera could not become root after a change, the host undoes it within a minute.
+- **[`base`](base)**, a new module: the time zone, the locales and the time servers of a host. The servers given are the only ones that the host then asks, unless `keep = True`; if none of them answers, it gets its old ones back.
+
+Tested on 2026-12-30 on virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23. `locale` is refused on Alpine, which has only parts of locales. That `noexec` keeps a command from starting others was not tried.
+
+Before upgrading from 0.15.0: nothing to do.
 
 New in 0.15.0, functions for the operating system, to use in your own courses:
 
