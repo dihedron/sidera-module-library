@@ -1,0 +1,107 @@
+= The base Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The base module of sidera-module-library: the time zone, the locales and the time servers of a host
+
+[preface]
+== About this manual
+
+It describes the `base` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+It sets what nearly every host needs: its time zone, its locales and its time servers. These are in different files on each system, and some need a command afterwards.
+
+It has functions and no courses. Each checks first, so a second run changes nothing, and returns whether something changed. A simulation says what would.
+
+The name of the host and the parameters of the kernel are operations of sidera: `system.hostname` and `system.sysctl`.
+
+== What it needs
+
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debian, Ubuntu, Enterprise Linux, or Alpine without `locale`.
+
+`base.star` declares in `TOOLS` the packages that it may install, `chrony`, `locales` and `glibc-langpack-*`, and the tools that it uses where they are: `chronyc`, `cp`, `grep`, `ln`, `locale`, `locale-gen`, `rc-service`, `rc-update`, `restorecon`, `sleep`, `sort`, `systemctl`, `timedatectl` and `tr`.
+
+== Functions
+
+`base/base.star` holds the module.
+
+`timezone(h, zone)`:: The host shows the time of a zone, such as `Europe/Rome`.
+`locale(h, default, others = [])`:: The host has these locales, and new sessions get `default`.
+`time_servers(h, servers, keep = False, nts = False)`:: The host sets its clock by these servers. `keep` leaves it the others in the files of chrony, and `nts` has the servers prove who they are.
+
+== A course
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:base/base.star@v0.16.0",
+     "locale", "time_servers", "timezone")
+
+REQUIRES = requires(sidera = "[0.18.0,)")
+
+def main(ctx):
+    for h in ctx.fleet.select("group:web"):
+        timezone(h, "Europe/Rome")
+        locale(h, "it_IT.UTF-8", others = ["en_US.UTF-8"])
+        time_servers(h, ["ntp1.example.com", "ntp2.example.com",
+                         "ntp3.example.com", "ntp4.example.com"])
+----
+
+== The time zone
+
+`/etc/localtime` leads to the file of the zone, and `/etc/timezone` has its name on a host that has that file. Services that run go on with the old zone until they start again: restart those that write local times, such as `cron` and the log.
+
+The zones come with the package `tzdata`. Debian 13 and Ubuntu from 24.04 on have old names, such as `US/Eastern`, in `tzdata-legacy`.
+
+== The locales
+
+[cols="2,3,2"]
+|===
+| |Where they come from |The default
+
+|Debian, Ubuntu |The package `locales`, a line in `/etc/locale.gen` |`/etc/default/locale`
+|Enterprise Linux |The package `glibc-langpack-XX` |`/etc/locale.conf`
+|===
+
+Only `LANG` is set: lines with `LC_ALL` and others stay, and win over it. Only locales of UTF-8 are taken.
+
+Alpine is refused. UTF-8 works there without a locale. The package `musl-locales` translates the names of days and months, for 16 locales, but the order of text, the decimal separator and the currency stay those of `C`. For translated dates alone, install it with `pkg.package`.
+
+== The time servers
+
+The module configures what sets the clock already: `chrony`, or `systemd-timesyncd`. If the host has neither, it installs `chrony`. If both run, or an `ntpd`, it refuses the host.
+
+It then waits until a server has answered. If none does within 20 seconds, 30 with `systemd-timesyncd`, the host gets its old servers back and the run fails. If only some do, a warning names the others.
+
+The list is the whole list. chrony chooses among all the servers that it has, so a host could follow a public server beside yours, and hosts could follow different ones. The servers of the distribution, and any others in the files of chrony, therefore become comments that begin with `#sidera:`. `keep = True` takes these marks away again.
+
+* *There is no fallback.* If all your servers fail, the clock runs free. Give four: chrony can then find one that is wrong.
+* *Upgrades of `chrony` may ask* about `chrony.conf`, or leave their new version beside it, as the file is changed.
+* Servers that a network gives by DHCP are not touched.
+* On Alpine, `/etc/chrony` belongs to the account of `chronyd`. The module gives it to root, as root writes there.
+
+With `systemd-timesyncd` the servers are in `/etc/systemd/timesyncd.conf.d/sidera.conf`. It asks its built-in servers only if it has no others, so `keep` does not apply, and it does not know NTS.
+
+In a container `time_servers` is refused: the clock is that of the machine it runs on.
+
+== Security
+
+* Whoever answers for a time server can move the clock, and with it make old certificates valid again and logs wrong. Plain NTP can be forged on the way. `nts = True` prevents that, with servers that know it, such as `time.cloudflare.com` and `ptbtime1.ptb.de`.
+* NTS checks certificates, for which the clock must be nearly right already.
+
+== Limits
+
+* There is no function that takes a time zone or a locale away. For the time servers of the distribution, `keep = True` brings them back beside yours.
+* The BSDs, openSUSE and Arch Linux are not supported.
+
+== Tests
+
+`sidera course test base` runs `base/base_test.star` against mocked operations. The module was applied to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23: twice, with servers that do not answer, and after a restart. `systemd-timesyncd` was tried on Ubuntu 24.04, NTS on AlmaLinux 9, and `keep` on Rocky Linux 10.
