@@ -13,11 +13,11 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//pkg", "pkg")
 
-REQUIRES = requires(sidera = "[0.18.0,)")
+REQUIRES = requires(sidera = "[0.24.0,)")
 
 TOOLS = tools(
     # of the firewall that a host has, of systemd, and of the engines of containers
-    optional = ["docker", "firewall-cmd", "grep", "podman", "systemctl", "tr", "ufw"],
+    optional = ["docker", "firewall-cmd", "grep", "podman", "systemctl", "systemd-run", "tr", "ufw"],
     # for rules()
     provides = provides(packages = ["nftables"], tools = ["nft"]),
 )
@@ -172,6 +172,9 @@ def rules(h, accept, replace = False, published = False):
     simulation. With a jump host, that is the address of the jump host. It knows of
     nobody else who needs to come in.
 
+    Then it tries: the host loads new rules for a minute, sidera logs in once more, and
+    only then do they stay. If that fails, the host goes back to its old rules itself.
+
     Args:
       h (host): the host.
       accept (list[dict]): what may come in. Each has a "port", which may be a range such
@@ -188,7 +191,8 @@ def rules(h, accept, replace = False, published = False):
       When the list would not accept sidera's own connection, or a value of it is not
       right. When firewalld or ufw runs and replace is not set, or another table of
       nftables drops what comes in: a packet must pass all of them. When a container
-      publishes ports to other machines and published is not set. With exit_code when
+      publishes ports to other machines and published is not set. When sidera cannot
+      log in under the new rules, which the host then takes back. With exit_code when
       nftables does not take the rules; those from before stay.
 
     Example:
@@ -223,11 +227,17 @@ def rules(h, accept, replace = False, published = False):
     version = str(hash(_text("", lines)) & 0xffffffff)
     changed = [
         pkg.package(h, name = "nftables", _become = True, _timeout = "10m").changed,
-        file.content(h, path = "/etc/sidera-firewall.nft", mode = "0644", owner = "root", group = "root", validate = ["nft", "-c", "-f", "{}"], _become = True,
+        file.content(h, path = "/etc/sidera-firewall.next", mode = "0644", owner = "root", group = "root", validate = ["nft", "-c", "-f", "{}"], _become = True,
             data = _text(version, lines)).changed,
         file.copy(h, src = "firewall/templates/sidera-firewall.service", dest = "/etc/systemd/system/sidera-firewall.service", mode = "0644", owner = "root", group = "root", _become = True).changed,
-        cmd.ensure(h, src = "firewall/scripts/load.sh", args = [version], _become = True).changed,
     ]
+    if cmd.query(h, src = "firewall/scripts/loaded.sh", args = [version], _become = True).out.stdout.strip() != "yes":
+        cmd.sh(h, src = "firewall/scripts/try.sh", _become = True)
+        # shorter than the minute after which the host goes back
+        tried = attempt(wait_for, h, condition = "login", timeout = "40s")
+        if tried.error:
+            fail("%s: sidera cannot log in under the new rules, so the host goes back to the old ones within a minute: %s" % (h.name, tried.error))
+    changed.append(cmd.ensure(h, src = "firewall/scripts/load.sh", args = [version], _become = True).changed)
     if others:
         # Only now: there is no moment without a firewall.
         cmd.sh(h, src = "firewall/scripts/off.sh", args = others, _become = True)

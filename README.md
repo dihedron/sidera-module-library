@@ -33,7 +33,18 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.14.0: needs sidera 0.19.0 or later for `openstack-nodes`, 0.18.0 for `devstack` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.15.0: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `debian`, `devstack`, `jobs`, `redhat`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.15.0, functions for the operating system, to use in your own courses:
+
+- **[`debian`](debian) and [`redhat`](redhat)**, new modules: package repositories with their keys, packages that stay at their version, and package files of the project. A repository without a key is refused.
+- **[`jobs`](jobs)**, a new module: commands that a host runs at set times, with a timer of systemd or a crontab.
+- **[`firewall`](firewall)**, a new module: one rule of the `firewalld` or `ufw` that a host has, or a firewall of its own with nftables. New rules of nftables are tried for a minute, and the host goes back by itself if sidera cannot log in. This module needs sidera 0.24.0.
+- **[`updates`](updates)**, a new module: updates of the operating system, all or only for security, and a restart if one of them needs it. `updates/update.star` does so for a fleet, some hosts at a time.
+
+Tested on 2026-12-30 on virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9 and Rocky Linux 10, and of Alpine 3.23 for `jobs` and `updates`: a second run changed nothing, and a removal left nothing. Hosts came back with a new kernel on Ubuntu 24.04 and 26.04 and Rocky Linux 10, and out of a lock-out by the firewall. `jobs` was not tried on the BSDs.
+
+Before upgrading from 0.14.0: nothing to do.
 
 New in 0.14.0:
 
