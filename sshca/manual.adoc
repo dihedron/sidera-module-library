@@ -1,0 +1,141 @@
+= The sshca Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The sshca module of sidera-module-library: hosts that let sidera in with SSH certificates
+
+[preface]
+== About this manual
+
+It describes the `sshca` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook.
+
+== What it does
+
+A key that opens every host can be copied, and works until somebody removes it from all of them. With SSH certificates there is no such key: a store with a certificate authority, such as OpenBao or Vault, signs a key that sidera makes for the run, for one login user and some minutes. sidera does its part with `ssh.certificates` in `sidera.yaml`, from version 0.29.0 on.
+
+This module does the part of the hosts. It makes `sshd` trust the authority, and proves that sidera gets in with a certificate. Only then should a course take the old ways in away, and it helps with that too.
+
+It has functions and no courses. Each checks first, so a second run changes nothing. A simulation says what would change.
+
+== What it needs
+
+* sidera 0.29.0, and a plugin that signs, such as sidera-vault-plugin 0.5.0.
+* OpenSSH 8.2 or later on the hosts, whose `sshd_config` includes `/etc/ssh/sshd_config.d/*.conf`, as all the systems below have it.
+* systemd (`systemctl`) or OpenRC (`rc-service`), to have `sshd` read its settings again.
+* An account that may become root. `sshca.star` declares `grep` in `TOOLS`, and `sshd`, `systemctl` and `rc-service` for the systems that have them.
+
+== Functions
+
+`sshca/sshca.star` holds the module.
+
+`trust(h, authorities)`:: `sshd` accepts the certificates of these authorities, a list of public keys. It takes nothing away.
+`certificate_login(h, host_key = None)`:: Signs in on a connection of its own, and fails if anything but a certificate did it. It changes nothing.
+`no_passwords(h, host_key = None)`:: Turns passwords off for everybody, after `certificate_login`.
+`no_trust(h)`:: Takes back what `trust` and `no_passwords` did. It refuses while sidera is signed in with a certificate itself.
+
+`trust`, `no_passwords` and `no_trust` return whether something changed. The constant `AUTHORITIES` is the path of the file with the keys.
+
+== The first time
+
+A host does not trust the authority yet, so sidera has to come in the old way once. In the fleet, an `ssh_key` or a `password` of the host is stronger than a rule of `sidera.yaml`:
+
+[source,python]
+----
+# fleet.star
+group("linux", ssh_key = secret("file:secrets/ssh"))
+host("web1", address = "192.0.2.11", user = "deploy", groups = ["linux"])
+----
+
+[source,yaml]
+----
+# sidera.yaml
+ssh:
+  certificates:
+    - signer: vault:ssh/sign/deploy
+      hosts: group:linux
+----
+
+The key of the authority comes from the store: `bao read -field=public_key ssh/config/ca`.
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:sshca/sshca.star@v0.19.0",
+     "certificate_login", "no_passwords", "trust")
+
+REQUIRES = requires(
+    sidera = "[0.29.0,)",
+    modules = {"github.com/dihedron/sidera-module-library": "[0.19.0,)"},
+)
+
+CA = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINB9DezyqV6JoP48fXtKIfXLYz2q2GTrQYxw8ptXFJwx"]
+
+def prepare(h):
+    trust(h, CA)
+    certificate_login(h)
+    no_passwords(h)
+
+def main(ctx):
+    parallel(ctx.fleet.group("linux"), prepare)
+----
+
+Then take `ssh_key` out of the fleet. From the next run on, sidera signs in with certificates.
+
+Write the rule with a group. The connection of `certificate_login` has the groups, the address and the user of the host, but not its name, so a rule with `host:web1` does not fit it.
+
+If the fleet gives the keys of the hosts with `host_key`, and `known_hosts` does not have them, give them to `certificate_login` and `no_passwords` too.
+
+== Taking the old keys away
+
+The keys in `~/.ssh/authorized_keys` go on working. Once certificates do, leave one key only, which is kept offline for the day when the store is down:
+
+[source,python]
+----
+load("@op//user", "user")
+
+certificate_login(h)
+user.authorized_keys(h, user = "deploy", keys = [EMERGENCY], exclusive = True, _become = True)
+----
+
+This is a decision of its own, and no function of the module makes it for you.
+
+== Another authority
+
+To change the key of the store, give both for a while: `trust(h, [OLD, NEW])`. Once the store signs with the new one, give that alone. `sshd` reads the file at each login.
+
+== Files
+
+[cols="2,3"]
+|===
+|File |What it is
+
+|`/etc/ssh/sidera_ca.pub` |The public keys of the authorities
+|`/etc/ssh/sshd_config.d/10-sidera-ca.conf` |`TrustedUserCAKeys`, and `ExposeAuthInfo`
+|`/etc/ssh/sshd_config.d/10-sidera-passwords.conf` |`PasswordAuthentication no` and `KbdInteractiveAuthentication no`
+|===
+
+`ExposeAuthInfo` has `sshd` tell each session how it signed in, in a file for that session only. `certificate_login` reads it.
+
+== What it refuses
+
+* A configuration of `sshd` that has a mistake already. Nothing is changed then.
+* An `sshd_config` without the line `Include /etc/ssh/sshd_config.d/*.conf`. The error says so: put it on top.
+* A host that names other authorities in a file that `sshd` reads first. Add your key there, or take that setting away.
+* Settings that `sshd` does not take: the old ones are put back.
+* `no_passwords`, if no certificate gets in, and `no_trust`, if nothing else would.
+
+== Limits
+
+* A `Match` block of `sshd_config` that allows some accounts a password stays as it is.
+* A host with `AuthorizedPrincipalsFile` or `AuthorizedPrincipalsCommand` has rules of its own about the names in a certificate. sidera asks for the login user.
+* The BSDs are not supported.
+
+== Tests
+
+`sidera course test sshca` runs `sshca/sshca_test.star` against mocked operations. The module was applied to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23, with OpenBao as the store: from a password and from a key, twice, taken back, and with a broken configuration, another authority, no `Include`, no rule that fits, and as a simulation.
