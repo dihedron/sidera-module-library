@@ -104,6 +104,23 @@ def test_a_new_domain(ctx):
     assert.eq(sent[0][2:], ["-entryID", "sidera.nodes", "-x509SVIDTTL", "0", "-spiffeID", "spiffe://example.org/nodes", "-parentID", "spiffe://example.org/spire/server", "-selector", "lxd_iid:project:p"])
     assert.eq(sent[1][2:], ["-entryID", "sidera.web", "-x509SVIDTTL", "600", "-spiffeID", "spiffe://example.org/web", "-parentID", "spiffe://example.org/nodes", "-selector", "unix:user:www-data", "-dns", "web.example.org"])
 
+def test_workers(ctx):
+    server, agents = machines()
+    hosts_of({}, changed = True)
+    domain(server, agents, NODE, settings("example.org", workers = ["a2"]))
+    asked = [c.host for c in mock.calls("cmd.query") if (c.args.get("src") or "").endswith("/attests.sh")]
+    assert.eq(asked, ["a2"])
+    f = files()
+    attestors = lambda name: json.decode(f[(name, "/etc/spire/agent/agent.conf")])["plugins"]["WorkloadAttestor"]
+    assert.eq([a.keys() for a in attestors("a1")], [["unix"]])
+    assert.eq(attestors("a2")[1], {"sidera": {"plugin_cmd": "/usr/bin/sidera", "plugin_args": ["serve", "--attest", "/run/sidera/attest.sock"]}})
+
+def test_a_worker_without_an_agent(ctx):
+    server, agents = machines()
+    hosts_of({}, changed = True)
+    assert.fails(lambda: domain(server, agents, NODE, settings("example.org", workers = ["a3"])), "worker a3 has no agent")
+    nothing_changed()
+
 def test_a_second_run(ctx):
     server, agents = machines()
     hosts_of(NOW, entries = ENTRIES, bundle = True)

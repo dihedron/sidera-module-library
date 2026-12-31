@@ -22,6 +22,8 @@ REQUIRES = requires(sidera = "[0.18.0,)")
 
 TOOLS = tools(
     required = ["readlink"],
+    # on the hosts of settings(workers = ...) only
+    optional = ["sidera"],
     provides = provides(packages = ["tar"], tools = ["oidc-discovery-provider", "spire-agent", "spire-server", "tar"]),
 )
 
@@ -87,8 +89,11 @@ NODES = "/nodes"
 DOMAIN = "abcdefghijklmnopqrstuvwxyz0123456789-._"
 # Those of the path of a SPIFFE ID.
 PATH = DOMAIN + "ABCDEFGHIJKLMNOPQRSTUVWXYZ/"
+# Where a worker of sidera serve answers: identity.attest of its configuration, if it is
+# not set there.
+ATTEST = "/run/sidera/attest.sock"
 
-def settings(trust_domain, version = "1.16.1", entries = [], port = 8081, agent_ttl = "1h", ca_ttl = "168h", upstream = {}, issuer = ""):
+def settings(trust_domain, version = "1.16.1", entries = [], port = 8081, agent_ttl = "1h", ca_ttl = "168h", upstream = {}, issuer = "", workers = []):
     """Collects what a trust domain needs, for domain().
 
     Args:
@@ -107,6 +112,10 @@ def settings(trust_domain, version = "1.16.1", entries = [], port = 8081, agent_
       issuer (string): what the tokens of the domain (JWT-SVIDs) name as their
         issuer, such as "https://spire.example.org:8443": where discovery() of
         discovery.star serves the public keys. Empty: they name none.
+      workers (list[string]): the names of the hosts, each with an agent, on which a
+        worker of sidera serve does runs. sidera tells their agents which run a
+        process is, for selectors such as "sidera:voyage:shop/deploy". It has to be
+        installed there, in /usr/bin, by its package.
 
     Returns:
       struct: the settings, with a field for each argument; entries as entries_of()
@@ -125,7 +134,7 @@ def settings(trust_domain, version = "1.16.1", entries = [], port = 8081, agent_
         fail("spire: version %r: this module knows %s" % (version, ", ".join(RELEASES)))
     if issuer:
         address_of(issuer)
-    return struct(trust_domain = trust_domain, version = version, entries = entries_of(entries), port = port, agent_ttl = agent_ttl, ca_ttl = ca_ttl, upstream = upstream, issuer = issuer)
+    return struct(trust_domain = trust_domain, version = version, entries = entries_of(entries), port = port, agent_ttl = agent_ttl, ca_ttl = ca_ttl, upstream = upstream, issuer = issuer, workers = workers)
 
 def address_of(issuer):
     """Splits the address of an issuer.
@@ -449,8 +458,9 @@ def domain(server, agents, node, s):
         empty in a simulation of hosts that have no server yet.
 
     Fails:
-      Before anything changes: as check(), and when an entry is for a host without an
-      agent of the domain. Later: when the server or an agent does
+      Before anything changes: as check(), when an entry is for a host without an
+      agent of the domain, and when a worker has no agent, or no sidera that can
+      answer it. Later: when the server or an agent does
       not become ready within two minutes, or an agent has not proved who it is
       within three.
 
@@ -460,7 +470,14 @@ def domain(server, agents, node, s):
     lost = [e for e in s.entries if e.host and e.host not in node.ids]
     if lost:
         fail("spire: entry %s: host %s has no agent of this domain" % (lost[0].path, lost[0].host))
+    for name in s.workers:
+        if name not in node.ids:
+            fail("spire: worker %s has no agent of this domain" % name)
     ps = check(server, agents, s.version)
+    for h in agents:
+        if h.name in s.workers:
+            # An agent whose attestor does not start does not start either.
+            cmd.query(h, src = "spire/scripts/attests.sh")
     p = ps[server.name]
     prepared(server, p, "spire-server")
     plugins = {
@@ -517,7 +534,11 @@ def _agent(server, h, p, node, s, bundle):
                 "KeyManager": [{"disk": {"plugin_data": {"directory": DATA["spire-agent"]}}}],
                 "NodeAttestor": [{node.name: _plugin(h, node.agent_cmd, node.agents[h.name])}],
                 # unix:path too, and no hash of every program that asks
-                "WorkloadAttestor": [{"unix": {"plugin_data": {"discover_workload_path": True, "workload_size_limit": -1}}}],
+                "WorkloadAttestor": [{"unix": {"plugin_data": {"discover_workload_path": True, "workload_size_limit": -1}}}] + (
+                    # No hash of the program: an upgrade of sidera's package would stop
+                    # the agent, and only root can write to /usr/bin.
+                    [{"sidera": {"plugin_cmd": "/usr/bin/sidera", "plugin_args": ["serve", "--attest", ATTEST]}}] if h.name in s.workers else []
+                ),
             },
         }),
         file.content(h, path = "/etc/systemd/system/spire-agent.service", data = template.render(src = "spire/templates/agent.service", after = node.after), mode = "0644", _become = True).changed,

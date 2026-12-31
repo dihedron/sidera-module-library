@@ -24,6 +24,7 @@ PARAMS = params(
     secrets = param.string(default = "secrets", doc = "the directory of the project for the CAs that the course makes"),
     issuer = param.string(default = "", doc = "where others get the keys to check tokens of SPIRE, such as https://spire.example.org:8443; empty: nowhere"),
     discovery = param.string(default = "", doc = "with issuer: the name of the host that serves them, one with an agent"),
+    workers = param.string(default = "", doc = "the hosts, among those with an agent, on which sidera serve does runs, such as group:sidera: SPIRE then knows which voyage a run is; empty: none"),
 )
 
 def main(ctx):
@@ -39,7 +40,7 @@ def main(ctx):
     p = ctx.params
     server, agents = pick(ctx.fleet, p.server, p.agents)
     entries = yaml.decode(local.read(src = p.entries).out.content) if p.entries else []
-    s = settings(p.trust_domain, version = p.version, entries = entries, issuer = p.issuer)
+    s = settings(p.trust_domain, version = p.version, entries = entries, issuer = p.issuer, workers = [h.name for h in ctx.fleet.select(p.workers)] if p.workers else [])
     where = [h for h in agents if h.name == p.discovery]
     if bool(p.issuer) != bool(where) or bool(p.discovery) != bool(where):
         fail("spire: give issuer and discovery together, and as discovery the name of a host with an agent")
