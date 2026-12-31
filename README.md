@@ -35,6 +35,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`spire`](spire) | A SPIRE server, its agents and the identities of workloads, on Debian and Ubuntu hosts |
 | [`spire-lxd`](spire-lxd) | `spire` on virtual machines of LXD, made by `lxd-nodes`: each agent proves through LXD which machine it runs in |
 | [`ssh`](ssh) | The keys of other hosts that the programs of a host trust |
+| [`sshca`](sshca) | Hosts that let sidera in with SSH certificates of a store such as OpenBao, and not with a key that lasts |
 | [`sudo`](sudo) | Who may run what as another user, with `sudo` or `doas`, without locking sidera out |
 | [`updates`](updates) | Updates of the operating system, all or only for security, and the restart that some of them need |
 
