@@ -1,0 +1,26 @@
+#!/sbin/openrc-run
+# Managed by sidera (sidera-module-library).
+description="k3s, {{.role}}"
+supervisor=supervise-daemon
+command="/usr/local/bin/k3s"
+command_args="{{.role}}"
+pidfile="/run/{{.name}}.pid"
+output_log="/var/log/{{.name}}.log"
+error_log="/var/log/{{.name}}.log"
+respawn_delay=5
+respawn_max=0
+rc_ulimit="-c 0 -n 1048576 -u unlimited"
+
+depend() {
+	need net cgroups
+	after firewall
+}
+
+start_pre() {
+	checkpath --file --mode 0600 "/var/log/{{.name}}.log"
+{{- range .modules}}
+	modprobe {{.}} || true
+{{- end}}
+	# volumes that a pod mounts are seen by the others only then, as with systemd
+	mount --make-rshared /
+}

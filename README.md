@@ -19,6 +19,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`git`](git) | A checkout of a Git repository on a host, at a tag, a commit or a branch |
 | [`iam`](iam) | `openldap` and `keycloak` together, on one host each or as clusters: the people of the directory log in to a realm |
 | [`jobs`](jobs) | Commands that a host runs at set times, with systemd or cron |
+| [`k3s`](k3s) | A cluster of k3s, which is Kubernetes in one program: install, stop and rejoin a node, upgrade, remove |
 | [`kafka`](kafka) | A Kafka cluster in KRaft mode, over mutual TLS |
 | [`keycloak`](keycloak) | Keycloak with its realms, over https, on one host or as a cluster |
 | [`lxd-nodes`](lxd-nodes) | Virtual machines on LXD from a YAML file, with their hosts and a fleet file |
@@ -41,7 +42,15 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.20.0: needs sidera 0.30.0 or later for `workers` of `spire` and `spire-lxd`, 0.29.0 for `sshca`, 0.24.0 for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python-pip`, `python-uv`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.21.0: needs sidera 0.30.0 or later for `workers` of `spire` and `spire-lxd`, 0.29.0 for `sshca`, 0.24.0 for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `k3s`, `python-pip`, `python-uv`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.21.0:
+
+- **[`k3s`](k3s)**, a new module: a Kubernetes cluster of k3s, with one server or with three or five and etcd, and any number of agents. It brings nodes in and takes them out, upgrades one after another, and refuses what would cost the majority. No script from the web runs: the program is compared with a hash that the module holds.
+
+Tested on 2027-01-01 on virtual machines of Ubuntu 26.04, Debian 13, Rocky Linux 10, AlmaLinux 9 and Alpine 3.23, all in one cluster and each alone, and of Ubuntu 24.04 and Rocky Linux 9 alone. It was not run on AlmaLinux 10, nor on arm64.
+
+Before upgrading from 0.20.0: nothing to do.
 
 New in 0.20.0:
 
