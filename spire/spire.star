@@ -22,7 +22,7 @@ REQUIRES = requires(sidera = "[0.18.0,)")
 
 TOOLS = tools(
     required = ["readlink"],
-    provides = provides(packages = ["tar"], tools = ["spire-agent", "spire-server", "tar"]),
+    provides = provides(packages = ["tar"], tools = ["oidc-discovery-provider", "spire-agent", "spire-server", "tar"]),
 )
 
 # The families of systems that the module supports.
@@ -46,12 +46,34 @@ RELEASES = {
         "arm64": "4344a8ebebdcb99f87d23ce2c9cae9461fc3b80671a360ae6c4534eef56cc150",
     },
 }
-# Where SPIRE publishes an archive: its version twice, and the processor.
-ARCHIVE = "https://github.com/spiffe/spire/releases/download/v%s/spire-%s-linux-%s-musl.tar.gz"
+# The same of the archives with the discovery provider.
+EXTRAS = {
+    "1.15.5": {
+        "amd64": "5357889cd9a2128583328251f6f9767c49ccd49d6deb94eb131554846fdd868f",
+        "arm64": "73dfd276fb1b0316310b00129a962b0f58f5beafae7379bdf358ec5c7cfc0770",
+    },
+    "1.16.0": {
+        "amd64": "b2ee7828549e46a333c5ba83541457214d1f6d886000168231aed086236137d5",
+        "arm64": "95bd0838be0aa96cebc0c71fe5683ecd63f751ad4ece57f71d001c26e4a1773e",
+    },
+    "1.16.1": {
+        "amd64": "6c88f2c09c79adcfa12ba3a0276153ee8f9b54ed5ecb3ce698e4dd8e7d801b26",
+        "arm64": "f852937a1f6883b269b161241fbc952ec783767adcb9d4de6b6d3452ce2066db",
+    },
+    "1.17.0": {
+        "amd64": "c7380c083d7937ee859bd8ea241c04ee01fc0f96dce3082404d740b91795474b",
+        "arm64": "47afbaffb6b8725409403287555db41a09ec11630e9092901f3e0afe431947b2",
+    },
+}
+# Where SPIRE publishes an archive: its version, its name, the version again and the
+# processor.
+ARCHIVE = "https://github.com/spiffe/spire/releases/download/v%s/%s-%s-linux-%s-musl.tar.gz"
+# The program that serves the public keys of the domain (discovery.star).
+PROVIDER = "oidc-discovery-provider"
 # Where a host keeps the archives it downloaded, so that it does so once.
 CACHE = "/var/cache/spire"
 # The configuration of each program, in a directory of its own.
-ETC = {"spire-server": "/etc/spire/server", "spire-agent": "/etc/spire/agent"}
+ETC = {"spire-server": "/etc/spire/server", "spire-agent": "/etc/spire/agent", PROVIDER: "/etc/spire/oidc"}
 # What each program keeps: the server its CA, its keys and its entries, the agent its
 # identity.
 DATA = {"spire-server": "/var/lib/spire/server", "spire-agent": "/var/lib/spire/agent"}
@@ -66,7 +88,7 @@ DOMAIN = "abcdefghijklmnopqrstuvwxyz0123456789-._"
 # Those of the path of a SPIFFE ID.
 PATH = DOMAIN + "ABCDEFGHIJKLMNOPQRSTUVWXYZ/"
 
-def settings(trust_domain, version = "1.16.1", entries = [], port = 8081, agent_ttl = "1h", ca_ttl = "168h", upstream = {}):
+def settings(trust_domain, version = "1.16.1", entries = [], port = 8081, agent_ttl = "1h", ca_ttl = "168h", upstream = {}, issuer = ""):
     """Collects what a trust domain needs, for domain().
 
     Args:
@@ -82,14 +104,17 @@ def settings(trust_domain, version = "1.16.1", entries = [], port = 8081, agent_
       upstream (map[string, dict]): an UpstreamAuthority of SPIRE, by its name, with
         its plugin_data; empty: the server's CA signs itself. No secret belongs
         here: name the file that has it.
+      issuer (string): what the tokens of the domain (JWT-SVIDs) name as their
+        issuer, such as "https://spire.example.org:8443": where discovery() of
+        discovery.star serves the public keys. Empty: they name none.
 
     Returns:
       struct: the settings, with a field for each argument; entries as entries_of()
         returns them.
 
     Fails:
-      When the trust domain is not one, the module does not know the release, or an
-      entry is not right.
+      When the trust domain is not one, the module does not know the release, an
+      entry is not right, or the issuer is no address of its own.
 
     Example:
       s = settings("example.org", entries = [{"path": "/web", "selectors": ["unix:user:www-data"]}])
@@ -98,7 +123,30 @@ def settings(trust_domain, version = "1.16.1", entries = [], port = 8081, agent_
         fail("spire: trust_domain %r: want small letters, digits, dots, - and _" % trust_domain)
     if version not in RELEASES:
         fail("spire: version %r: this module knows %s" % (version, ", ".join(RELEASES)))
-    return struct(trust_domain = trust_domain, version = version, entries = entries_of(entries), port = port, agent_ttl = agent_ttl, ca_ttl = ca_ttl, upstream = upstream)
+    if issuer:
+        address_of(issuer)
+    return struct(trust_domain = trust_domain, version = version, entries = entries_of(entries), port = port, agent_ttl = agent_ttl, ca_ttl = ca_ttl, upstream = upstream, issuer = issuer)
+
+def address_of(issuer):
+    """Splits the address of an issuer.
+
+    Args:
+      issuer (string): such as "https://spire.example.org:8443". The port is above
+        1023, as the provider is no root.
+
+    Returns:
+      tuple: the name and the port.
+
+    Fails:
+      When it is not such an address.
+
+    Example:
+      name, port = address_of("https://spire.example.org:8443")
+    """
+    name, _, port = issuer.removeprefix("https://").partition(":")
+    if not issuer.startswith("https://") or not name or [c for c in name.elems() if c not in DOMAIN] or not port.isdigit() or len(port) > 5 or int(port) < 1024 or int(port) > 65535:
+        fail("spire: issuer %r: want one such as https://spire.example.org:8443, with a port above 1023" % issuer)
+    return name, int(port)
 
 def entries_of(data):
     """Checks a list of workloads, such as one from a YAML file.
@@ -106,11 +154,12 @@ def entries_of(data):
     Args:
       data (list[dict]): for each workload path, the path of its SPIFFE ID, such as
         "/web"; selectors, a list of TYPE:VALUE that all have to be true of its
-        process, such as "unix:user:www-data"; and if wanted dns, a list of DNS names
+        process, such as "unix:user:www-data"; and if wanted host, the name of the
+        one host on which it has the identity, instead of on all with an agent; dns, a list of DNS names
         for its certificate, and ttl, how many seconds the certificate lasts.
 
     Returns:
-      list[struct]: path, selectors, dns and ttl of each.
+      list[struct]: path, selectors, dns, ttl and host of each.
 
     Fails:
       For an unknown field, a path that is none or that comes twice, or a selector
@@ -126,8 +175,8 @@ def entries_of(data):
         where = "entries: number %d" % (i + 1)
         if type(e) != "dict":
             fail("%s: want path and selectors" % where)
-        path, selectors, dns, ttl = e.get("path"), e.get("selectors"), e.get("dns", []), e.get("ttl", 0)
-        unknown = [k for k in e if k not in ["path", "selectors", "dns", "ttl"]]
+        path, selectors, dns, ttl, on = e.get("path"), e.get("selectors"), e.get("dns", []), e.get("ttl", 0), e.get("host", "")
+        unknown = [k for k in e if k not in ["path", "selectors", "dns", "ttl", "host"]]
         if unknown:
             fail("%s: unknown field %s" % (where, unknown[0]))
         if type(path) != "string" or not _is_path(path):
@@ -140,8 +189,10 @@ def entries_of(data):
             fail("%s (%s): dns: want a list of names" % (where, path))
         if type(ttl) != "int" or ttl < 0:
             fail("%s (%s): ttl: want seconds" % (where, path))
+        if type(on) != "string":
+            fail("%s (%s): host: want the name of a host with an agent" % (where, path))
         seen[path] = True
-        out.append(struct(path = path, selectors = selectors, dns = dns, ttl = ttl))
+        out.append(struct(path = path, selectors = selectors, dns = dns, ttl = ttl, host = on))
     return out
 
 def _is_path(path):
@@ -257,7 +308,7 @@ def installed(h, program):
 
     Args:
       h (host): the host.
-      program (string): "spire-server" or "spire-agent".
+      program (string): "spire-server", "spire-agent" or PROVIDER.
 
     Returns:
       string: the version, such as "1.16.1"; empty without the program.
@@ -302,7 +353,7 @@ def software(h, p, program, version):
     Args:
       h (host): the host.
       p (struct): its platform, from check().
-      program (string): "spire-server" or "spire-agent".
+      program (string): "spire-server", "spire-agent" or PROVIDER.
       version (string): the release, one of RELEASES.
 
     Returns:
@@ -316,9 +367,10 @@ def software(h, p, program, version):
     """
     # Some small images have no tar.
     pkg.package(h, name = "tar", update_cache = True, _become = True)
-    archive, opt = "%s/spire-%s.tar.gz" % (CACHE, version), "/opt/spire-" + version
+    name, hashes = ("spire-extras", EXTRAS) if program == PROVIDER else ("spire", RELEASES)
+    archive, opt = "%s/%s-%s.tar.gz" % (CACHE, name, version), "/opt/spire-" + version
     file.directory(h, path = CACHE, mode = "0755", _become = True)
-    file.download(h, url = ARCHIVE % (version, version, p.arch), sha256 = RELEASES[version][p.arch], dest = archive, mode = "0644", _become = True)
+    file.download(h, url = ARCHIVE % (version, name, version, p.arch), sha256 = hashes[version][p.arch], dest = archive, mode = "0644", _become = True)
     file.unpack(h, host_src = archive, dest = opt, creates = opt + "/bin/" + program, strip = 1, _become = True)
     return file.link(h, path = "/usr/local/bin/" + program, target = "%s/bin/%s" % (opt, program), force = True, _become = True).changed
 
@@ -397,13 +449,17 @@ def domain(server, agents, node, s):
         empty in a simulation of hosts that have no server yet.
 
     Fails:
-      Before anything changes: as check(). Later: when the server or an agent does
+      Before anything changes: as check(), and when an entry is for a host without an
+      agent of the domain. Later: when the server or an agent does
       not become ready within two minutes, or an agent has not proved who it is
       within three.
 
     Example:
       domain(server, agents, x509pop(server, agents, "example.org"), settings("example.org"))
     """
+    lost = [e for e in s.entries if e.host and e.host not in node.ids]
+    if lost:
+        fail("spire: entry %s: host %s has no agent of this domain" % (lost[0].path, lost[0].host))
     ps = check(server, agents, s.version)
     p = ps[server.name]
     prepared(server, p, "spire-server")
@@ -417,7 +473,7 @@ def domain(server, agents, node, s):
     changed = any([
         software(server, p, "spire-server", s.version),
         _config(server, "spire-server", {
-            "server": {
+            "server": ({"jwt_issuer": s.issuer} if s.issuer else {}) | {
                 "bind_address": "0.0.0.0", "bind_port": s.port, "socket_path": SOCKETS["spire-server"],
                 "trust_domain": s.trust_domain, "data_dir": DATA["spire-server"], "log_level": "INFO",
                 "ca_ttl": s.ca_ttl, "agent_ttl": s.agent_ttl,
@@ -437,7 +493,7 @@ def domain(server, agents, node, s):
     for h, c in zip(agents, changed):
         if installed(h, "spire-agent"):
             _started(h, ps[h.name], "spire-agent", c)
-    registered(server, s.trust_domain, node.selectors, s.entries)
+    registered(server, s.trust_domain, node.selectors, s.entries, ids = node.ids)
     retry(lambda: attested(server, node.ids), attempts = 60, delay = "3s")
     return {name: "spiffe://%s%s" % (s.trust_domain, node.ids[name]) for name in node.ids}
 
@@ -505,8 +561,8 @@ def _entry(e):
         sorted(e.get("dns_names") or []), int(e.get("x509_svid_ttl") or 0),
     )
 
-def registered(server, trust_domain, selectors, entries):
-    """Has the server give each workload its identity, on every agent of the domain.
+def registered(server, trust_domain, selectors, entries, ids = {}):
+    """Has the server give each workload its identity, on every agent or on that of a host.
 
     An entry that is not in the list stays as it is, also one of an earlier run:
     delete it with spire-server entry delete.
@@ -516,6 +572,8 @@ def registered(server, trust_domain, selectors, entries):
       trust_domain (string): the name of the domain.
       selectors (list[string]): what is true of every agent and of no other.
       entries (list[struct]): the workloads, from entries_of().
+      ids (map[string, string]): by the name of the host, the path of the SPIFFE ID
+        of its agent: for the entries that name a host.
 
     Returns:
       bool: whether something changed.
@@ -525,7 +583,7 @@ def registered(server, trust_domain, selectors, entries):
     """
     have = {e["id"]: _entry(e) for e in json.decode(ask(server, "spire-server", ["entry", "show", "-output", "json"])).get("entries") or []}
     changed = False
-    wanted = [(NODES, "/spire/server", selectors, [], 0)] + [(e.path, NODES, e.selectors, e.dns, e.ttl) for e in entries]
+    wanted = [(NODES, "/spire/server", selectors, [], 0)] + [(e.path, ids[e.host] if e.host else NODES, e.selectors, e.dns, e.ttl) for e in entries]
     for path, parent, selectors, dns, ttl in wanted:
         # An id that the path gives: the next run finds the entry again.
         id = "sidera" + path.replace("/", ".")

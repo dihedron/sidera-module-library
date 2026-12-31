@@ -3,8 +3,9 @@
 sidera course test spire
 """
 
+load("//spire/discovery.star", "discovery")
 load("//spire/ops.star", "status", "uninstall", "upgrade")
-load("//spire/spire.star", "RELEASES", "allowed", "attestor", "domain", "entries_of", "settings")
+load("//spire/spire.star", "EXTRAS", "PROVIDER", "RELEASES", "address_of", "allowed", "attestor", "domain", "entries_of", "settings")
 load("//spire/x509pop.star", "x509pop")
 
 def machines():
@@ -27,12 +28,19 @@ def entry(id, path, parent, selectors, dns = [], ttl = 0):
 
 ENTRIES = [entry("sidera.nodes", "/nodes", "/spire/server", ["lxd_iid:project:p"]), entry("sidera.web", "/web", "/nodes", WEB["selectors"], WEB["dns"], 600)]
 
-def hosts_of(versions, entries = [], known = NODE.ids.values(), changed = False, runs = {}, ready = True, bundle = False, family = "debian", conf = {}):
+def hosts_of(versions, entries = [], known = NODE.ids.values(), changed = False, runs = {}, ready = True, bundle = False, family = "debian", conf = {}, provider = {}, serving = True):
     """The hosts: versions has what each has in use, by HOST; entries are those of the server."""
     def query(c):
         src, args = c.args.get("src") or "", c.args.get("args") or []
         out, code = "", 0
-        if src.endswith("/installed.sh"):
+        if src.endswith("/installed.sh") and args == [PROVIDER]:
+            out = provider.get(c.host, "")
+        elif src.endswith("/keys.sh"):
+            if not serving:
+                return {"fails": "exit_code", "message": "no keys"}
+        elif src.endswith("/public.sh"):
+            out = "PUBLIC"
+        elif src.endswith("/installed.sh"):
             out = "1.16.1" if [x for x in mock.calls("file.link") if x.host == c.host] and changed else versions.get(c.host, "")
         elif src.endswith("/releases.sh"):
             out = "/opt/spire-1.15.5\n/opt/spire-1.16.1\n"
@@ -158,6 +166,7 @@ def test_entries(ctx):
         ([{"path": "/a", "selectors": ["unix"]}], "selectors: want a list"),
         ([{"path": "/a", "selectors": s, "tll": 1}], "unknown field tll"),
         ([{"path": "/a", "selectors": s, "ttl": "1h"}], "ttl: want seconds"),
+        ([{"path": "/a", "selectors": s, "host": 7}], "host: want the name"),
         ([{"path": "/a", "selectors": s, "dns": "x"}], "dns: want a list"),
         ([7], "want path and selectors"),
     ]:
@@ -178,6 +187,82 @@ def test_x509pop(ctx):
     node = x509pop(server, agents, "example.org")
     assert.eq((node.ids["a1"], node.selectors, node.server_cmd), ("/spire/agent/x509pop/a1", ["x509pop:ca:fingerprint:abcd"], ""))
     assert.eq(files()[("s1", "/etc/spire/server/agents-ca.pem")], "CA")
+
+ISSUER = "https://spire.example.org:8443"
+
+def test_an_entry_of_one_host(ctx):
+    server, agents = machines()
+    hosts_of(NOW, entries = ENTRIES, bundle = True)
+    ann = {"path": "/controller/a2/ann", "selectors": ["unix:user:ann", "unix:path:/usr/bin/sidera"], "host": "a2"}
+    domain(server, agents, NODE, settings("example.org", entries = [WEB, ann]))
+    sent = [c.args["args"] for c in mock.calls("cmd.sh")]
+    assert.eq(len(sent), 1)
+    assert.eq(sent[0][sent[0].index("-parentID") + 1], "spiffe://example.org/spire/agent/lxd_iid/lxd/u2")
+    have = ENTRIES + [entry("sidera.controller.a2.ann", ann["path"], NODE.ids["a2"], ann["selectors"])]
+    hosts_of(NOW, entries = have, bundle = True)
+    domain(server, agents, NODE, settings("example.org", entries = [WEB, ann]))
+    assert.eq(len(mock.calls("cmd.sh")), 1)
+
+def test_an_entry_of_a_host_without_agent(ctx):
+    server, agents = machines()
+    hosts_of(NOW, entries = ENTRIES, bundle = True)
+    assert.fails(lambda: domain(server, agents, NODE, settings("example.org", entries = [dict(WEB, host = "s1")])), "entry /web: host s1 has no agent of this domain")
+    nothing_changed()
+
+def test_issuer(ctx):
+    assert.eq(address_of(ISSUER), ("spire.example.org", 8443))
+    for bad in ["http://a:8443", "https://a", "https://a:443", "https://a:99999", "https://a:x", "https://:8443", "https://a:8443/x", "https://A:8443", "a:8443"]:
+        assert.fails(lambda: settings("example.org", issuer = bad), "want one such as https://spire.example.org:8443")
+    server, agents = machines()
+    hosts_of(NOW, entries = ENTRIES, bundle = True)
+    domain(server, agents, NODE, settings("example.org"))
+    assert.true("jwt_issuer" not in json.decode(files()[("s1", "/etc/spire/server/server.conf")])["server"])
+    domain(server, agents, NODE, settings("example.org", issuer = ISSUER))
+    assert.eq(json.decode(files()[("s1", "/etc/spire/server/server.conf")])["server"]["jwt_issuer"], ISSUER)
+
+def test_discovery(ctx):
+    server, agents = machines()
+    s = settings("example.org", issuer = ISSUER)
+    hosts_of(NOW, entries = ENTRIES, changed = True)
+    mock.op("local.write")
+    mock.op("local.ca", returns = {"certificate": "CA"})
+    mock.op("local.certificate", answer = lambda c: {"returns": {"certificate": "CERT"}})
+    assert.eq(discovery(server, agents[0], NODE, s), "CA")
+    conf = json.decode(files()[("a1", "/etc/spire/oidc/%s.conf" % PROVIDER)])
+    assert.eq((conf["domains"], conf["jwt_issuer"], conf["serving_cert_file"][0]["addr"]), (["spire.example.org"], ISSUER, ":8443"))
+    # never the socket of the server, which can issue any identity
+    assert.eq(conf["workload_api"], [{"socket_path": "/run/spire/agent/public/api.sock", "trust_domain": "example.org"}])
+    assert.true("server_api" not in conf)
+    assert.contains(files()[("a1", "/etc/systemd/system/%s.service" % PROVIDER)], "User=spire-oidc\n")
+    assert.eq(mock.calls("local.certificate")[0].args["names"], ["spire.example.org"])
+    assert.eq([c.args["sha256"] for c in mock.calls("file.download")], [EXTRAS["1.16.1"]["amd64"]])
+    sent = [c.args["args"] for c in mock.calls("cmd.sh") if (c.args.get("src") or "").endswith("entry.sh")]
+    assert.contains(sent[0], "unix:user:spire-oidc")
+    assert.contains(sent[0], "spiffe://example.org" + NODE.ids["a1"])
+
+def test_discovery_refuses(ctx):
+    server, agents = machines()
+    s = settings("example.org", issuer = ISSUER)
+    hosts_of(NOW)
+    assert.fails(lambda: discovery(server, agents[0], NODE, settings("example.org")), "needs settings(issuer")
+    assert.fails(lambda: discovery(server, server, NODE, s), "s1: the provider goes on the host of an agent")
+    nothing_changed()
+
+def test_upgrade_and_removal_of_the_provider(ctx):
+    server, agents = machines()
+    conf = {"jwt_issuer": ISSUER, "server": {"trust_domain": "example.org"}}
+    hosts_of({"s1": "1.15.5", "a1": "1.15.5", "a2": "1.15.5"}, changed = True, provider = {"a2": "1.15.5"}, conf = conf)
+    upgrade(server, agents, "1.16.1")
+    assert.eq([(c.host, c.args["name"]) for c in mock.calls("service.restart")][3:], [("a2", PROVIDER)])
+    hosts_of(NOW, provider = {"a2": "1.16.1"}, conf = conf)
+    assert.eq(status(server, agents)["discovery"], {"a2": {"version": "1.16.1", "ready": True}})
+    hosts_of(NOW, provider = {"a2": "1.16.1"}, conf = conf, serving = False)
+    assert.eq(status(server, agents)["discovery"]["a2"]["ready"], False)
+    uninstall(server, agents, data = True, confirm = "example.org")
+    gone = [(c.host, c.args["path"]) for c in mock.calls("file.absent")]
+    for want in ["/usr/local/bin/" + PROVIDER, "/etc/spire/oidc"]:
+        assert.contains(gone, ("a2", want))
+        assert.true(("a1", want) not in gone)
 
 def test_upgrade(ctx):
     server, agents = machines()

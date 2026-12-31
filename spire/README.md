@@ -4,6 +4,7 @@ A [SPIRE](https://spiffe.io) trust domain on Debian or Ubuntu hosts: one server,
 
 - SPIRE comes from its release, checked against the hashes in the module. The server runs as its own user.
 - An agent gets the certificate of the server's CA over SSH, and never trusts the first server that answers.
+- On request, SPIRE's OIDC discovery provider serves the keys with which others, such as OpenBao, check its tokens. sidera itself can sign in to OpenBao that way.
 - An agent proves who it is with a certificate of a CA that the course makes, or with another node attestor that a module gives. On virtual machines of LXD use [`spire-lxd`](../spire-lxd), where the proof goes through LXD.
 
 ```bash

@@ -9,7 +9,8 @@ load("@op//cmd", "cmd")
 load("@op//file", "file")
 load("@op//service", "service")
 load("//platform/platform.star", "platforms", "removed")
-load("//spire/spire.star", "CACHE", "DATA", "ETC", "FAMILIES", "RELEASES", "agents_of", "check", "healthy", "installed", "software")
+load("//spire/discovery.star", "serves")
+load("//spire/spire.star", "CACHE", "DATA", "ETC", "FAMILIES", "PROVIDER", "RELEASES", "agents_of", "check", "healthy", "installed", "software")
 
 REQUIRES = requires(sidera = "[0.18.0,)")
 
@@ -20,7 +21,7 @@ def config_of(h, program):
 
     Args:
       h (host): the host.
-      program (string): "spire-server" or "spire-agent".
+      program (string): "spire-server", "spire-agent" or PROVIDER.
 
     Returns:
       dict: the configuration, as domain() wrote it; empty without one.
@@ -47,6 +48,20 @@ def trust_domain_of(h, program = "spire-server"):
     """
     return config_of(h, program).get(program.removeprefix("spire-"), {}).get("trust_domain", "")
 
+def provider_of(agents):
+    """Finds the host of the discovery provider.
+
+    Args:
+      agents (list[host]): the hosts of the agents.
+
+    Returns:
+      list[host]: those that have one: usually one, or none.
+
+    Example:
+      hosts = provider_of(agents)
+    """
+    return [h for h in agents if installed(h, PROVIDER)]
+
 def status(server, agents):
     """Says how the server and each agent are; changes nothing.
 
@@ -56,7 +71,8 @@ def status(server, agents):
 
     Returns:
       dict: trust_domain; server, with version and ready; agents, by the name of the
-        host, each with version and ready; and attested, what the server says of each
+        host, each with version and ready; discovery, by the name of the host, the
+        version of the discovery provider and whether it serves the keys; and attested, what the server says of each
         agent it knows, by its SPIFFE ID: selectors, expires (in seconds since 1970)
         and banned. attested is empty while the server is not ready.
 
@@ -65,7 +81,10 @@ def status(server, agents):
     """
     one = lambda h, program: {"version": installed(h, program), "ready": attempt(healthy, h, program).ok}
     said = dict(join([spawn(lambda h: (h.name, one(h, "spire-agent")), h) for h in agents]))
-    out = {"trust_domain": trust_domain_of(server), "server": one(server, "spire-server"), "agents": said, "attested": {}}
+    out = {"trust_domain": trust_domain_of(server), "server": one(server, "spire-server"), "agents": said, "discovery": {}, "attested": {}}
+    for h in provider_of(agents):
+        conf = config_of(h, PROVIDER)
+        out["discovery"][h.name] = {"version": installed(h, PROVIDER), "ready": "jwt_issuer" in conf and attempt(serves, h, conf["jwt_issuer"]).ok}
     if out["server"]["ready"]:
         known = agents_of(server)
         out["attested"] = {
@@ -79,7 +98,7 @@ def status(server, agents):
     return out
 
 def upgrade(server, agents, version):
-    """Moves the trust domain to a newer release: the server, then agent after agent.
+    """Moves the trust domain to a newer release: the server, agent after agent, the provider.
 
     Workloads keep their certificates while an agent restarts. A run that broke off
     goes on where it was. There is no way back: the database of the server may not
@@ -123,6 +142,12 @@ def upgrade(server, agents, version):
         if service.restart(h, name = program, _become = True).skipped:
             continue
         retry(lambda: _runs(h, program, version), attempts = 60, delay = "2s")
+    for h in provider_of(agents):
+        issuer = config_of(h, PROVIDER)["jwt_issuer"]
+        if not software(h, ps[h.name], PROVIDER, version) and attempt(serves, h, issuer).ok:
+            continue
+        if not service.restart(h, name = PROVIDER, _become = True).skipped:
+            retry(lambda: serves(h, issuer), attempts = 60, delay = "2s")
     return before
 
 def _runs(h, program, version):
@@ -137,7 +162,7 @@ def uninstall(server, agents, data = False, confirm = ""):
 
     The configuration and the data stay, so that domain() makes the same trust domain
     of them again; with data they go too, for good: the CA, its keys and the entries.
-    The account spire stays.
+    The accounts stay: spire, and that of the provider.
 
     Args:
       server (host): the host of the server.
@@ -164,9 +189,11 @@ def uninstall(server, agents, data = False, confirm = ""):
         """Removes one program from a host."""
         removed(h, ps[h.name], program)
         file.absent(h, path = "/usr/local/bin/" + program, _become = True)
-        for path in [ETC[program], DATA[program]] if data else []:
+        for path in [ETC[program]] + ([DATA[program]] if program in DATA else []) if data else []:
             file.absent(h, path = path, recurse = True, _become = True)
 
+    for h in provider_of(agents):
+        gone(h, PROVIDER)
     join([spawn(gone, h, "spire-agent") for h in agents])
     gone(server, "spire-server")
     # What the two share, once neither needs it. Those of earlier releases too.

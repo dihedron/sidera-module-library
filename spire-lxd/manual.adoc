@@ -92,6 +92,7 @@ If you may not make identities in LXD, give `identity=false`. The course then fa
 |`plugin_version` |`0.4.3` |The release of lxd-spiffe.
 |`server_id` |`lxd` |A name for this LXD, part of the SPIFFE ID of every agent. Another one gives all of them other IDs.
 |`entries` |none |A YAML file with the workloads: see the manual of `spire`.
+|`issuer`, `discovery` |none |Where others get the keys to check SPIRE's tokens, and the name of the machine that serves them: see the manual of `spire`.
 |`identity` |`true` |Make the identity of the SPIRE Server in LXD.
 |===
 
