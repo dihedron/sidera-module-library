@@ -41,7 +41,17 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.18.0: needs sidera 0.24.0 or later for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python-pip`, `python-uv`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.19.0: needs sidera 0.29.0 or later for `sshca`, 0.24.0 for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python-pip`, `python-uv`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.19.0:
+
+- **[`sshca`](sshca)**, a new module: has hosts trust the SSH authority of a store such as OpenBao, tries a sign-in with a certificate, and only then turns passwords off. It needs sidera 0.29.0, and a plugin that signs, such as the [vault plugin](https://github.com/dihedron/sidera-vault-plugin/releases) 0.5.0.
+- **`spire` serves the keys that check its tokens**: with `issuer` and `discovery`, one of the agents' hosts runs SPIRE's OIDC discovery provider. OpenBao can then let sidera in by who runs it, without a token on the disk. `spire-lxd` takes both too.
+- **An entry of `spire` can be for one host only**, with `host`.
+
+Tested on 2026-12-31 on virtual machines: `sshca` on Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9, Rocky Linux 10 and Alpine 3.23, with OpenBao 2.7.1; `spire` with the provider on Ubuntu 24.04 and Debian 13. `spire-lxd` was not run with the provider.
+
+Before upgrading from 0.18.0: nothing to do.
 
 New in 0.18.0:
 
