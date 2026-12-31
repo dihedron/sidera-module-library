@@ -31,6 +31,7 @@ PARAMS = params(
     entries = param.string(default = "", doc = "a YAML file of the project with the workloads; empty: none"),
     issuer = param.string(default = "", doc = "where others get the keys to check tokens of SPIRE, such as https://spire.example.org:8443; empty: nowhere"),
     discovery = param.string(default = "", doc = "with issuer: the name of the machine that serves them, one with an agent"),
+    workers = param.string(default = "", doc = "the group of the machines on which sidera serve does runs: SPIRE then knows which voyage a run is; empty: none"),
     identity = param.bool(default = True, doc = "make the identity of the SPIRE Server in LXD; false: somebody else does, and the course says how"),
 )
 
@@ -49,7 +50,6 @@ def main(ctx):
     reader = lambda f: local.read(src = f).out.content
     # What can be wrong in the parameters comes first: machines take minutes.
     entries = yaml.decode(reader(p.entries)) if p.entries else []
-    s = settings(p.trust_domain, version = p.version, entries = entries, issuer = p.issuer)
     if bool(p.issuer) != bool(p.discovery):
         fail("spire-lxd: give issuer and discovery together")
     api = p.api or p.url
@@ -67,6 +67,10 @@ def main(ctx):
         fail("spire-lxd: want one machine in the group %s, and at least one that is not" % p.server)
     if p.discovery and p.discovery not in [name for name, g in groups if p.server not in g]:
         fail("spire-lxd: discovery: want the name of a machine with an agent")
+    workers = [name for name, g in groups if p.workers and p.workers in g]
+    if p.workers and (not workers or [1 for _, g in groups if p.workers in g and p.server in g]):
+        fail("spire-lxd: workers: want a group of machines with an agent, and %s is not" % p.workers)
+    s = settings(p.trust_domain, version = p.version, entries = entries, issuer = p.issuer, workers = workers)
     if p.hosts:
         hosts = [h for h in ctx.fleet.select(p.hosts)]
     else:

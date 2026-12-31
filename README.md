@@ -41,7 +41,15 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.19.0: needs sidera 0.29.0 or later for `sshca`, 0.24.0 for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python-pip`, `python-uv`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.20.0: needs sidera 0.30.0 or later for `workers` of `spire` and `spire-lxd`, 0.29.0 for `sshca`, 0.24.0 for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `python-pip`, `python-uv`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.20.0:
+
+- **`spire` and `spire-lxd` know the voyages of `sidera serve`**: with `workers`, the SPIRE agent of each worker has sidera as an attestor, and an entry can be for one voyage and mode. It needs sidera 0.30.0, installed from its package on these hosts.
+
+Tested on 2026-12-31 with `spire`, SPIRE 1.16.1 and two workers, on virtual machines of Ubuntu 24.04 and Debian 13. `spire-lxd` was not run with `workers`.
+
+Before upgrading from 0.19.0: nothing to do.
 
 New in 0.19.0:
 

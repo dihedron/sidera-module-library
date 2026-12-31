@@ -38,7 +38,7 @@ Clocks:: Certificates last an hour, so the clocks of the hosts have to agree.
 [cols="2,3,3,3",options="header"]
 |===
 | File | Required on the hosts | Packages it installs | Tools it installs
-| `spire.star` | `readlink` | `tar` | `oidc-discovery-provider`, `spire-agent`, `spire-server`, `tar`
+| `spire.star` | `readlink`; `sidera` where `sidera serve` does runs | `tar` | `oidc-discovery-provider`, `spire-agent`, `spire-server`, `tar`
 | `x509pop.star` | `openssl` | - | -
 | `discovery.star` | `grep`, `openssl` | - | -
 | `ops.star` | `readlink`, `systemctl` | - | -
@@ -68,6 +68,7 @@ All of them take `server` and `agents`:
 |`secrets` |`secrets` |The directory of the project for the CA of the hosts' certificates, and that of the discovery provider.
 |`issuer` |(empty) |Where others get the keys to check SPIRE's tokens, such as `https://spire.example.org:8443`: see <<Tokens for other services>>.
 |`discovery` |(empty) |With `issuer`: the name of the host that serves them, one with an agent.
+|`workers` |(empty) |The hosts, among those with an agent, on which `sidera serve` does runs: see <<The voyages of sidera serve>>.
 |===
 
 `spire/upgrade.star` takes `version`, which is required, and `spire/uninstall.star`:
@@ -131,6 +132,28 @@ sidera course apply -f fleet.star -p trust_domain=example.org -p entries=entries
 * A CA of the project signs its certificate: give services `secrets/spire-oidc-example.org/ca.crt`. A run renews the certificate in its last four months. Services that accept public CAs only, as clouds do, cannot use it.
 * Changing `issuer` later changes what new tokens name, so the services have to change too.
 
+=== The voyages of sidera serve
+
+In `sidera serve` all runs belong to the same user, with the same program. With `workers`, the agent of each of these hosts has sidera as a workload attestor, which asks the worker which run a process is. Entries can then name a voyage:
+
+[source,yaml]
+----
+- path: /sidera/shop/deploy/apply
+  selectors: ["sidera:voyage:shop/deploy", "sidera:mode:apply"]
+----
+
+[source,bash]
+----
+sidera course apply -f fleet.star -p trust_domain=example.org -p entries=entries.yaml \
+    -p workers=group:sidera spire/install.star
+----
+
+* The page of a voyage shows its entries, for this file, to whoever may change it.
+* sidera 0.30.0 or newer has to be there before, in `/usr/bin`, from its package. The course looks, and stops before it changes anything: an agent whose attestor does not start does not start either.
+* The configuration of the worker names the agent: `identity: {spiffe: "unix:///run/spire/agent/public/api.sock"}`. The agent asks at `/run/sidera/attest.sock`, so leave `identity.attest` out.
+* The configuration of the agent has no hash of `/usr/bin/sidera`, unlike for other plugins: an upgrade of the package would stop the agent. Only root can write there.
+* The manual of sidera has all selectors, in _The identity of runs_.
+
 === sidera itself
 
 sidera can prove to OpenBao that a certain user runs it on a certain machine, so that no token of OpenBao lies on the controller. The controller has an agent, and each user an entry that holds there only:
@@ -175,6 +198,7 @@ The entry then has `unix:user:sidera-ops`. The log of `sudo` says who started it
 |`port` |`8081` |Where the agents reach the server.
 |`agent_ttl` |`1h` |How long the identity of an agent lasts. Whoever copies a machine with its disk has it for that long.
 |`ca_ttl` |`168h` |How long a CA of the server lasts. The server replaces it in time, and the agents that run follow. One that was off for longer needs `install.star` again.
+|`workers` |`[]` |The names of the hosts on which `sidera serve` does runs.
 |`issuer` |`""` |What the tokens of the domain name as their issuer: where `discovery()` serves the keys.
 |`upstream` |`{}` |An `UpstreamAuthority` of SPIRE, by its name, with its `plugin_data`: a CA above the server's own. Name the file that has a secret; do not give the secret.
 |===

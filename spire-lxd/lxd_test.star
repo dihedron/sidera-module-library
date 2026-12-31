@@ -167,7 +167,7 @@ def test_lxd_of(ctx):
 def params_of(**p):
     return struct(params = struct(**dict({
         "nodes": "nodes.yaml", "hosts": "", "project": "", "server": "spire-server", "url": API, "tls": "secrets/lxd", "api": "", "trust_domain": "example.org",
-        "version": "1.16.1", "plugin_version": "0.4.3", "server_id": "lxd", "entries": "", "identity": True, "issuer": "", "discovery": "",
+        "version": "1.16.1", "plugin_version": "0.4.3", "server_id": "lxd", "entries": "", "identity": True, "issuer": "", "discovery": "", "workers": "",
     }, **p)), fleet = struct(select = lambda s: machines()[1]))
 
 def test_install_looks_before_it_makes(ctx):
@@ -179,6 +179,8 @@ def test_install_looks_before_it_makes(ctx):
         ({"trust_domain": "A"}, "trust_domain"),
         ({"issuer": "https://spire.example.org:8443"}, "give issuer and discovery together"),
         ({"issuer": "https://spire.example.org:8443", "discovery": "nobody"}, "want the name of a machine with an agent"),
+        ({"workers": "nobody"}, "want a group of machines with an agent, and nobody is not"),
+        ({"workers": "spire-server"}, "want a group of machines with an agent, and spire-server is not"),
         ({"nodes": "other.yaml"}, "want one machine in the group spire-server"),
         ({"hosts": "all"}, "give their LXD project"),
         ({"hosts": "all", "project": "shop"}, "want one machine in the group spire-server"),
