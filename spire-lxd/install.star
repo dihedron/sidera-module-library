@@ -68,8 +68,8 @@ def main(ctx):
     if p.discovery and p.discovery not in [name for name, g in groups if p.server not in g]:
         fail("spire-lxd: discovery: want the name of a machine with an agent")
     workers = [name for name, g in groups if p.workers and p.workers in g]
-    if p.workers and not workers:
-        fail("spire-lxd: workers: no machine is in the group %s" % p.workers)
+    if p.workers and (not workers or [1 for _, g in groups if p.workers in g and p.server in g]):
+        fail("spire-lxd: workers: want a group of machines with an agent, and %s is not" % p.workers)
     s = settings(p.trust_domain, version = p.version, entries = entries, issuer = p.issuer, workers = workers)
     if p.hosts:
         hosts = [h for h in ctx.fleet.select(p.hosts)]
