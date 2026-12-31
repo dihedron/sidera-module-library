@@ -11,6 +11,7 @@ nothing. lxd.star and the modules spire and lxd-nodes do the work.
 load("@op//local", "local")
 load("//lxd-nodes/nodes.star", "connect", "read", "remote", "setup", "states")
 load("//spire-lxd/lxd.star", "lxd_iid", "reach")
+load("//spire/discovery.star", "discovery")
 load("//spire/spire.star", "domain", "settings")
 
 REQUIRES = requires(sidera = "[0.18.0,)")
@@ -28,6 +29,8 @@ PARAMS = params(
     plugin_version = param.string(default = "0.4.3", doc = "the release of lxd-spiffe"),
     server_id = param.string(default = "lxd", doc = "a name for this LXD, part of the SPIFFE ID of every agent"),
     entries = param.string(default = "", doc = "a YAML file of the project with the workloads; empty: none"),
+    issuer = param.string(default = "", doc = "where others get the keys to check tokens of SPIRE, such as https://spire.example.org:8443; empty: nowhere"),
+    discovery = param.string(default = "", doc = "with issuer: the name of the machine that serves them, one with an agent"),
     identity = param.bool(default = True, doc = "make the identity of the SPIRE Server in LXD; false: somebody else does, and the course says how"),
 )
 
@@ -46,7 +49,9 @@ def main(ctx):
     reader = lambda f: local.read(src = f).out.content
     # What can be wrong in the parameters comes first: machines take minutes.
     entries = yaml.decode(reader(p.entries)) if p.entries else []
-    s = settings(p.trust_domain, version = p.version, entries = entries)
+    s = settings(p.trust_domain, version = p.version, entries = entries, issuer = p.issuer)
+    if bool(p.issuer) != bool(p.discovery):
+        fail("spire-lxd: give issuer and discovery together")
     api = p.api or p.url
     if not api:
         fail("spire-lxd: give url or api: the SPIRE Server reaches LXD over the network only")
@@ -60,6 +65,8 @@ def main(ctx):
         project, groups = spec.project, [(n["name"], n["groups"]) for n in spec.nodes]
     if len([1 for _, g in groups if p.server in g]) != 1 or len(groups) < 2:
         fail("spire-lxd: want one machine in the group %s, and at least one that is not" % p.server)
+    if p.discovery and p.discovery not in [name for name, g in groups if p.server not in g]:
+        fail("spire-lxd: discovery: want the name of a machine with an agent")
     if p.hosts:
         hosts = [h for h in ctx.fleet.select(p.hosts)]
     else:
@@ -74,4 +81,7 @@ def main(ctx):
         reach(project, args), server, agents, p.trust_domain, api = api, version = p.version,
         plugin_version = p.plugin_version, server_id = p.server_id, own_identity = p.identity,
     )
-    return domain(server, agents, node, s)
+    ids = domain(server, agents, node, s)
+    if p.discovery and ids:
+        discovery(server, [h for h in agents if h.name == p.discovery][0], node, s)
+    return ids
