@@ -273,6 +273,7 @@ On 2026-12-31, with SPIRE 1.16.1: a server and an agent on Ubuntu 24.04, an agen
 * The user of the entry got into OpenBao. Refused were another user of the machine, the same user on the other machine, and a copy of the program elsewhere.
 * A run of 45 seconds went on when its token of 20 seconds had ended, and a sign-in with a new key of SPIRE worked right after the change.
 * With an account of its own and `sudo`, the user could start the courses of the list only, and could neither read the process, stop it, attach to it, nor change the project.
+* The upgrade to 1.17.0 took the provider along in 72 s, and the user got into OpenBao after it. `status.star` saw a provider that was stopped, `install.star` started it again, and `uninstall.star` with the data left nothing of it.
 
 == Limits
 
