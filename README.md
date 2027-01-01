@@ -18,6 +18,7 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 | [`firewall`](firewall) | What may come in: rules of `firewalld` or `ufw`, or a firewall of its own that does not lock sidera out |
 | [`git`](git) | A checkout of a Git repository on a host, at a tag, a commit or a branch |
 | [`iam`](iam) | `openldap` and `keycloak` together, on one host each or as clusters: the people of the directory log in to a realm |
+| [`identity-guard`](identity-guard) | Who may ask the metadata service of a cloud machine: only chosen programs of chosen users, on Debian, Ubuntu and Enterprise Linux |
 | [`jobs`](jobs) | Commands that a host runs at set times, with systemd or cron |
 | [`k3s`](k3s) | A cluster of k3s, which is Kubernetes in one program: install, stop and rejoin a node, upgrade, remove |
 | [`kafka`](kafka) | A Kafka cluster in KRaft mode, over mutual TLS |
