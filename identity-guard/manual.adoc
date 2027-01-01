@@ -1,0 +1,131 @@
+= The identity-guard Module
+sidera-module-library
+:doctype: article
+:lang: en
+:toc:
+:toclevels: 1
+:sectnums:
+:title-page:
+:title-logo-image: image:logo.png[width=150pt]
+:description: The identity-guard module of sidera-module-library: who may ask the metadata service of a cloud machine
+
+[preface]
+== About this manual
+
+It describes the `identity-guard` module of sidera-module-library version {revnumber}, built on {revdate}. The library holds modules for sidera, the agentless automation engine: https://github.com/dihedron/sidera-module-library[]. The module is licensed under the MIT license, and identity-guard itself, which it installs, under the AGPL 3.0; Cardo, the face of this manual, is under the SIL Open Font License 1.1. The manual is set by aldvs, in the `sidera` theme.
+
+sidera's own manual covers the engine: courses, the fleet, parameters, secrets and the logbook. That of identity-guard covers its configuration, and what it does not protect from: https://github.com/dihedron/identity-guard[].
+
+== What it does
+
+The metadata service of a cloud answers every program on a machine, and it has credentials. identity-guard closes its address to everyone, `root` included, but for the programs and users in a configuration. This module brings it to hosts:
+
+. If `bpf` is not among the active security modules of the kernel, it adds the parameter to the boot loader and restarts the host, if the course allows that.
+. It installs the package.
+. If the file system of `/opt/metadata-clients` cannot seal programs, it makes a small one in the file `/var/lib/metadata-clients.img`, and mounts it there at each start. So it is on Enterprise Linux, which has XFS, and wherever fs-verity is not switched on.
+. It copies the programs there and seals them.
+. It writes the configuration with their checksums. identity-guard checks it, and a wrong one never takes the place of the old one.
+. It starts the service, or restarts it after a change. The old policies are in force until the new ones are.
+
+A second run changes nothing.
+
+== What it needs
+
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debian 13, Ubuntu 24.04 or 26.04, or Enterprise Linux 9 or 10.
+
+The package comes from a release of identity-guard, or from `make snapshot` in its repository.
+
+It uses `findmnt`, `grep` and `systemctl`; the tools of the packages (`apt-get`, `dpkg-deb` and `dpkg-query`, or `rpm`); `e2fsprogs`, which it installs, with `lsattr`, `mkfs.ext4` and `tune2fs`; and, where the host needs it, `grubby` or `update-grub`, `truncate`, `mount`, `umount`, `mountpoint` and `restorecon`. `guard.star` declares them in `TOOLS`.
+
+== The configuration
+
+A YAML file of the project, as the manual of identity-guard has it, with two differences:
+
+* A process has `src`, a program of the project, which the module copies to `/opt/metadata-clients` under the name of the process. `{arch}` in it stands for `amd64` or `arm64`. Or it has `path`, a program that is on the host already, on a file system that can seal it. Neither needs `sha256`. With `path` you may give it, and another program is then an error.
+* `mode` is `observe` if it is not there.
+
+[source,yaml]
+----
+destinations:
+  metadata:
+    - {proto: tcp, address: 169.254.169.254, ports: [80]}
+    - {proto: tcp, address: "fe80::a9fe:a9fe", ports: [80]}
+users:
+  spire: {name: spire}
+processes:
+  openstack-plugin: {src: "bin/openstack-agent-plugin-{arch}"}
+policies:
+  - {process: openstack-plugin, user: spire, destination: metadata, action: allow}
+----
+
+IMPORTANT: Begin with `observe`. Nothing is refused then, and `journalctl -u identity-guard` shows what would be. Write `mode: enforce` when nothing is left there that should get through.
+
+== The courses
+
+[source,sh]
+----
+sidera course simulate -f fleet.star -p config=guard.yaml -p 'package=dist/identity-guard_0.1.0_linux_{arch}.{format}' identity-guard/install.star
+sidera course apply -f fleet.star -p config=guard.yaml -p 'package=dist/identity-guard_0.1.0_linux_{arch}.{format}' identity-guard/install.star
+sidera course apply -f fleet.star identity-guard/status.star
+----
+
+.install.star
+[cols="1,1,3"]
+|===
+|Setting |Default |What it is
+
+|`hosts` |`group:identity-guard` |The hosts
+|`config` | |The configuration, a YAML file of the project
+|`package` | |The package: a file of the project, or an address with `https://`. `{arch}` stands for `amd64` or `arm64`, and `{format}` for `deb` or `rpm`
+|`checksums` |none |The file `checksums.txt` of the release, in the project. An address needs it
+|`restart` |false |A host may restart if its kernel needs a parameter, as on Ubuntu 24.04. Without it the course fails there, before it changes anything
+|`batch` |1 |How many hosts at a time. It stops at the first that fail
+|===
+
+Each course has a `main`, whose result is in the logbook. That of `install.star` says for each host whether something changed.
+
+`upgrade.star` takes `hosts`, `package`, `checksums` and `batch`, and returns the version that each host had. `status.star` takes `hosts`, and returns for each its version, whether the service is running, and the policies that the kernel has in force.
+
+`uninstall.star` takes `hosts`, and `data`: with it the configuration and `/opt/metadata-clients` are deleted too. What was protected is open to everyone afterwards.
+
+Check the signature of `checksums.txt` before you put it into your project, as the manual of identity-guard says.
+
+== Functions
+
+`identity-guard/guard.star` holds the module.
+
+`settings(config, package, checksums = "", restart = False)`:: Checks the configuration and collects what the others need.
+`install(h, p, s)`:: Does all of the above on a host. `p` is its platform, from `platforms()` of `platform`, and `s` what `settings` returns.
+`software(h, p, s)`:: Installs only the package.
+`status(h)`:: `version`, `running` and `policies`.
+`uninstall(h, data = False)`:: Removes it.
+
+`FAMILIES` are the supported systems, `PROGRAMS` the directory of the programs, `IMAGE` the file with their file system, `CONFIG` the configuration on the host, and `CACHE` where the host keeps the package.
+
+[source,python]
+----
+load("@git//github.com/dihedron/sidera-module-library:identity-guard/guard.star@v0.22.0",
+     "FAMILIES", "install", "settings")
+load("@git//github.com/dihedron/sidera-module-library:platform/platform.star@v0.22.0", "platforms")
+
+def main(ctx):
+    s = settings({
+        "mode": "enforce",
+        "destinations": {"metadata": [{"proto": "tcp", "address": "169.254.169.254", "ports": "any"}]},
+    }, package = "dist/identity-guard_0.1.0_linux_{arch}.{format}")
+    hosts = ctx.fleet.group("web")  # which have no reason to ask at all
+    ps = platforms(hosts, FAMILIES, "identity-guard")
+    serial(hosts, lambda h: install(h, ps[h.name], s), batch = 1)
+----
+
+== Limits
+
+* A program that is replaced is refused until the end of the run, some seconds later: its policy is for the old file.
+* A program that the configuration does not name any more stays in `/opt/metadata-clients`, without a policy.
+* The parameter of the kernel stays after `uninstall.star`. By itself it changes nothing.
+* It does not enable `identity-guard-first-boot`, which is for images of machines. See the manual of identity-guard.
+* Hosts that start neither with GRUB nor with `grubby` need the parameter by hand.
+
+== Tests
+
+`sidera course test identity-guard` runs `identity-guard/guard_test.star` against mocked operations. The module was applied on 2027-01-01 to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9 and Rocky Linux 10, the last with SELinux enforcing and XFS: installed twice, with a program replaced, a wrong configuration, an upgrade and a removal. It was not run on arm64, nor against the metadata service of a cloud.
