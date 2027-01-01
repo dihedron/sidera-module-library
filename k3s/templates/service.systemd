@@ -1,0 +1,27 @@
+# Managed by sidera (sidera-module-library).
+[Unit]
+Description=k3s, {{.role}}
+Documentation=https://docs.k3s.io
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+{{- range .modules}}
+ExecStartPre=-modprobe {{.}}
+{{- end}}
+ExecStart=/usr/local/bin/k3s {{.role}}
+# The containers go on when k3s stops or restarts, and k3s manages their cgroups.
+KillMode=process
+Delegate=yes
+LimitNOFILE=1048576
+LimitNPROC=infinity
+LimitCORE=0
+TasksMax=infinity
+# A server waits for the majority of the others as long as it takes.
+TimeoutStartSec=0
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
