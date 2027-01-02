@@ -43,7 +43,15 @@ Modules for [sidera](https://github.com/dihedron/sidera), the agentless automati
 
 ## Status
 
-0.21.0: needs sidera 0.30.0 or later for `workers` of `spire` and `spire-lxd`, 0.29.0 for `sshca`, 0.24.0 for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `jobs`, `k3s`, `python-pip`, `python-uv`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+0.22.0: needs sidera 0.30.0 or later for `workers` of `spire` and `spire-lxd`, 0.29.0 for `sshca`, 0.24.0 for `firewall`, 0.19.0 for `openstack-nodes`, 0.18.0 for `base`, `debian`, `devstack`, `git`, `identity-guard`, `jobs`, `k3s`, `python-pip`, `python-uv`, `redhat`, `selinux`, `ssh`, `sudo`, `updates` and the modules with the courses of a life (`certs`, `etcd`, `iam`, `kafka`, `keycloak`, `lxd-nodes`, `openbao`, `openldap`, `patroni`, `patroni-lxd`, `spire` and `spire-lxd`), 0.14.0 for the `cis` modules, and 0.13.0 for the others, 0.13.1 on OpenBSD hosts. One module installs one product, and a module for a whole service loads the others.
+
+New in 0.22.0:
+
+- **[`identity-guard`](identity-guard)**, a new module: closes the metadata service of a cloud machine, or other addresses, to all but chosen programs of chosen users. It installs [identity-guard](https://github.com/dihedron/identity-guard) 0.1.0 from its package, copies the programs, and writes the configuration with their checksums. It begins with a mode that only logs what would be refused.
+
+Tested on 2027-01-02 on virtual machines of Debian 13, Ubuntu 24.04 and 26.04, Rocky Linux 8 and 10, and AlmaLinux 9. It was not run on arm64.
+
+Before upgrading from 0.21.0: nothing to do.
 
 New in 0.21.0:
 

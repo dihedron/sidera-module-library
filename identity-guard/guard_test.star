@@ -44,8 +44,14 @@ def test_settings(ctx):
     s = settings(config(), "x.deb")
     assert.eq(s.config["mode"], "observe")
     assert.eq(s.sources, {"agent": "bin/agent-{arch}"})
-    assert.eq(s.config["processes"], {"agent": {"path": "/opt/metadata-clients/agent"}, "tool": {"path": "/opt/tool", "dynamic": True}})
+    assert.eq(s.config["processes"], {"agent": {"path": "/opt/identity-guard/agent"}, "tool": {"path": "/opt/tool", "dynamic": True}})
     assert.eq(settings(config(mode = "enforce"), "x.deb").config["mode"], "enforce")
+
+def test_a_sum_that_a_package_brings(ctx):
+    world()
+    install(a(), P, settings(config(processes = {"agent": {"path": "/usr/bin/agent", "sha256": "packaged"}}), DEB))
+    data = json.decode(mock.calls("file.content")[0].args["data"])
+    assert.eq(data["processes"], {"agent": {"path": "/usr/bin/agent", "sha256": "packaged"}})
 
 def test_settings_refuses(ctx):
     for processes, words in [
@@ -80,13 +86,13 @@ def test_software(ctx):
 def test_install(ctx):
     world()
     assert.true(install(a(), P, settings(config(), DEB)))
-    assert.eq([s[0] for s in scripts()], ["package.sh", "disk.sh", "seal.sh", "seal.sh"])
+    assert.eq([s[0] for s in scripts()], ["package.sh"])
     assert.eq([c.args["src"] for c in mock.calls("file.copy")], [DEB, "bin/agent-amd64"])
     written = mock.calls("file.content")[0].args
     assert.eq(written["mode"], "0600")
     assert.true("{}" in written["validate"])
     data = json.decode(written["data"])
-    assert.eq(data["processes"], {"agent": {"path": "/opt/metadata-clients/agent", "sha256": SUM}, "tool": {"path": "/opt/tool", "dynamic": True, "sha256": SUM}})
+    assert.eq(data["processes"], {"agent": {"path": "/opt/identity-guard/agent", "sha256": SUM}, "tool": {"path": "/opt/tool", "dynamic": True, "sha256": SUM}})
     assert.eq(len(mock.calls("service.restart")), 1)
     assert.eq(mock.calls("system.reboot"), [])
 
@@ -103,7 +109,8 @@ def test_install_after_one_that_was_cut_off(ctx):
 def test_install_without_programs(ctx):
     world()
     install(a(), P, settings(config(processes = {}, policies = []), DEB))
-    assert.eq([s[0] for s in scripts()], ["package.sh"])  # no disk for nothing
+    assert.eq([s[0] for s in scripts()], ["package.sh"])
+    assert.eq(mock.calls("file.copy")[1:], [])
 
 def test_kernel(ctx):
     world(lsm = "lockdown,apparmor")
@@ -130,4 +137,4 @@ def test_uninstall(ctx):
     assert.eq(mock.calls("pkg.package")[0].args["state"], "absent")
     assert.eq(scripts(), [])
     uninstall(a(), data = True)
-    assert.eq(scripts(), [("remove.sh", ["/opt/metadata-clients", "/var/lib/metadata-clients.img"])])
+    assert.eq(scripts(), [("remove.sh", ["/opt/identity-guard"])])
