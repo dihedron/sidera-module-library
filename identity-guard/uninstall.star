@@ -11,7 +11,7 @@ REQUIRES = requires(sidera = "[0.18.0,)")
 
 PARAMS = params(
     hosts = param.string(default = "group:identity-guard", doc = "the hosts"),
-    data = param.bool(default = False, doc = "delete the configuration and the programs in /opt/metadata-clients too, for good"),
+    data = param.bool(default = False, doc = "delete the configuration and the programs in /opt/identity-guard too, for good"),
 )
 
 def main(ctx):

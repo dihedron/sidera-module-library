@@ -4,7 +4,7 @@ Closes the metadata service of a cloud machine to all but a few programs, each w
 
 | Course | What it does |
 | --- | --- |
-| [`install.star`](install.star) | Installs it, copies and seals the programs, and puts the configuration into force |
+| [`install.star`](install.star) | Installs it, copies the programs, and puts the configuration into force |
 | [`upgrade.star`](upgrade.star) | Brings another version; the configuration stays |
 | [`status.star`](status.star) | Says what is in force on each host |
 | [`uninstall.star`](uninstall.star) | Removes it, and opens what it protected |

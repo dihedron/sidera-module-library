@@ -1,8 +1,8 @@
 """Closes the metadata service of a cloud machine to all but a few programs.
 
 It installs identity-guard and brings what that needs: bpf among the security modules
-of the kernel, and a file system on which programs can be sealed. Then it copies the
-programs, seals them, and writes the configuration with their checksums.
+of the kernel. Then it copies the programs, and writes the configuration with their
+checksums.
 
   s = settings(yaml.decode(text), package = "dist/identity-guard_0.1.0_linux_{arch}.{format}")
   ps = platforms(hosts, FAMILIES, "identity-guard")
@@ -18,18 +18,16 @@ load("@op//system", "system")
 REQUIRES = requires(sidera = "[0.18.0,)")
 
 TOOLS = tools(
-    required = ["findmnt", "grep", "systemctl"],
+    required = ["grep", "systemctl"],
     # of one family of systems, or only where the host needs the change
-    optional = ["apt-get", "dpkg-deb", "dpkg-query", "grubby", "mount", "mountpoint", "restorecon", "rpm", "truncate", "umount", "update-grub"],
-    provides = provides(packages = ["e2fsprogs"], tools = ["identity-guard", "lsattr", "mkfs.ext4", "tune2fs"]),
+    optional = ["apt-get", "dpkg-deb", "dpkg-query", "grubby", "rpm", "update-grub"],
+    provides = provides(tools = ["identity-guard"]),
 )
 
 # The families of systems that the module supports.
 FAMILIES = ["debian", "redhat"]
 # Where the programs go that the module copies.
-PROGRAMS = "/opt/metadata-clients"
-# The file with their file system, on a host whose own cannot seal programs.
-IMAGE = "/var/lib/metadata-clients.img"
+PROGRAMS = "/opt/identity-guard"
 # The configuration of identity-guard.
 CONFIG = "/etc/identity-guard/config.yaml"
 # Where a host keeps the package, to see whether it has another one.
@@ -165,16 +163,11 @@ def install(h, p, s):
     _kernel(h, s.restart)
     changed = software(h, p, s)
     if s.sources:
-        # images of Enterprise Linux may come without it
-        pkg.package(h, name = "e2fsprogs", _become = True)
-        cmd.ensure(h, src = "identity-guard/scripts/disk.sh", args = [PROGRAMS, IMAGE], _become = True)
         file.directory(h, path = PROGRAMS, owner = "root", group = "root", mode = "0755", _become = True)
     processes = {}
     for name, process in s.config["processes"].items():
         if name in s.sources:
             changed = file.copy(h, src = s.sources[name].replace("{arch}", p.arch), dest = process["path"], owner = "root", group = "root", mode = "0755", _become = True).changed or changed
-        # a program that was replaced is a new file, without a seal
-        changed = cmd.ensure(h, src = "identity-guard/scripts/seal.sh", args = [process["path"]], _become = True).changed or changed
         found = file.stat(h, path = process["path"], checksum = True, _become = True).out
         if not is_known(found) or not is_known(found.sha256) or not found.sha256:
             # only in a simulation: the program is not there yet
@@ -236,5 +229,5 @@ def uninstall(h, data = False):
     """
     changed = pkg.package(h, name = "identity-guard", state = "absent", _become = True).changed
     if data:
-        changed = cmd.ensure(h, src = "identity-guard/scripts/remove.sh", args = [PROGRAMS, IMAGE], _become = True).changed or changed
+        changed = cmd.ensure(h, src = "identity-guard/scripts/remove.sh", args = [PROGRAMS], _become = True).changed or changed
     return changed

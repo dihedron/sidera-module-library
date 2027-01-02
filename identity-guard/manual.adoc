@@ -22,8 +22,7 @@ The metadata service of a cloud answers every program on a machine, and it has c
 
 . If `bpf` is not among the active security modules of the kernel, it adds the parameter to the boot loader and restarts the host, if the course allows that.
 . It installs the package.
-. If the file system of `/opt/metadata-clients` cannot seal programs, it makes a small one in the file `/var/lib/metadata-clients.img`, and mounts it there at each start. So it is on Enterprise Linux, which has XFS, and wherever fs-verity is not switched on.
-. It copies the programs there and seals them.
+. It copies the programs to `/opt/identity-guard`. Nobody can write into them while the policies are in force, not even `root`; the module replaces them.
 . It writes the configuration with their checksums. identity-guard checks it, and a wrong one never takes the place of the old one.
 . It starts the service, or restarts it after a change. The old policies are in force until the new ones are.
 
@@ -31,17 +30,17 @@ A second run changes nothing.
 
 == What it needs
 
-sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debian 13, Ubuntu 24.04 or 26.04, or Enterprise Linux 9 or 10.
+sidera 0.18.0, and root on the hosts: the functions take it with `_become`. Debian 13, Ubuntu 24.04 or 26.04, or Enterprise Linux 8, 9 or 10. The programs have to be on ext4 or XFS.
 
 The package comes from a release of identity-guard, or from `make snapshot` in its repository.
 
-It uses `findmnt`, `grep` and `systemctl`; the tools of the packages (`apt-get`, `dpkg-deb` and `dpkg-query`, or `rpm`); `e2fsprogs`, which it installs, with `lsattr`, `mkfs.ext4` and `tune2fs`; and, where the host needs it, `grubby` or `update-grub`, `truncate`, `mount`, `umount`, `mountpoint` and `restorecon`. `guard.star` declares them in `TOOLS`.
+It uses `grep` and `systemctl`; the tools of the packages (`apt-get`, `dpkg-deb` and `dpkg-query`, or `rpm`); and, where the host needs it, `grubby` or `update-grub`. `guard.star` declares them in `TOOLS`.
 
 == The configuration
 
 A YAML file of the project, as the manual of identity-guard has it, with two differences:
 
-* A process has `src`, a program of the project, which the module copies to `/opt/metadata-clients` under the name of the process. `{arch}` in it stands for `amd64` or `arm64`. Or it has `path`, a program that is on the host already, on a file system that can seal it. Neither needs `sha256`. With `path` you may give it, and another program is then an error.
+* A process has `src`, a program of the project, which the module copies to `/opt/identity-guard` under the name of the process. `{arch}` in it stands for `amd64` or `arm64`. Or it has `path`, a program that is on the host already, such as one of a package. Neither needs `sha256`. With `path` you may give it, and another program is then an error. `sha256: packaged`, also with `path`, takes the sum from the package of the program, so that its updates need no run of the course: see "Updates by a package" in the manual of identity-guard.
 * `mode` is `observe` if it is not there.
 
 [source,yaml]
@@ -86,7 +85,7 @@ Each course has a `main`, whose result is in the logbook. That of `install.star`
 
 `upgrade.star` takes `hosts`, `package`, `checksums` and `batch`, and returns the version that each host had. `status.star` takes `hosts`, and returns for each its version, whether the service is running, and the policies that the kernel has in force.
 
-`uninstall.star` takes `hosts`, and `data`: with it the configuration and `/opt/metadata-clients` are deleted too. What was protected is open to everyone afterwards.
+`uninstall.star` takes `hosts`, and `data`: with it the configuration and `/opt/identity-guard` are deleted too. What was protected is open to everyone afterwards.
 
 Check the signature of `checksums.txt` before you put it into your project, as the manual of identity-guard says.
 
@@ -100,7 +99,7 @@ Check the signature of `checksums.txt` before you put it into your project, as t
 `status(h)`:: `version`, `running` and `policies`.
 `uninstall(h, data = False)`:: Removes it.
 
-`FAMILIES` are the supported systems, `PROGRAMS` the directory of the programs, `IMAGE` the file with their file system, `CONFIG` the configuration on the host, and `CACHE` where the host keeps the package.
+`FAMILIES` are the supported systems, `PROGRAMS` the directory of the programs, `CONFIG` the configuration on the host, and `CACHE` where the host keeps the package.
 
 [source,python]
 ----
@@ -121,11 +120,11 @@ def main(ctx):
 == Limits
 
 * A program that is replaced is refused until the end of the run, some seconds later: its policy is for the old file.
-* A program that the configuration does not name any more stays in `/opt/metadata-clients`, without a policy.
+* A program that the configuration does not name any more stays in `/opt/identity-guard`, without a policy.
 * The parameter of the kernel stays after `uninstall.star`. By itself it changes nothing.
 * It does not enable `identity-guard-first-boot`, which is for images of machines. See the manual of identity-guard.
 * Hosts that start neither with GRUB nor with `grubby` need the parameter by hand.
 
 == Tests
 
-`sidera course test identity-guard` runs `identity-guard/guard_test.star` against mocked operations. The module was applied on 2027-01-01 to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, AlmaLinux 9 and Rocky Linux 10, the last with SELinux enforcing and XFS: installed twice, with a program replaced, a wrong configuration, an upgrade and a removal. It was not run on arm64, nor against the metadata service of a cloud.
+`sidera course test identity-guard` runs `identity-guard/guard_test.star` against mocked operations. The module was applied on 2027-01-02, with the published packages of identity-guard 0.1.0, to virtual machines of Debian 13, Ubuntu 24.04 and 26.04, Rocky Linux 8 and 10, and AlmaLinux 9: installed from the address of the release with its checksums, a second time without a change, and removed with its data. Only the program of the configuration got through in between. Before that it set up guests of an OpenStack, where SPIRE Agent got its identity from the metadata service, also with `sha256: packaged`. It was not run on arm64.
